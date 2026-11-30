@@ -14,11 +14,11 @@ local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 
 local DataService = require(script.Parent.DataService)
 
-local BURLAP = Color3.fromRGB(191, 163, 118)
-local BURLAP_DARK = Color3.fromRGB(148, 121, 81)
+local BURLAP = Color3.fromRGB(205, 177, 132)
+local BURLAP_DARK = Color3.fromRGB(159, 131, 92)
 local TWINE = Color3.fromRGB(118, 91, 58)
-local COPPER = Color3.fromRGB(187, 112, 70)
-local COPPER_DARK = Color3.fromRGB(134, 77, 48)
+local COPPER = Color3.fromRGB(210, 132, 82)
+local COPPER_DARK = Color3.fromRGB(146, 85, 52)
 local STEM_GREEN = Color3.fromRGB(102, 145, 94)
 local LEAF_GREEN = Color3.fromRGB(117, 158, 104)
 local LEAF_SAGE = Color3.fromRGB(135, 158, 122)
@@ -106,9 +106,9 @@ local function buildSeedBag(item: Types.ItemDef): Tool
 	local handle = makePart(
 		tool,
 		"Handle",
-		Vector3.new(0.5, 0.35, 0.5),
+		Vector3.new(0.44, 0.28, 0.44),
 		CFrame.new(),
-		TWINE,
+		BURLAP_DARK,
 		Enum.Material.Fabric
 	)
 
@@ -116,47 +116,76 @@ local function buildSeedBag(item: Types.ItemDef): Tool
 		tool,
 		handle,
 		"BagBody",
-		Vector3.new(1.1, 1.3, 1.1),
-		CFrame.new(0, -0.75, 0),
+		Vector3.new(0.86, 0.98, 0.86),
+		CFrame.new(0, -0.64, -0.08),
 		BURLAP,
 		Enum.Material.Fabric
 	)
 	stretchSphere(body)
 
+	local bottom = addWelded(
+		tool,
+		handle,
+		"BagBottom",
+		Vector3.new(0.62, 0.16, 0.62),
+		CFrame.new(0, -1.06, -0.08),
+		BURLAP_DARK,
+		Enum.Material.Fabric
+	)
+	stretchSphere(bottom)
+
+	local gathered = addWelded(
+		tool,
+		handle,
+		"GatheredTop",
+		Vector3.new(0.56, 0.3, 0.56),
+		CFrame.new(0, -0.22, -0.06),
+		BURLAP_DARK,
+		Enum.Material.Fabric
+	)
+	stretchSphere(gathered)
+
 	addWelded(
 		tool,
 		handle,
 		"TieBand",
-		Vector3.new(0.64, 0.13, 0.64),
-		CFrame.new(0, -0.25, 0),
-		BURLAP_DARK,
+		Vector3.new(0.6, 0.1, 0.6),
+		CFrame.new(0, -0.24, -0.06),
+		TWINE,
 		Enum.Material.Fabric
 	)
 
-	for _, z in { -0.55, 0.55 } do
+	for side = -1, 1, 2 do
 		addWelded(
 			tool,
 			handle,
-			"SeedPatch",
-			Vector3.new(0.55, 0.55, 0.06),
-			CFrame.new(0, -0.72, z),
-			item.AccentColor,
-			Enum.Material.SmoothPlastic
+			"TieEnd",
+			Vector3.new(0.05, 0.24, 0.05),
+			CFrame.new(side * 0.12, -0.36, -0.18) * CFrame.Angles(math.rad(10), 0, math.rad(side * 10)),
+			TWINE,
+			Enum.Material.Fabric
 		)
 	end
 
-	for index = -1, 1 do
-		addWelded(
-			tool,
-			handle,
-			"Seed",
-			Vector3.new(0.1, 0.14, 0.1),
-			CFrame.new(index * 0.14, -0.7, -0.59),
-			Color3.fromRGB(94, 68, 42),
-			Enum.Material.SmoothPlastic,
-			Enum.PartType.Ball
-		)
-	end
+	addWelded(
+		tool,
+		handle,
+		"TagString",
+		Vector3.new(0.025, 0.2, 0.025),
+		CFrame.new(0, -0.44, -0.49),
+		TWINE,
+		Enum.Material.Fabric
+	)
+
+	addWelded(
+		tool,
+		handle,
+		"SeedTag",
+		Vector3.new(0.34, 0.4, 0.04),
+		CFrame.new(0, -0.66, -0.51),
+		item.AccentColor,
+		Enum.Material.SmoothPlastic
+	)
 
 	tool.Grip = CFrame.new()
 	return tool
@@ -231,118 +260,136 @@ end
 
 local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): Tool
 	local tool = newTool(item)
-	local handle = makePart(tool, "Handle", Vector3.new(0.22, 0.9, 0.22), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
-	handle.Transparency = 1
+	local handle = makePart(tool, "Handle", Vector3.new(0.2, 0.85, 0.2), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
 
-	local base = CFrame.new()
+	addWelded(
+		tool,
+		handle,
+		"HandleWrap",
+		Vector3.new(0.3, 0.12, 0.3),
+		CFrame.new(0, 0.05, 0),
+		TWINE,
+		Enum.Material.Fabric
+	)
+
+	local base = CFrame.new(0, 0.38, -0.42)
+	addWelded(
+		tool,
+		handle,
+		"BundleConnector",
+		Vector3.new(0.16, 0.16, 0.55),
+		CFrame.new(0, 0.3, -0.21),
+		STEM_GREEN,
+		Enum.Material.Grass
+	)
 	addWelded(
 		tool,
 		handle,
 		"BundleTie",
-		Vector3.new(0.44, 0.13, 0.44),
-		base * CFrame.new(0, 0.22, 0),
+		Vector3.new(0.46, 0.14, 0.46),
+		base * CFrame.new(0, -0.02, 0),
 		TWINE,
 		Enum.Material.Fabric
 	)
 
 	if crop and crop.CropId == "crop_turnip" then
-		for index = 1, 7 do
-			local angle = (index / 7) * math.pi * 2
+		for index = 1, 9 do
+			local angle = (index / 9) * math.pi * 2
 			addHeldLeaf(
 				tool,
 				handle,
 				base,
 				angle,
-				0.1 + (index % 3) * 0.04,
-				0.35 + (index % 4) * 0.12,
-				0.65 + (index % 3) * 0.08,
-				0.32,
-				LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), index / 8),
-				14 + index
+				0.12 + (index % 3) * 0.05,
+				0.35 + (index % 4) * 0.15,
+				0.8 + (index % 3) * 0.1,
+				0.4,
+				LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), index / 10),
+				15 + index
 			)
 		end
 	elseif crop and crop.CropId == "crop_mint" then
-		for index = 1, 3 do
-			local angle = (index / 3) * math.pi * 2
-			local top = addHeldStem(
-				tool,
-				handle,
-				base,
-				math.cos(angle) * 0.18,
-				math.sin(angle) * 0.18,
-				0.65 + index * 0.12,
-				0.035,
-				STEM_GREEN
-			)
-			for leaf = 1, 2 do
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.08, 0.45 + leaf * 0.2, 0.42, 0.24, LEAF_GREEN, 8)
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.08, 0.48 + leaf * 0.2, 0.42, 0.24, LEAF_GREEN, -6)
-			end
-			for bud = 1, 3 do
-				addHeldBloom(
-					tool,
-					handle,
-					top * CFrame.new((bud - 2) * 0.08, 0.05 * bud, (bud % 2) * 0.06),
-					0.16,
-					MINT_BLOOM
-				)
-			end
-		end
-	elseif crop and crop.CropId == "crop_lavender" then
-		for index = 1, 3 do
-			local angle = (index / 3) * math.pi * 2
+		for index = 1, 4 do
+			local angle = (index / 4) * math.pi * 2
 			local top = addHeldStem(
 				tool,
 				handle,
 				base,
 				math.cos(angle) * 0.2,
 				math.sin(angle) * 0.2,
-				1.05 + index * 0.12,
+				0.8 + index * 0.1,
+				0.035,
+				STEM_GREEN
+			)
+			for leaf = 1, 2 do
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.09, 0.5 + leaf * 0.2, 0.55, 0.28, LEAF_GREEN, 8)
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.09, 0.53 + leaf * 0.2, 0.55, 0.28, LEAF_GREEN, -6)
+			end
+			for bud = 1, 3 do
+				addHeldBloom(
+					tool,
+					handle,
+					top * CFrame.new((bud - 2) * 0.09, 0.06 * bud, (bud % 2) * 0.07),
+					0.18,
+					MINT_BLOOM
+				)
+			end
+		end
+	elseif crop and crop.CropId == "crop_lavender" then
+		for index = 1, 4 do
+			local angle = (index / 4) * math.pi * 2
+			local top = addHeldStem(
+				tool,
+				handle,
+				base,
+				math.cos(angle) * 0.22,
+				math.sin(angle) * 0.22,
+				1.2 + index * 0.1,
 				0.026,
 				STEM_GREEN
 			)
-			addHeldLeaf(tool, handle, base, angle, 0.12, 0.35, 0.55, 0.18, LEAF_SAGE, 9)
-			addHeldLeaf(tool, handle, base, angle + 2.4, 0.12, 0.5, 0.55, 0.18, LEAF_SAGE, 7)
+			addHeldLeaf(tool, handle, base, angle, 0.13, 0.4, 0.65, 0.2, LEAF_SAGE, 9)
+			addHeldLeaf(tool, handle, base, angle + 2.4, 0.13, 0.55, 0.65, 0.2, LEAF_SAGE, 7)
 			for bloom = 1, 4 do
 				addHeldBloom(
 					tool,
 					handle,
-					top * CFrame.new(0, (bloom - 1) * 0.15, 0),
-					0.22 - bloom * 0.018,
+					top * CFrame.new(0, (bloom - 1) * 0.16, 0),
+					0.24 - bloom * 0.018,
 					crop.AccentColor:Lerp(Color3.fromRGB(196, 184, 230), bloom / 6)
 				)
 			end
 		end
 	elseif crop and crop.CropId == "crop_tea" then
-		for index = 1, 4 do
-			local angle = (index / 4) * math.pi * 2
+		for index = 1, 6 do
+			local angle = (index / 6) * math.pi * 2
 			addHeldLeaf(
 				tool,
 				handle,
 				base,
 				angle,
-				0.12,
-				0.35 + index * 0.09,
-				0.65,
-				0.4,
+				0.14,
+				0.38 + index * 0.08,
+				0.72,
+				0.44,
 				if index % 2 == 0 then Color3.fromRGB(169, 164, 92) else LEAF_GREEN,
 				12 + index
 			)
 		end
-		for index = 1, 3 do
-			local angle = (index / 3) * math.pi * 2
+		for index = 1, 4 do
+			local angle = (index / 4) * math.pi * 2
 			addHeldBloom(
 				tool,
 				handle,
-				base * CFrame.new(math.cos(angle) * 0.3, 1.0 + index * 0.06, math.sin(angle) * 0.3),
-				0.24,
+				base * CFrame.new(math.cos(angle) * 0.32, 1.1 + index * 0.05, math.sin(angle) * 0.32),
+				0.26,
 				crop.AccentColor
 			)
 		end
 	else
-		for index = 1, 6 do
-			local angle = (index / 6) * math.pi * 2
-			addHeldLeaf(tool, handle, base, angle, 0.12, 0.4 + index * 0.06, 0.6, 0.28, LEAF_GREEN, 12)
+		for index = 1, 7 do
+			local angle = (index / 7) * math.pi * 2
+			addHeldLeaf(tool, handle, base, angle, 0.13, 0.42 + index * 0.06, 0.68, 0.3, LEAF_GREEN, 12)
 		end
 	end
 
@@ -352,6 +399,7 @@ end
 
 local function buildWateringCan(item: Types.ItemDef): Tool
 	local tool = newTool(item)
+	local bodyZ = -0.18
 	local handle = makePart(
 		tool,
 		"Handle",
@@ -360,36 +408,51 @@ local function buildWateringCan(item: Types.ItemDef): Tool
 		COPPER,
 		Enum.Material.Metal
 	)
+	handle.Reflectance = 0.12
 
-	for _, x in { -0.4, 0.4 } do
-		addWelded(
+	for _, x in { -0.36, 0.36 } do
+		local arch = addWelded(
 			tool,
 			handle,
 			"HandleArch",
-			Vector3.new(0.14, 0.7, 0.14),
-			CFrame.new(x, -0.35, 0),
+			Vector3.new(0.13, 0.65, 0.13),
+			CFrame.new(x, -0.32, bodyZ),
 			COPPER_DARK,
 			Enum.Material.Metal
 		)
+		arch.Reflectance = 0.12
 	end
 
-	addWelded(
+	local body = addWelded(
 		tool,
 		handle,
 		"CanBody",
-		Vector3.new(1.25, 1.45, 1.45),
-		CFrame.new(0, -1.0, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Vector3.new(1.08, 1.24, 1.24),
+		CFrame.new(0, -1.0, bodyZ) * CFrame.Angles(0, 0, math.rad(90)),
 		COPPER,
 		Enum.Material.Metal,
 		Enum.PartType.Cylinder
 	)
+	body.Reflectance = 0.14
+
+	local rim = addWelded(
+		tool,
+		handle,
+		"CanRim",
+		Vector3.new(0.14, 1.34, 1.34),
+		CFrame.new(0, -0.45, bodyZ) * CFrame.Angles(0, 0, math.rad(90)),
+		COPPER_DARK,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+	rim.Reflectance = 0.1
 
 	addWelded(
 		tool,
 		handle,
-		"CanRim",
-		Vector3.new(0.16, 1.58, 1.58),
-		CFrame.new(0, -0.42, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		"CanBand",
+		Vector3.new(0.07, 1.32, 1.32),
+		CFrame.new(0, -1.0, bodyZ) * CFrame.Angles(0, 0, math.rad(90)),
 		COPPER_DARK,
 		Enum.Material.Metal,
 		Enum.PartType.Cylinder
@@ -398,19 +461,50 @@ local function buildWateringCan(item: Types.ItemDef): Tool
 	addWelded(
 		tool,
 		handle,
-		"Spout",
-		Vector3.new(0.26, 0.26, 1.2),
-		CFrame.new(0.68, -0.62, -0.85) * CFrame.Angles(math.rad(-20), 0, 0),
-		COPPER,
-		Enum.Material.Metal
+		"CanBase",
+		Vector3.new(0.12, 1.28, 1.28),
+		CFrame.new(0, -1.55, bodyZ) * CFrame.Angles(0, 0, math.rad(90)),
+		COPPER_DARK,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
 	)
 
 	addWelded(
 		tool,
 		handle,
+		"LidKnob",
+		Vector3.new(0.2, 0.16, 0.2),
+		CFrame.new(0, -0.34, bodyZ),
+		COPPER_DARK,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
+
+	local spoutStart = Vector3.new(0.42, -0.58, bodyZ - 0.32)
+	local spoutEnd = Vector3.new(1.16, -0.2, bodyZ - 1.08)
+	local spoutDelta = spoutEnd - spoutStart
+	local spoutMid = spoutStart + spoutDelta * 0.5
+	local spoutLength = spoutDelta.Magnitude + 0.12
+	local spoutCFrame = CFrame.lookAt(spoutMid, spoutEnd) * CFrame.Angles(0, math.rad(90), 0)
+	local spout = addWelded(
+		tool,
+		handle,
+		"Spout",
+		Vector3.new(spoutLength, 0.26, 0.26),
+		spoutCFrame,
+		COPPER,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+	spout.Reflectance = 0.12
+
+	local roseCFrame = CFrame.lookAt(spoutEnd, spoutEnd + spoutDelta.Unit) * CFrame.Angles(0, math.rad(90), 0)
+	addWelded(
+		tool,
+		handle,
 		"Rose",
-		Vector3.new(0.12, 0.52, 0.52),
-		CFrame.new(0.68, -0.42, -1.4) * CFrame.Angles(0, math.rad(90), 0),
+		Vector3.new(0.12, 0.56, 0.56),
+		roseCFrame,
 		COPPER_DARK,
 		Enum.Material.Metal,
 		Enum.PartType.Cylinder
