@@ -368,7 +368,7 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 	if typeof(cropId) ~= "string" then
 		return
 	end
-	local qty = readQuantity(quantity, 999)
+	local qty = readQuantity(quantity, 1_000_000)
 	if not qty then
 		return
 	end

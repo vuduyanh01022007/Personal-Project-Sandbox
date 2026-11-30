@@ -43,7 +43,8 @@ clear soil → plant seeds → water & wait → harvest
   `PlayerRemoving` saves, `BindToClose`, and an in-memory fallback when Studio
   API access is disabled.
 - **Unified inventory** (`InventoryService`) and **economy**
-  (`EconomyService`): buy seeds, sell one crop, or sell all crops.
+  (`EconomyService`): buy seeds, sell one crop, sell a typed quantity, sell all
+  of one crop, or sell every crop at once.
 - **Farming loop** (`FarmingService`): plot discovery, ownership, planting,
   watering, timestamp-based growth, offline growth, harvesting, and procedural
   crop visuals.

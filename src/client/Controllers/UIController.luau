@@ -72,6 +72,7 @@ local snapshot: Types.ClientSnapshot = {
 local refs: UiRefs? = nil
 local selectedItemId: string? = nil
 local hotbarItems: { Types.ItemDef } = {}
+local sellQuantities: { [string]: number } = {}
 local lastEquippedId: string? = nil
 local modalOpen = false
 local started = false
@@ -572,6 +573,28 @@ local function makeSmallButton(parent: Frame, text: string, position: UDim2, siz
 	return button
 end
 
+local function makeSellControl(
+	parent: Frame,
+	text: string,
+	position: UDim2,
+	size: UDim2,
+	background: Color3,
+	textColor: Color3,
+	hover: Color3
+): TextButton
+	local button = makeButton(parent, {
+		Position = position,
+		Size = size,
+		BackgroundColor3 = background,
+		Text = text,
+		TextColor3 = textColor,
+		TextSize = 11,
+	})
+	addCorner(button, 8)
+	addHover(button, background, hover)
+	return button
+end
+
 local function refreshShop()
 	local ui = getRefs()
 	clearGuiChildren(ui.shopList)
@@ -662,21 +685,26 @@ end
 
 local function refreshSell()
 	local ui = getRefs()
+	local scrollPosition = ui.sellList.CanvasPosition
 	clearGuiChildren(ui.sellList)
 
 	local crops = ItemsConfig.getByCategory("Crop")
 	local shown = 0
 	for _, cropItem in crops do
 		local currentCrop = cropItem
-		local owned = snapshot.Inventory[cropItem.Id] or 0
+		local owned = math.max(0, math.floor(snapshot.Inventory[cropItem.Id] or 0))
 		if owned > 0 then
 			shown += 1
-			local row = makeRow(ui.sellList, 72, shown)
-			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 16))
+			local unitPrice = cropItem.SellPrice or 0
+			local quantity = math.clamp(math.floor(sellQuantities[cropItem.Id] or 1), 1, owned)
+			sellQuantities[cropItem.Id] = quantity
+
+			local row = makeRow(ui.sellList, 96, shown)
+			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 18))
 
 			makeLabel(row, {
 				Size = UDim2.new(1, -190, 0, 20),
-				Position = UDim2.fromOffset(64, 10),
+				Position = UDim2.fromOffset(64, 8),
 				Text = cropItem.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
@@ -685,19 +713,148 @@ local function refreshSell()
 			})
 
 			makeLabel(row, {
-				Size = UDim2.new(1, -190, 0, 16),
-				Position = UDim2.fromOffset(64, 33),
-				Text = `Unit value {cropItem.SellPrice or 0}c  ·  You have {owned}`,
+				Size = UDim2.new(1, -80, 0, 16),
+				Position = UDim2.fromOffset(64, 31),
+				Text = `Unit value {unitPrice}c  ·  You have {owned}`,
 				TextColor3 = MUTED,
 				TextSize = 11,
 			})
 
-			local sellOne = makeSmallButton(row, "Sell 1", UDim2.new(1, -12, 0, 21), UDim2.fromOffset(72, 30))
-			addHover(sellOne, GOLD, Color3.fromRGB(168, 133, 55))
-			sellOne.BackgroundColor3 = GOLD
+			local sellOne = makeSellControl(
+				row,
+				"Sell 1",
+				UDim2.fromOffset(64, 55),
+				UDim2.fromOffset(50, 28),
+				GOLD,
+				CREAM,
+				Color3.fromRGB(168, 133, 55)
+			)
 			sellOne.Activated:Connect(function()
 				Net.fireServer(Net.Events.SellCrop, currentCrop.Id, 1)
 			end)
+
+			local minus = makeSellControl(
+				row,
+				"-",
+				UDim2.fromOffset(122, 55),
+				UDim2.fromOffset(26, 28),
+				SAND,
+				CHARCOAL,
+				Color3.fromRGB(214, 201, 180)
+			)
+
+			local quantityBox = Instance.new("TextBox")
+			apply(quantityBox, {
+				Name = "Quantity",
+				Size = UDim2.fromOffset(40, 28),
+				Position = UDim2.fromOffset(150, 55),
+				BackgroundColor3 = Color3.fromRGB(255, 252, 245),
+				BorderSizePixel = 0,
+				Font = Enum.Font.GothamBold,
+				Text = tostring(quantity),
+				TextColor3 = CHARCOAL,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				ClearTextOnFocus = true,
+				PlaceholderText = "Qty",
+				PlaceholderColor3 = MUTED,
+			})
+			addCorner(quantityBox, 8)
+			addStroke(quantityBox, SAND, 1)
+			quantityBox.Parent = row
+
+			local plus = makeSellControl(
+				row,
+				"+",
+				UDim2.fromOffset(194, 55),
+				UDim2.fromOffset(26, 28),
+				SAND,
+				CHARCOAL,
+				Color3.fromRGB(214, 201, 180)
+			)
+
+			local sellQuantity = makeSellControl(
+				row,
+				`Sell {quantity}`,
+				UDim2.fromOffset(224, 55),
+				UDim2.fromOffset(68, 28),
+				GOLD,
+				CREAM,
+				Color3.fromRGB(168, 133, 55)
+			)
+
+			local sellAll = makeSellControl(
+				row,
+				"Sell All",
+				UDim2.fromOffset(296, 55),
+				UDim2.fromOffset(64, 28),
+				SAND,
+				CHARCOAL,
+				Color3.fromRGB(214, 201, 180)
+			)
+
+			local totalLabel = makeLabel(row, {
+				Name = "TotalValue",
+				Size = UDim2.fromOffset(110, 20),
+				Position = UDim2.new(1, -12, 0, 8),
+				AnchorPoint = Vector2.new(1, 0),
+				Text = `= {quantity * unitPrice}c`,
+				TextColor3 = GOLD:Lerp(CHARCOAL, 0.2),
+				TextSize = 12,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextYAlignment = Enum.TextYAlignment.Center,
+			})
+
+			local function refreshQuantityControls()
+				quantity = math.clamp(quantity, 1, owned)
+				sellQuantities[currentCrop.Id] = quantity
+				quantityBox.Text = tostring(quantity)
+				sellQuantity.Text = `Sell {quantity}`
+				totalLabel.Text = `= {quantity * unitPrice}c`
+				minus.TextColor3 = if quantity > 1 then CHARCOAL else MUTED
+				plus.TextColor3 = if quantity < owned then CHARCOAL else MUTED
+			end
+
+			local function commitQuantity()
+				local parsed = tonumber(quantityBox.Text)
+				local target = quantity
+				if parsed and parsed == parsed and parsed ~= math.huge and parsed ~= -math.huge then
+					target = parsed
+				end
+				quantity = math.clamp(math.floor(target), 1, owned)
+				refreshQuantityControls()
+			end
+
+			quantityBox.FocusLost:Connect(function()
+				commitQuantity()
+			end)
+
+			minus.Activated:Connect(function()
+				if quantity > 1 then
+					quantity -= 1
+					refreshQuantityControls()
+				end
+			end)
+
+			plus.Activated:Connect(function()
+				if quantity < owned then
+					quantity += 1
+					refreshQuantityControls()
+				end
+			end)
+
+			sellQuantity.Activated:Connect(function()
+				commitQuantity()
+				Net.fireServer(Net.Events.SellCrop, currentCrop.Id, quantity)
+			end)
+
+			sellAll.Activated:Connect(function()
+				Net.fireServer(Net.Events.SellCrop, currentCrop.Id, owned)
+			end)
+
+			refreshQuantityControls()
 		end
 	end
 
@@ -715,6 +872,9 @@ local function refreshSell()
 	local total, count = getCropSaleSummary()
 	ui.sellAllButton.Text = if count > 0 then `Sell All Crops  ·  {total}c` else "Sell All Crops"
 	ui.sellAllButton.BackgroundColor3 = if count > 0 then GOLD else Color3.fromRGB(201, 190, 172)
+	task.defer(function()
+		ui.sellList.CanvasPosition = scrollPosition
+	end)
 end
 
 local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)

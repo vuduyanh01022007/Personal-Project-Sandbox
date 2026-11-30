@@ -107,11 +107,16 @@ watering without the can selected tells you to select it.
 
 1. Go to the **Selling Stand** and press **E**.
 2. The modal lists owned crops with unit values.
-3. Use **Sell 1** on a crop, then **Sell All Crops**.
-4. Expect: coin HUD animates upward; inventory counts fall; toast reports the
-   sale total.
+3. Per crop, test:
+   - **Sell 1** for a single item.
+   - `-` / `+`, or type a number in the quantity box, then press **Sell N**.
+   - **All** to sell the entire stack of that crop.
+4. Use **Sell All Crops** for every crop at once.
+5. Expect: coin HUD animates upward; inventory counts fall; the row total and
+   sale toast report the correct amount.
 
-**Pass:** cannot sell items you do not own; empty basket shows the empty state.
+**Pass:** quantities clamp to the owned count; typed values are validated;
+cannot sell items you do not own; empty basket shows the empty state.
 
 ### 5.5 Seed Shop
 
