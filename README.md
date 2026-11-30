@@ -1,45 +1,41 @@
 # 🏐 Volleyball Legends (Roblox remake)
 
-A fan-made Roblox volleyball game inspired by **Volleyball Legends**: 2v2 rallies, a
-roster of unlockable styles with signature specials, gacha spins, yen/gems, ranked RP
-and codes. Built with **Rojo + Luau**, server-authoritative, DataStore saves, no
-external assets.
+A fan-made Roblox volleyball game inspired by **Volleyball Legends** — a solo practice
+court (no bots) with bump/spike/set/dive/serve, plus the full meta layer: a roster of
+styles with signature specials, gacha spins, yen/gems, ranked RP, codes and a lobby
+that mirrors the real game's layout.
 
 > Personal project only — not published, not affiliated with the original game or
 > Roblox Corporation.
 
+## Controls (matching the real game)
+
+| Action | Input |
+| --- | --- |
+| Bump / spike | **Left click** (in midair to spike) |
+| Set / block | `Q` |
+| Dive | `Ctrl` |
+| Special | `F` |
+| Serve | **Click twice** — first click tosses, second click hits with power |
+
 ## What's in it
 
-- **2v2 matches** — you + an AI teammate against two AI opponents.
-- **Real volleyball rules** — three-touch limit, rally scoring to 15 (win by 2),
-  serving, aces, blocks, digs, sets and spikes.
-- **14 styles** — Hinto, ENCHO, Ibara, Jinko, Roketto, Akari, Mamori, Yogan,
-  Timeskip Kyamo, Timeskip Okazu, Mikage, Hakka, Riku and The Twins — each with
-  rarity, a stat spread (spike / set / block / speed / jump) and a color.
+- **Practice court** — solo, no opponents, so you can test everything yourself.
+  - **Spawn Ball** — drops a ball at spike height to practice hits.
+  - **Machine** — auto-feeds a ball every few seconds.
+  - **Serve** — two-click toss-then-serve.
+  - **Set Target** — toggles an aiming line + `0.5s` marker above the net.
+- **Lobby UI** — bottom menu (Play, Abilities, Styles, Inventory, Shop, Career,
+  Settings), Yen + level on the left, Daily Tasks on the right, and a season badge.
+- **14 styles** — Hinto, ENCHO, Ibara, Jinko, Roketto, Akari, Mamori, Yogan, Timeskip
+  Kyamo, Timeskip Okazu, Mikage, Hakka, Riku and The Twins — each with rarity, a stat
+  spread (spike / set / block / speed / jump) and a color.
 - **Signature specials** — Blink Dash, Stretch, Vine Wall, Curve Break, Jetpack, Rage,
   Parry, Super Set, Rainbow Serve, Ghost Arms, Clone Toss, REBOUND, Mode Switch, plus
   universal abilities for the common styles.
 - **Progression** — yen, gems, levels/XP, wins/losses, ranked RP (Bronze → Legend).
-- **Style Spins** — standard (yen) and lucky (gems) gacha with rarity odds, pity and
-  duplicate-to-XP conversion.
+- **Style Spins** — standard (yen) and lucky (gems) gacha with rarity odds and pity.
 - **Codes** — `LEGEND`, `VOLLEYBALL`, `SPIKE`, `AKARI`, `RAINBOW`, `SETTER`, `ACE`.
-- **HUD** — lobby (currency, roster, spins, codes) and a match overlay (scoreboard,
-  serve power meter, feed, special cooldown, results).
-
-## Controls
-
-| Action | Input |
-| --- | --- |
-| Move / jump | `WASD` + `Space` |
-| Hit (bump / spike) | **Left click** |
-| Set | `E` |
-| Dive (lunge) | `Q` |
-| Special | `F` |
-| Serve | **Left click** during the serve power meter |
-
-The hit type is chosen automatically from the ball height and your jump — low balls
-become bumps, high balls become sets, and high balls near the net while jumping become
-spikes. Left-click near the net while the opponent is hitting sets up a block.
 
 ## Project layout
 
@@ -47,7 +43,7 @@ spikes. Left-click near the net while the opponent is hitting sets up a block.
 default.project.json       Rojo project definition
 src/shared/Config.lua      styles, rarities, abilities, balance, codes
 src/shared/Util.lua        number formatting helpers
-src/server/                Main, DataService, MetaService, MatchService, CourtBuilder
+src/server/                Main, DataService, MetaService, PracticeService, CourtBuilder
 src/client/                Main, Hud
 VolleyballLegends.rbxlx    built place file
 ```
@@ -55,11 +51,8 @@ VolleyballLegends.rbxlx    built place file
 ## Running it
 
 ```powershell
-# Serve the project to Studio (live sync on localhost:34872)
-.tools/rojo/rojo.exe serve
-
-# Build a standalone place file
-.tools/rojo/rojo.exe build -o VolleyballLegends.rbxlx
+.tools/rojo/rojo.exe serve                      # live sync to Studio (localhost:34872)
+.tools/rojo/rojo.exe build -o VolleyballLegends.rbxlx   # build a standalone place
 ```
 
 Then in Roblox Studio: install the **Rojo** plugin, open `VolleyballLegends.rbxlx`,
@@ -68,6 +61,7 @@ Then in Roblox Studio: install the **Rojo** plugin, open `VolleyballLegends.rbxl
 ## Notes
 
 - Saves are per-player DataStores (in-memory fallback in Studio Play mode).
-- The ball, AI and scoring are fully server-authoritative.
+- The ball is fully server-authoritative; the client only sends input and draws the
+  aim line.
 - This is a fan tribute: all code and art are original, and no real-money purchases
   are possible.

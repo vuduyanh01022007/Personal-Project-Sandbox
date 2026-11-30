@@ -1,12 +1,12 @@
 --!nolint
--- Server bootstrap: remotes, data, meta and the match engine.
+-- Server bootstrap: remotes, data, meta and the practice court.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local DataService = require(script.Parent.DataService)
 local MetaService = require(script.Parent.MetaService)
-local MatchService = require(script.Parent.MatchService)
+local PracticeService = require(script.Parent.PracticeService)
 local CourtBuilder = require(script.Parent.CourtBuilder)
 
 local remotesFolder = Instance.new("Folder")
@@ -28,6 +28,7 @@ local remotes = {
 	Serve = makeRemote("RemoteEvent", "Serve"),
 	Special = makeRemote("RemoteEvent", "Special"),
 	Dive = makeRemote("RemoteEvent", "Dive"),
+	Practice = makeRemote("RemoteEvent", "Practice"),
 	Spin = makeRemote("RemoteFunction", "Spin"),
 	EquipStyle = makeRemote("RemoteFunction", "EquipStyle"),
 	RedeemCode = makeRemote("RemoteFunction", "RedeemCode"),
@@ -38,7 +39,7 @@ remotesFolder.Parent = ReplicatedStorage
 CourtBuilder.build()
 DataService.init()
 MetaService.init(remotes)
-MatchService.init(remotes)
+PracticeService.init(remotes)
 
 local function onPlayerAdded(player)
 	task.spawn(function()
@@ -50,7 +51,7 @@ end
 
 local function onPlayerRemoving(player)
 	DataService.save(player)
-	MatchService.endMatchFor(player)
+	PracticeService.endSession(player)
 	DataService.release(player)
 end
 

@@ -1,5 +1,5 @@
 --!nolint
--- Builds the volleyball court, net and markings out of plain parts.
+-- Builds the wooden court, net, markings and the lobby deck with queue signs.
 
 local CourtBuilder = {}
 
@@ -23,71 +23,124 @@ local function makePart(props, parent)
 	return part
 end
 
-local function line(name, size, cframe, parent)
-	return makePart({
-		name = name,
-		size = size,
+local function addBillboard(parent, cframe, size, text, color, textSize)
+	local holder = makePart({
+		name = "Sign",
+		size = Vector3.new(0.2, 0.2, 0.2),
 		cframe = cframe,
-		color = Color3.fromRGB(245, 245, 245),
-		material = Enum.Material.SmoothPlastic,
-		transparency = 0.15,
+		transparency = 1,
 		collide = false,
 		query = false,
+		shadow = false,
 	}, parent)
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "Label"
+	billboard.Size = size
+	billboard.AlwaysOnTop = false
+	billboard.MaxDistance = 300
+	billboard.Parent = holder
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = textSize or 24
+	label.TextColor3 = color or Color3.new(1, 1, 1)
+	label.TextStrokeTransparency = 0.3
+	label.TextStrokeColor3 = Color3.new(0, 0, 0)
+	label.Parent = billboard
+
+	return holder
 end
 
 function CourtBuilder.build()
-	local folder = Instance.new("Folder")
-	folder.Name = "Court"
-	folder.Parent = workspace
+	local world = Instance.new("Folder")
+	world.Name = "Court"
+	world.Parent = workspace
 
 	local halfLength = 30
 	local halfWidth = 15
+	local netHeight = 7.5
 
-	-- Playing surface.
+	-- Lobby deck behind the home baseline.
+	makePart({
+		name = "LobbyDeck",
+		size = Vector3.new(46, 0.2, 20),
+		cframe = CFrame.new(0, 0, -halfLength - 10),
+		color = Color3.fromRGB(170, 128, 82),
+		material = Enum.Material.WoodPlanks,
+	}, world)
+
+	-- Court free zone.
+	makePart({
+		name = "FreeZone",
+		size = Vector3.new(36, 0.18, 66),
+		cframe = CFrame.new(0, 0, 0),
+		color = Color3.fromRGB(120, 170, 150),
+		material = Enum.Material.SmoothPlastic,
+	}, world)
+
+	-- Playing surface (wood).
 	makePart({
 		name = "CourtFloor",
 		size = Vector3.new(30, 0.2, 60),
-		cframe = CFrame.new(0, 0, 0),
+		cframe = CFrame.new(0, 0.02, 0),
 		color = Color3.fromRGB(214, 168, 108),
 		material = Enum.Material.WoodPlanks,
-	}, folder)
+	}, world)
 
 	makePart({
 		name = "CourtAccent",
 		size = Vector3.new(27, 0.22, 57),
-		cframe = CFrame.new(0, 0.11, 0),
-		color = Color3.fromRGB(224, 182, 122),
+		cframe = CFrame.new(0, 0.13, 0),
+		color = Color3.fromRGB(226, 184, 126),
 		material = Enum.Material.WoodPlanks,
 		collide = false,
-	}, folder)
+	}, world)
 
-	-- Boundary lines.
-	line("LineBack1", Vector3.new(30, 0.24, 0.3), CFrame.new(0, 0.13, -halfLength), folder)
-	line("LineBack2", Vector3.new(30, 0.24, 0.3), CFrame.new(0, 0.13, halfLength), folder)
-	line("LineSide1", Vector3.new(0.3, 0.24, 60), CFrame.new(-halfWidth, 0.13, 0), folder)
-	line("LineSide2", Vector3.new(0.3, 0.24, 60), CFrame.new(halfWidth, 0.13, 0), folder)
-	line("LineCenter", Vector3.new(30, 0.24, 0.3), CFrame.new(0, 0.13, 0), folder)
-	line("LineAttack1", Vector3.new(30, 0.24, 0.3), CFrame.new(0, 0.13, -9), folder)
-	line("LineAttack2", Vector3.new(30, 0.24, 0.3), CFrame.new(0, 0.13, 9), folder)
+	-- Boundary and court lines.
+	local lineColor = Color3.fromRGB(245, 245, 245)
+	local function line(name, size, cframe)
+		return makePart({
+			name = name,
+			size = size,
+			cframe = cframe,
+			color = lineColor,
+			material = Enum.Material.SmoothPlastic,
+			transparency = 0.1,
+			collide = false,
+			query = false,
+		}, world)
+	end
+
+	line("LineBackHome", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, -halfLength))
+	line("LineBackAway", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, halfLength))
+	line("LineSide1", Vector3.new(0.25, 0.24, 60), CFrame.new(-halfWidth, 0.14, 0))
+	line("LineSide2", Vector3.new(0.25, 0.24, 60), CFrame.new(halfWidth, 0.14, 0))
+	line("LineCenter", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 0))
+	line("LineAttackHome", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, -9))
+	line("LineAttackAway", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 9))
 
 	-- Net.
-	local netHeight = 7.5
 	makePart({
 		name = "Net",
-		size = Vector3.new(31, netHeight, 0.35),
+		size = Vector3.new(31, netHeight, 0.3),
 		cframe = CFrame.new(0, netHeight / 2, 0),
 		color = Color3.fromRGB(240, 240, 245),
 		material = Enum.Material.Fabric,
 		transparency = 0.35,
-	}, folder)
+	}, world)
+
 	makePart({
 		name = "NetBand",
-		size = Vector3.new(31, 0.35, 0.5),
+		size = Vector3.new(31, 0.35, 0.45),
 		cframe = CFrame.new(0, netHeight, 0),
 		color = Color3.fromRGB(255, 255, 255),
 		material = Enum.Material.SmoothPlastic,
-	}, folder)
+	}, world)
+
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "NetPost",
@@ -95,29 +148,53 @@ function CourtBuilder.build()
 			cframe = CFrame.new(16 * side, (netHeight + 0.5) / 2, 0),
 			color = Color3.fromRGB(200, 200, 205),
 			material = Enum.Material.Metal,
-		}, folder)
+		}, world)
+
+		-- Antenna.
+		makePart({
+			name = "Antenna",
+			size = Vector3.new(0.16, 2.4, 0.16),
+			cframe = CFrame.new(15.5 * side, netHeight + 1.2, 0),
+			color = Color3.fromRGB(255, 255, 255),
+			material = Enum.Material.SmoothPlastic,
+		}, world)
+		makePart({
+			name = "AntennaTip",
+			size = Vector3.new(0.2, 0.9, 0.2),
+			cframe = CFrame.new(15.5 * side, netHeight + 2.1, 0),
+			color = Color3.fromRGB(230, 60, 60),
+			material = Enum.Material.SmoothPlastic,
+		}, world)
 	end
 
-	-- Team color accents behind each baseline.
+	-- Team accent strips.
 	makePart({
-		name = "AccentA",
-		size = Vector3.new(30, 0.24, 1.4),
-		cframe = CFrame.new(0, 0.12, -halfLength + 0.5),
+		name = "AccentHome",
+		size = Vector3.new(30, 0.24, 1.2),
+		cframe = CFrame.new(0, 0.13, -halfLength + 0.5),
 		color = Color3.fromRGB(70, 200, 240),
 		material = Enum.Material.Neon,
 		collide = false,
-	}, folder)
+	}, world)
 	makePart({
-		name = "AccentB",
-		size = Vector3.new(30, 0.24, 1.4),
-		cframe = CFrame.new(0, 0.12, halfLength - 0.5),
+		name = "AccentAway",
+		size = Vector3.new(30, 0.24, 1.2),
+		cframe = CFrame.new(0, 0.13, halfLength - 0.5),
 		color = Color3.fromRGB(255, 90, 90),
 		material = Enum.Material.Neon,
 		collide = false,
-	}, folder)
+	}, world)
+
+	-- Lobby queue signs.
+	addBillboard(world, CFrame.new(-16, 9, -halfLength - 10), UDim2.fromOffset(300, 70), "CASUAL QUEUE", Color3.fromRGB(120, 240, 210), 26)
+	addBillboard(world, CFrame.new(0, 9, -halfLength - 10), UDim2.fromOffset(300, 70), "PRO SERVERS", Color3.fromRGB(255, 190, 80), 26)
+	addBillboard(world, CFrame.new(16, 9, -halfLength - 10), UDim2.fromOffset(300, 70), "RANKED", Color3.fromRGB(255, 110, 160), 26)
+
+	-- Title sign.
+	addBillboard(world, CFrame.new(0, 16, -halfLength - 10), UDim2.fromOffset(700, 100), "VOLLEYBALL LEGENDS", Color3.new(1, 1, 1), 42)
 
 	return {
-		folder = folder,
+		folder = world,
 		halfLength = halfLength,
 		halfWidth = halfWidth,
 		netHeight = netHeight,
