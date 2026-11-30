@@ -29,8 +29,8 @@ Then connect the Rojo plugin to `localhost:34872` and press Play.
 
 - Existing Phase 1 farm, Seed Shop, Selling Stand, and vendors.
 - A **shelter clearing east of the farm** at approximately `x = 44`.
-  - Tier 1 includes a raised 24×24-stud build pad and pitched canvas tent.
-  - A **Carpentry & Shelter** stand sits south of the clearing.
+  - Tier 1 includes a raised plain-grass 24×24-stud build pad with a stone border and an open-front pitched canvas tent.
+  - A **Carpentry & Shelter** stand sits south of the clearing, facing the farm, with its physical signboard and **Bram the Carpenter** vendor behind the counter.
 - Top-right HUD: **Coins**, **Comfort 0**, and **BUILD [B]**.
 - Your shelter zone is personal; additional players get additional lanes.
 
@@ -40,6 +40,8 @@ east to the clearing.
 ## 3. Buy furniture
 
 1. Walk to the **Carpentry & Shelter** stand and press **E**.
+   Confirm the stand faces you, shows its CARPENTRY signboard, and has Bram behind
+   the counter.
 2. Open the **Furniture** tab.
 3. Buy at least:
    - Cozy Campfire — 60 Coins, 2×2, Comfort 15

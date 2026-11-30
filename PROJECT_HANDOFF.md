@@ -3,8 +3,8 @@
 **Repository:** `C:\Users\Admin\Documents\Personal-Project-Sandbox`
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`
 **Branch:** `main`
-**Latest code commit at handoff:** `30bf0c3` — “Phase 2: shelter tiers, build mode, furniture, comfort, and carpentry shop”
-**Status:** Phase 1 stable; Phase 2 implemented and built, but Phase 2 has not yet had a full interactive Studio test pass at the time this file was written. The held harvested-plant visual bug is still open.
+**Latest code commit at handoff:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads” (after `30bf0c3` Phase 2 and `dfcf9c7` handoff file)
+**Status:** Phase 1 stable; Phase 2 implemented and built. Phase 2 is still awaiting a full interactive Studio test pass. The held harvested-plant visual bug is still open.
 
 ---
 
@@ -355,16 +355,17 @@ The client sends `EquipItem` whenever selected item changes; the server validate
 - `ShelterZone` folder is a runtime-generated container.
 - On startup, saved runtime zone models in that folder are destroyed; zones are rebuilt from saved data when players load.
 - `ShelterBuilder.buildZone` creates:
-  - Floor/pad with tier-specific size/material/border.
-  - Snow/shelter visual behind the pad at `z = halfZ + 4`.
+  - Floor/pad with tier-specific size. **The pad is now plain grass** matching the baseplate with a stone border on every tier.
+  - Shelter visual behind the pad at `z = halfZ + 4`.
   - `Furniture` folder.
   - `OwnerUserId` and `Tier` attributes.
   - `ShelterZone` CollectionService tag.
-- The **Carpentry & Shelter Stand** is a separate generated model named `CarpentryStand` at approximately `(44, 0, -28)`. It opens the Shelter panel via a ProximityPrompt.
+- The **Carpentry & Shelter Stand** is a separate generated model named `CarpentryStand` at approximately `(44, 0, -28)`. It is rotated to face the farm/spawn (positive Z), so its physical sign and prompt face the player. It opens the Shelter panel via a ProximityPrompt.
+- The stand has a **Carpentry vendor**: avatar user ID `156`, display name **Bram**, role **Carpenter**, behind the counter with a compact name tag. The stand has `CarpentryVersion = 2`; old saved stands are rebuilt.
 
 ### Shelter visuals
 
-- Tier 1: pitched canvas tent, wooden stakes, dark entrance, clearing pad.
+- Tier 1: pitched canvas tent, wooden stakes, open front, dark back wall, rolled front flap, grass clearing pad. The old black front interior panel has been removed.
 - Tier 2: cedar/pine cabin, porch, posts, pitched slate roof, framed windows, chimney.
 - Tier 3: whitewashed cottage, wrap-around deck, large panoramic window, overhanging roof, chimney.
 - Shelter visual parts are mostly non-collidable; the pad is collidable. Furniture is placed on the pad.
@@ -562,6 +563,19 @@ These are the important technical decisions and why they were made.
 13. **Mobile taps placing through UI**
    - Touch pointer support and GuiButton hit guard.
 
+14. **Tent had a black blocking front panel**
+   - Removed the front `TentInterior` panel.
+   - Added a dark back wall and a rolled front flap, leaving the entrance open.
+
+15. **Carpentry stand faced away from the player and had no vendor**
+   - Rotated the generated stand 180° so the physical sign/prompt face the farm/spawn.
+   - Added `CarpentryVersion = 2` and automatic rebuild of older saved stands.
+   - Added **Bram** the Carpenter using public Roblox avatar user ID 156, with name tag and idle animation.
+
+16. **Build pad looked like dark dirt**
+   - Changed all shelter pads to plain Grass matching the baseplate.
+   - Kept the stone/Slate border on every tier.
+
 ### Open
 
 1. **Held harvested plant still sits awkwardly near head/bouquet**
@@ -581,8 +595,8 @@ These are the important technical decisions and why they were made.
 
 ### Not yet verified interactively (Phase 2)
 
-- Shelter zone/tent appearance and exact placement.
-- Carpentry stand prompt/modal.
+- Shelter zone/tent appearance and exact placement (the black front panel and dirt pad were just fixed; rebuild the place to see them).
+- Carpentry stand prompt/modal, rotated physical sign, and Bram the Carpenter.
 - Buying furniture.
 - Build ghost/grid alignment.
 - Placement bounds/overlap/rotation.
@@ -674,6 +688,8 @@ Useful APIs:
 ## 16. Recent commit history
 
 ```text
+1854de0 Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads
+dfcf9c7 Add detailed project handoff for next session
 30bf0c3 Phase 2: shelter tiers, build mode, furniture, comfort, and carpentry shop
 b55a3c7 Hold harvested plant bundle low at chest level
 8751463 Lower and compact harvested plant bundle away from the avatar's head
