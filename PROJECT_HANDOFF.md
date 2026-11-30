@@ -3,8 +3,20 @@
 **Repository:** `C:\Users\Admin\Documents\Personal-Project-Sandbox`
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`
 **Branch:** `main`
-**Latest code commit at handoff:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads” (after `30bf0c3` Phase 2 and `dfcf9c7` handoff file)
-**Status:** Phase 1 stable; Phase 2 implemented and built. Phase 2 is still awaiting a full interactive Studio test pass. The held harvested-plant visual bug is still open.
+**Latest code commit:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads”
+**Latest repo commit:** `152078d` — “Update handoff and Phase 2 checklist for latest fixes”
+**Previous milestones:** `30bf0c3` Phase 2, `dfcf9c7` initial handoff
+**Status:** Phase 1 stable; Phase 2 implemented, built, and lightly inspected. A full interactive Phase 2 Studio test pass is still pending. The held harvested-plant visual bug is still open.
+**Clean test build:** `SaltpineCove.rbxlx` was rebuilt from source and opened in Studio at session close; press Play (F5) there.
+
+### Last session fixes (`1854de0`)
+
+- **Tent:** removed the black blocking front interior panel; tent now has an open front, a dark back wall, a rolled front flap, and sits on the grass pad.
+- **Carpentry stand:** rotated 180° to face the farm/spawn so its physical CARPENTRY signboard and prompt are visible. Added `CarpentryVersion = 2` so old saved stands rebuild automatically.
+- **Carpentry vendor:** added **Bram the Carpenter**, public Roblox avatar user ID `156`, with a name tag and R15 idle animation, behind the stand.
+- **Build lot:** all shelter pads changed from dark dirt/wood to plain **Grass** matching the baseplate, retaining the stone/Slate border.
+
+These fixes are in code but the new visuals/interactions still need an interactive Play test.
 
 ---
 
@@ -579,7 +591,8 @@ These are the important technical decisions and why they were made.
 ### Open
 
 1. **Held harvested plant still sits awkwardly near head/bouquet**
-   - Not fixed as of `30bf0c3`.
+   - Not fixed as of `152078d` / latest code `1854de0`.
+   - The tent-stand-pad fixes did not touch `EquipService.luau`.
    - See section 3 for next investigation paths.
 
 ---
@@ -595,8 +608,9 @@ These are the important technical decisions and why they were made.
 
 ### Not yet verified interactively (Phase 2)
 
-- Shelter zone/tent appearance and exact placement (the black front panel and dirt pad were just fixed; rebuild the place to see them).
-- Carpentry stand prompt/modal, rotated physical sign, and Bram the Carpenter.
+- Shelter zone/tent appearance and exact placement (the black front panel and dirt pad were fixed in `1854de0`; rebuild the place to see them).
+- Carpentry stand prompt/modal, rotated physical sign, and Bram the Carpenter (added in `1854de0`).
+- Grass pad + stone border appearance across tiers.
 - Buying furniture.
 - Build ghost/grid alignment.
 - Placement bounds/overlap/rotation.
@@ -688,6 +702,7 @@ Useful APIs:
 ## 16. Recent commit history
 
 ```text
+152078d Update handoff and Phase 2 checklist for latest fixes
 1854de0 Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads
 dfcf9c7 Add detailed project handoff for next session
 30bf0c3 Phase 2: shelter tiers, build mode, furniture, comfort, and carpentry shop
