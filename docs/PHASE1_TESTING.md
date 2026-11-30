@@ -46,6 +46,8 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
 
 - A 2×3 grid of raised timber planter plots around the spawn.
 - Seed Shop stand at `(-18, 0, 24)`, Selling Stand at `(18, 0, 24)`.
+- Wooden signboards mounted on top of both stands, painted with **SEED SHOP**
+  and **SELLING STAND**.
 - **Moss** (Seed Keeper) behind the seed shop and **Fern** (Cove Seller) behind
   the selling stand, loaded from public Roblox avatars.
 - Top-right coin HUD showing **100** (no leading comma).
@@ -60,8 +62,9 @@ tags them `FarmPlot`. If the folder or stands are missing, it creates them.
 ### 5.1 Plant
 
 1. Walk to an empty plot and press **E**.
-2. Expect: soil sprout visual, turnip seed count `3 → 2`, toast
-   *“Planted Coastal Turnip.”*.
+2. Expect: leafy green sprout visual, turnip seed count `3 → 2`, toast
+   *“Planted Coastal Turnip.”*. The mature turnip should show a purple root
+   shoulder under broad green leaves, not a bare ball.
 3. Repeat on two more plots. After the third, the hotbar should switch to the
    watering can automatically.
 

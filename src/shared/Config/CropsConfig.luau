@@ -26,7 +26,7 @@ local CropsConfig: { [string]: Types.CropDef } = {
 		WaterSpeedMultiplier = 1.5,
 		Yield = 1,
 		Stages = stageTable(),
-		AccentColor = Color3.fromRGB(216, 141, 96),
+		AccentColor = Color3.fromRGB(177, 129, 163),
 		Icon = "T",
 		Order = 1,
 	},

@@ -48,7 +48,8 @@ clear soil → plant seeds → water & wait → harvest
   watering, timestamp-based growth, offline growth, harvesting, and procedural
   crop visuals.
 - **Auto-generated test layout** when missing: a 2×3 raised-planter farm grid,
-  Seed Shop, Selling Stand, and two vendors loaded from public Roblox avatars.
+  Seed Shop and Selling Stand with physical wooden signboards, and two vendors
+  loaded from public Roblox avatars.
 - **Cozy UI built in Luau**: coin HUD, satchel hotbar, seed shop modal, selling
   modal, and toast notifications.
 

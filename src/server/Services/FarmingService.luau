@@ -184,6 +184,15 @@ local function addStem(model: Model, origin: CFrame, height: number, radius: num
 	return origin * CFrame.new(0, height, 0)
 end
 
+-- Ball parts collapse to min(Size), so use a sphere SpecialMesh for stretched
+-- leaves and domes. SpecialMesh spheres scale to the part's full proportions.
+local function stretchSphere(part: Part)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.Name = "StretchSphere"
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+end
+
 local function addLeaf(
 	model: Model,
 	origin: CFrame,
@@ -197,15 +206,16 @@ local function addLeaf(
 )
 	local center = origin * CFrame.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
 	local cframe = center * CFrame.Angles(0, -angle, math.rad(tilt))
-	newPlantPart(
+	local leaf = newPlantPart(
 		model,
 		"Leaf",
 		Vector3.new(length, 0.075, width),
 		cframe,
 		color,
 		Enum.Material.Grass,
-		Enum.PartType.Ball
+		nil
 	)
+	stretchSphere(leaf)
 end
 
 local function addBloom(model: Model, cframe: CFrame, size: number, color: Color3): Part
@@ -221,15 +231,16 @@ local function addBloom(model: Model, cframe: CFrame, size: number, color: Color
 end
 
 local function addSoilMound(model: Model, base: CFrame, scale: number)
-	newPlantPart(
+	local mound = newPlantPart(
 		model,
 		"SoilMound",
 		Vector3.new(1.25 * scale, 0.16 * scale, 1.25 * scale),
 		base * CFrame.new(0, 0.02, 0),
 		SOIL_DRY:Lerp(SOIL_WET, 0.2),
 		Enum.Material.Ground,
-		Enum.PartType.Ball
+		nil
 	)
+	stretchSphere(mound)
 end
 
 local function stageScale(stage: Types.PlotStage): number
@@ -264,19 +275,20 @@ local function renderTurnip(
 	scale: number,
 	rng: Random
 )
-	local rootSize = if stage == "Sprout" then 0.42 elseif stage == "Growing" then 0.85 else 1.25
-	local rootHeight = rootSize * 0.82
-	newPlantPart(
+	local rootSize = if stage == "Sprout" then 0.42 elseif stage == "Growing" then 0.82 else 1.15
+	local rootHeight = rootSize * 0.62
+	local root = newPlantPart(
 		model,
 		"TurnipRoot",
 		Vector3.new(rootSize, rootHeight, rootSize),
-		base * CFrame.new(0, rootHeight * 0.4, 0),
-		crop.AccentColor:Lerp(Color3.fromRGB(255, 225, 190), 0.16),
+		base * CFrame.new(0, rootHeight * 0.18, 0),
+		crop.AccentColor:Lerp(Color3.fromRGB(233, 211, 228), 0.24),
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball
+		nil
 	)
+	stretchSphere(root)
 
-	local leafCount = if stage == "Sprout" then 5 elseif stage == "Growing" then 7 else 10
+	local leafCount = if stage == "Sprout" then 6 elseif stage == "Growing" then 9 else 12
 	for index = 1, leafCount do
 		local angle = (index / leafCount) * math.pi * 2 + rng:NextNumber(-0.22, 0.22)
 		local radius = 0.16 + 0.2 * scale + rng:NextNumber(0, 0.08)

@@ -32,6 +32,7 @@ type StandSpec = {
 	Position: Vector3,
 	Title: string,
 	Subtitle: string,
+	VendorName: string,
 	ActionText: string,
 	Panel: Types.PanelKind,
 	Accent: Color3,
@@ -50,7 +51,6 @@ type VendorSpec = {
 	Role: string,
 	Position: Vector3,
 	FaceTowards: Vector3,
-	Accent: Color3,
 }
 
 local connectedPrompts: { [ProximityPrompt]: boolean } = {}
@@ -104,56 +104,68 @@ local function makePart(
 	return part
 end
 
-local function addStandSign(counter: Part, spec: StandSpec)
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "StandSign"
-	billboard.Adornee = counter
-	billboard.AlwaysOnTop = false
-	billboard.LightInfluence = 0
-	billboard.MaxDistance = 90
-	billboard.Size = UDim2.fromOffset(250, 66)
-	billboard.StudsOffset = Vector3.new(0, 8.3, 0)
+-- Physical timber signboard above the stall, with painted lettering on its
+-- front face. No floating BillboardGui nameplate.
+local function addSignBoard(model: Model, base: Vector3, spec: StandSpec)
+	makePart(
+		"SignBoard",
+		Vector3.new(6.7, 1.55, 0.4),
+		base + Vector3.new(0, 7.0, 1.1),
+		WOOD,
+		Enum.Material.WoodPlanks,
+		model,
+		true
+	)
 
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = CREAM
-	frame.BackgroundTransparency = 0.05
-	frame.BorderSizePixel = 0
-	frame.Parent = billboard
+	local panel = makePart(
+		"SignPanel",
+		Vector3.new(6.15, 1.1, 0.08),
+		base + Vector3.new(0, 7.0, 0.86),
+		CREAM,
+		Enum.Material.SmoothPlastic,
+		model,
+		false
+	)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = frame
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "SignText"
+	surface.Adornee = panel
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	surface.PixelsPerStud = 100
+	surface.Parent = panel
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = spec.Accent
-	stroke.Thickness = 2
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = frame
+	local trim = Instance.new("Frame")
+	trim.Name = "AccentTrim"
+	trim.Size = UDim2.new(1, 0, 0, 5)
+	trim.BackgroundColor3 = spec.Accent
+	trim.BorderSizePixel = 0
+	trim.Parent = surface
 
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -20, 0, 30)
-	title.Position = UDim2.fromOffset(10, 7)
+	title.Size = UDim2.new(1, -40, 0.55, 0)
+	title.Position = UDim2.fromOffset(20, 10)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
 	title.Text = spec.Title
 	title.TextColor3 = CHARCOAL
-	title.TextSize = 20
+	title.TextScaled = true
+	title.TextWrapped = false
 	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.Parent = frame
+	title.Parent = surface
 
 	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, -20, 0, 20)
-	subtitle.Position = UDim2.fromOffset(10, 36)
+	subtitle.Size = UDim2.new(1, -40, 0.28, 0)
+	subtitle.Position = UDim2.new(0, 20, 0.6, 0)
 	subtitle.BackgroundTransparency = 1
 	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = spec.Subtitle
+	subtitle.Text = `{spec.VendorName}  ·  {spec.Subtitle}`
 	subtitle.TextColor3 = spec.Accent
-	subtitle.TextSize = 13
+	subtitle.TextScaled = true
+	subtitle.TextWrapped = false
 	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.Parent = frame
-
-	billboard.Parent = counter
+	subtitle.Parent = surface
 end
 
 local function attachPrompt(part: BasePart, spec: StandSpec)
@@ -199,6 +211,10 @@ end
 local function findMainPart(instance: Instance): BasePart?
 	if instance:IsA("BasePart") then
 		return instance
+	end
+	local counter = instance:FindFirstChild("Counter")
+	if counter and counter:IsA("BasePart") then
+		return counter
 	end
 	local descendant = instance:FindFirstChildWhichIsA("BasePart", true)
 	if descendant then
@@ -263,7 +279,7 @@ local function buildStand(spec: StandSpec): Model
 
 	model.PrimaryPart = counter
 	model.Parent = Workspace
-	addStandSign(counter, spec)
+	addSignBoard(model, base, spec)
 	attachPrompt(counter, spec)
 	return model
 end
@@ -271,9 +287,25 @@ end
 local function ensureStand(spec: StandSpec)
 	local existing = Workspace:FindFirstChild(spec.Name)
 	if existing then
+		-- Rebuild stands saved from the earlier build that still use the floating
+		-- BillboardGui sign, so they get the physical wooden board.
+		local isLegacyAutoStand = existing:IsA("Model")
+			and existing:FindFirstChild("Counter") ~= nil
+			and existing:FindFirstChild("Awning") ~= nil
+			and existing:FindFirstChild("SignBoard") == nil
+		if isLegacyAutoStand then
+			existing:Destroy()
+			buildStand(spec)
+			return
+		end
+
 		local mainPart = findMainPart(existing)
 		if mainPart then
 			attachPrompt(mainPart, spec)
+			local oldBillboard = existing:FindFirstChild("StandSign", true)
+			if oldBillboard then
+				oldBillboard:Destroy()
+			end
 		else
 			warn(`[SaltpineCove][EconomyService] {spec.Name} exists but has no BasePart for its prompt.`)
 		end
@@ -407,62 +439,6 @@ local function sellAll(player: Player)
 	toast(player, `Sold {soldCount} crops for {total} Coins.`, "success")
 end
 
-local function addVendorNameplate(model: Model, spec: VendorSpec)
-	local head = model:FindFirstChild("Head")
-	if not head or not head:IsA("BasePart") then
-		return
-	end
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "VendorNameplate"
-	billboard.Adornee = head
-	billboard.AlwaysOnTop = false
-	billboard.LightInfluence = 0
-	billboard.MaxDistance = 70
-	billboard.Size = UDim2.fromOffset(180, 50)
-	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = CREAM
-	frame.BackgroundTransparency = 0.05
-	frame.BorderSizePixel = 0
-	frame.Parent = billboard
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = frame
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = spec.Accent
-	stroke.Thickness = 2
-	stroke.Parent = frame
-
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -14, 0, 24)
-	title.Position = UDim2.fromOffset(7, 4)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.Text = spec.DisplayName
-	title.TextColor3 = CHARCOAL
-	title.TextSize = 16
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.Parent = frame
-
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, -14, 0, 16)
-	subtitle.Position = UDim2.fromOffset(7, 27)
-	subtitle.BackgroundTransparency = 1
-	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = spec.Role
-	subtitle.TextColor3 = spec.Accent
-	subtitle.TextSize = 11
-	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.Parent = frame
-
-	billboard.Parent = head
-end
-
 local function loadAvatarModel(userId: number): Model?
 	for attempt = 1, 3 do
 		local ok, result = pcall(function()
@@ -534,7 +510,6 @@ local function placeVendor(model: Model, spec: VendorSpec)
 
 	model.Name = spec.ModelName
 	model:SetAttribute("VendorRole", spec.Role)
-	addVendorNameplate(model, spec)
 	model.Parent = Workspace
 
 	if humanoid then
@@ -543,7 +518,13 @@ local function placeVendor(model: Model, spec: VendorSpec)
 end
 
 local function spawnVendor(spec: VendorSpec)
-	if Workspace:FindFirstChild(spec.ModelName) then
+	local existing = Workspace:FindFirstChild(spec.ModelName)
+	if existing then
+		-- Remove the old floating nameplate if the place was saved mid-Phase 1.
+		local oldNameplate = existing:FindFirstChild("VendorNameplate", true)
+		if oldNameplate then
+			oldNameplate:Destroy()
+		end
 		return
 	end
 
@@ -590,7 +571,8 @@ function EconomyService.init()
 		Name = "SeedShopStand",
 		Position = Vector3.new(-18, 0, 24),
 		Title = "SEED SHOP",
-		Subtitle = "Starts for every season",
+		Subtitle = "Seeds & Starts",
+		VendorName = "Moss",
 		ActionText = "Browse seeds",
 		Panel = "Shop",
 		Accent = SAGE,
@@ -600,7 +582,8 @@ function EconomyService.init()
 		Name = "SellStand",
 		Position = Vector3.new(18, 0, 24),
 		Title = "SELLING STAND",
-		Subtitle = "Fresh harvests, fair prices",
+		Subtitle = "Fresh Harvests",
+		VendorName = "Fern",
 		ActionText = "Sell crops",
 		Panel = "Sell",
 		Accent = GOLD,
@@ -616,7 +599,6 @@ function EconomyService.init()
 		Role = "Seed Keeper",
 		Position = Vector3.new(-18, 0, 27.8),
 		FaceTowards = Vector3.new(-18, 0, 0),
-		Accent = SAGE,
 	}
 	local sellerSpec: VendorSpec = {
 		ModelName = "SellStandClerk",
@@ -625,7 +607,6 @@ function EconomyService.init()
 		Role = "Cove Seller",
 		Position = Vector3.new(18, 0, 27.8),
 		FaceTowards = Vector3.new(18, 0, 0),
-		Accent = GOLD,
 	}
 
 	task.spawn(function()
