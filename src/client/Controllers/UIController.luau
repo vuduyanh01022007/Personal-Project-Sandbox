@@ -130,9 +130,17 @@ local function clearGuiChildren(parent: Instance)
 end
 
 local function formatNumber(value: number): string
-	local reversed = string.reverse(tostring(math.max(0, math.floor(value))))
-	local grouped = string.gsub(reversed, "(%d%d%d)", "%1,")
-	return string.reverse(grouped)
+	local digits = tostring(math.max(0, math.floor(value)))
+	local grouped = ""
+	local count = 0
+	for index = #digits, 1, -1 do
+		grouped = string.sub(digits, index, index) .. grouped
+		count += 1
+		if count % 3 == 0 and index > 1 then
+			grouped = "," .. grouped
+		end
+	end
+	return grouped
 end
 
 local function formatGrowth(seconds: number): string

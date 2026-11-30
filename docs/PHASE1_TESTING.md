@@ -44,9 +44,11 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
 
 ## 4. What should appear
 
-- A 2×3 grid of soil plots around the spawn.
+- A 2×3 grid of raised timber planter plots around the spawn.
 - Seed Shop stand at `(-18, 0, 24)`, Selling Stand at `(18, 0, 24)`.
-- Top-right coin HUD showing **100**.
+- **Moss** (Seed Keeper) behind the seed shop and **Fern** (Cove Seller) behind
+  the selling stand, loaded from public Roblox avatars.
+- Top-right coin HUD showing **100** (no leading comma).
 - Bottom hotbar with **3 Coastal Turnip Seeds** and **1 Copper Watering Can**.
 - The Coastal Turnip seed is selected by default.
 
@@ -161,5 +163,7 @@ Buy and grow each crop to confirm config values:
   tool metadata.
 - `src/server/Services/DataService.luau` — schema version, starting coins,
   autosave interval.
-- `src/server/Services/FarmingService.luau` — plot grid positions, soil colors,
-  growth loop interval, crop visual proportions.
+- `src/server/Services/FarmingService.luau` — plot grid positions, planter
+  dimensions, soil colors, growth loop interval, crop visual proportions.
+- `src/server/Services/EconomyService.luau` — stand positions and the two public
+  Roblox avatar user IDs used by the vendors.

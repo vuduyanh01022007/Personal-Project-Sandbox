@@ -47,8 +47,8 @@ clear soil → plant seeds → water & wait → harvest
 - **Farming loop** (`FarmingService`): plot discovery, ownership, planting,
   watering, timestamp-based growth, offline growth, harvesting, and procedural
   crop visuals.
-- **Auto-generated test layout** when missing: a 2×3 farm grid, Seed Shop, and
-  Selling Stand.
+- **Auto-generated test layout** when missing: a 2×3 raised-planter farm grid,
+  Seed Shop, Selling Stand, and two vendors loaded from public Roblox avatars.
 - **Cozy UI built in Luau**: coin HUD, satchel hotbar, seed shop modal, selling
   modal, and toast notifications.
 

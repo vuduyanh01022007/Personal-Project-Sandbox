@@ -2,6 +2,7 @@
 -- Coins, seed purchases, crop sales, and the two Phase 1 world stands.
 -- Every transaction is validated against server-owned inventory and coin data.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -21,6 +22,11 @@ local GOLD = Color3.fromRGB(195, 158, 72)
 local WOOD = Color3.fromRGB(122, 91, 62)
 local LIGHT_WOOD = Color3.fromRGB(156, 119, 84)
 
+-- Public Roblox accounts used only as visual avatars for the two vendors.
+-- Swap these IDs to change the vendor appearances.
+local SHOPKEEPER_AVATAR_USER_ID = 1
+local SELLER_AVATAR_USER_ID = 16
+
 type StandSpec = {
 	Name: string,
 	Position: Vector3,
@@ -35,6 +41,16 @@ type SaleLine = {
 	ItemId: string,
 	Count: number,
 	UnitPrice: number,
+}
+
+type VendorSpec = {
+	ModelName: string,
+	AvatarUserId: number,
+	DisplayName: string,
+	Role: string,
+	Position: Vector3,
+	FaceTowards: Vector3,
+	Accent: Color3,
 }
 
 local connectedPrompts: { [ProximityPrompt]: boolean } = {}
@@ -96,7 +112,7 @@ local function addStandSign(counter: Part, spec: StandSpec)
 	billboard.LightInfluence = 0
 	billboard.MaxDistance = 90
 	billboard.Size = UDim2.fromOffset(250, 66)
-	billboard.StudsOffset = Vector3.new(0, 6.2, 0)
+	billboard.StudsOffset = Vector3.new(0, 8.3, 0)
 
 	local frame = Instance.new("Frame")
 	frame.Size = UDim2.fromScale(1, 1)
@@ -191,11 +207,20 @@ local function findMainPart(instance: Instance): BasePart?
 	return nil
 end
 
+local function groundYAt(x: number, z: number): number
+	local params = RaycastParams.new()
+	local result = Workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -400, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return 0
+end
+
 local function buildStand(spec: StandSpec): Model
 	local model = Instance.new("Model")
 	model.Name = spec.Name
 
-	local base = spec.Position
+	local base = Vector3.new(spec.Position.X, groundYAt(spec.Position.X, spec.Position.Z), spec.Position.Z)
 	local counter = makePart(
 		"Counter",
 		Vector3.new(8, 3, 3),
@@ -216,8 +241,8 @@ local function buildStand(spec: StandSpec): Model
 	for _, x in { -3.8, 3.8 } do
 		makePart(
 			"Post",
-			Vector3.new(0.35, 4.9, 0.35),
-			base + Vector3.new(x, 2.45, 1.1),
+			Vector3.new(0.35, 6.0, 0.35),
+			base + Vector3.new(x, 3.0, 1.1),
 			LIGHT_WOOD,
 			Enum.Material.Wood,
 			model
@@ -228,7 +253,7 @@ local function buildStand(spec: StandSpec): Model
 		makePart(
 			"Awning",
 			Vector3.new(3, 0.25, 4),
-			base + Vector3.new(index * 3, 5.0, 0.55),
+			base + Vector3.new(index * 3, 6.15, 0.55),
 			if index % 2 == 0 then spec.Accent else CREAM,
 			Enum.Material.Fabric,
 			model,
@@ -382,6 +407,156 @@ local function sellAll(player: Player)
 	toast(player, `Sold {soldCount} crops for {total} Coins.`, "success")
 end
 
+local function addVendorNameplate(model: Model, spec: VendorSpec)
+	local head = model:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "VendorNameplate"
+	billboard.Adornee = head
+	billboard.AlwaysOnTop = false
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 70
+	billboard.Size = UDim2.fromOffset(180, 50)
+	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = CREAM
+	frame.BackgroundTransparency = 0.05
+	frame.BorderSizePixel = 0
+	frame.Parent = billboard
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = spec.Accent
+	stroke.Thickness = 2
+	stroke.Parent = frame
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -14, 0, 24)
+	title.Position = UDim2.fromOffset(7, 4)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.Text = spec.DisplayName
+	title.TextColor3 = CHARCOAL
+	title.TextSize = 16
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.Parent = frame
+
+	local subtitle = Instance.new("TextLabel")
+	subtitle.Size = UDim2.new(1, -14, 0, 16)
+	subtitle.Position = UDim2.fromOffset(7, 27)
+	subtitle.BackgroundTransparency = 1
+	subtitle.Font = Enum.Font.GothamMedium
+	subtitle.Text = spec.Role
+	subtitle.TextColor3 = spec.Accent
+	subtitle.TextSize = 11
+	subtitle.TextXAlignment = Enum.TextXAlignment.Center
+	subtitle.Parent = frame
+
+	billboard.Parent = head
+end
+
+local function loadAvatarModel(userId: number): Model?
+	for attempt = 1, 3 do
+		local ok, result = pcall(function()
+			return Players:CreateHumanoidModelFromUserIdAsync(userId)
+		end)
+		if ok and result then
+			return result
+		end
+		warn(
+			`[SaltpineCove][EconomyService] Avatar {userId} load attempt {attempt} failed: {tostring(result)}`
+		)
+		task.wait(attempt * 1.5)
+	end
+	return nil
+end
+
+local function playVendorIdle(humanoid: Humanoid)
+	if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
+		return
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then
+		return
+	end
+	local ok = pcall(function()
+		local animation = Instance.new("Animation")
+		animation.AnimationId = "rbxassetid://507766666"
+		animation.Parent = humanoid.Parent
+		local track = animator:LoadAnimation(animation)
+		track.Looped = true
+		track:Play()
+	end)
+	if not ok then
+		warn("[SaltpineCove][EconomyService] Could not play the vendor idle animation.")
+	end
+end
+
+local function placeVendor(model: Model, spec: VendorSpec)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+		humanoid.AutoRotate = false
+		humanoid.BreakJointsOnDeath = false
+		humanoid.DisplayName = spec.DisplayName
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	end
+
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+		end
+	end
+
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.Anchored = true
+	end
+
+	local boundingBox, boundingSize = model:GetBoundingBox()
+	local pivot = model:GetPivot()
+	local bottomOffset = (boundingBox.Position.Y - boundingSize.Y / 2) - pivot.Position.Y
+	local groundY = groundYAt(spec.Position.X, spec.Position.Z)
+	local rootY = groundY - bottomOffset
+	local target = Vector3.new(spec.FaceTowards.X, rootY, spec.FaceTowards.Z)
+	model:PivotTo(CFrame.lookAt(Vector3.new(spec.Position.X, rootY, spec.Position.Z), target))
+
+	model.Name = spec.ModelName
+	model:SetAttribute("VendorRole", spec.Role)
+	addVendorNameplate(model, spec)
+	model.Parent = Workspace
+
+	if humanoid then
+		playVendorIdle(humanoid)
+	end
+end
+
+local function spawnVendor(spec: VendorSpec)
+	if Workspace:FindFirstChild(spec.ModelName) then
+		return
+	end
+
+	local model = loadAvatarModel(spec.AvatarUserId)
+	if not model then
+		warn(
+			`[SaltpineCove][EconomyService] Could not load a Roblox avatar for {spec.DisplayName} (userId {spec.AvatarUserId}).`
+		)
+		return
+	end
+	placeVendor(model, spec)
+end
+
 function EconomyService.getCoins(player: Player): number
 	local data = DataService.getData(player)
 	if not data then
@@ -430,6 +605,33 @@ function EconomyService.init()
 		Panel = "Sell",
 		Accent = GOLD,
 	})
+
+	-- Real Roblox avatars loaded from the avatar service: no custom-built bodies.
+	-- Loaded sequentially in one background task so the avatar requests cannot
+	-- race each other.
+	local shopkeeperSpec: VendorSpec = {
+		ModelName = "SeedShopkeeper",
+		AvatarUserId = SHOPKEEPER_AVATAR_USER_ID,
+		DisplayName = "Moss",
+		Role = "Seed Keeper",
+		Position = Vector3.new(-18, 0, 27.8),
+		FaceTowards = Vector3.new(-18, 0, 0),
+		Accent = SAGE,
+	}
+	local sellerSpec: VendorSpec = {
+		ModelName = "SellStandClerk",
+		AvatarUserId = SELLER_AVATAR_USER_ID,
+		DisplayName = "Fern",
+		Role = "Cove Seller",
+		Position = Vector3.new(18, 0, 27.8),
+		FaceTowards = Vector3.new(18, 0, 0),
+		Accent = GOLD,
+	}
+
+	task.spawn(function()
+		spawnVendor(shopkeeperSpec)
+		spawnVendor(sellerSpec)
+	end)
 
 	Net.on(Net.Events.BuySeed, function(player: Player, seedId: any, quantity: any)
 		buySeed(player, seedId, quantity)

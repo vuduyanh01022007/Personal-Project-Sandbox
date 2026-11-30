@@ -22,21 +22,24 @@ local InventoryService = require(script.Parent.InventoryService)
 
 local FARM_FOLDER_NAME = "FarmPlots"
 local PLOT_TAG = "FarmPlot"
-local PLOT_SIZE = Vector3.new(8, 1, 8)
+local PLOT_SIZE = Vector3.new(7.4, 1, 7.4)
+local PLOT_SOIL_CENTER_OFFSET = 1.1
 local GROWTH_INTERVAL = 1
 
 local SOIL_DRY = Color3.fromRGB(112, 84, 60)
 local SOIL_WET = Color3.fromRGB(70, 54, 41)
 local STEM_GREEN = Color3.fromRGB(102, 145, 94)
 local LEAF_GREEN = Color3.fromRGB(117, 158, 104)
+local PLANTER_WOOD = Color3.fromRGB(118, 84, 56)
+local PLANTER_RIM = Color3.fromRGB(154, 112, 74)
 
 local PLOT_POSITIONS: { Vector3 } = {
-	Vector3.new(-12, 0.5, -12),
-	Vector3.new(12, 0.5, -12),
-	Vector3.new(-12, 0.5, 0),
-	Vector3.new(12, 0.5, 0),
-	Vector3.new(-12, 0.5, 12),
-	Vector3.new(12, 0.5, 12),
+	Vector3.new(-12, 0, -12),
+	Vector3.new(12, 0, -12),
+	Vector3.new(-12, 0, 0),
+	Vector3.new(12, 0, 0),
+	Vector3.new(-12, 0, 12),
+	Vector3.new(12, 0, 12),
 }
 
 local plots: { [string]: BasePart } = {}
@@ -133,59 +136,392 @@ local function buildState(
 	}
 end
 
-local function makeCropPart(name: string, parent: Model, material: Enum.Material): Part
+local LEAF_SAGE = Color3.fromRGB(135, 158, 122)
+local MINT_BLOOM = Color3.fromRGB(226, 237, 208)
+local TEA_BRANCH = Color3.fromRGB(105, 81, 55)
+local TEA_GOLD = Color3.fromRGB(169, 164, 92)
+
+local function newPlantPart(
+	model: Model,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local part = Instance.new("Part")
 	part.Name = name
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = false
-	part.CastShadow = false
+	part.CastShadow = true
 	part.Material = material
+	part.Color = color
+	part.Size = size
+	part.CFrame = cframe
+	if shape then
+		part.Shape = shape
+	end
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
+	part.Parent = model
 	return part
 end
 
-local function ensureCropVisual(plot: BasePart): Model
-	local existing = plot:FindFirstChild("CropVisual")
-	if existing and existing:IsA("Model") then
-		return existing
-	end
-
-	local model = Instance.new("Model")
-	model.Name = "CropVisual"
-
-	local stem = makeCropPart("Stem", model, Enum.Material.Grass)
-	stem.Color = STEM_GREEN
-
-	local leafLeft = makeCropPart("LeafLeft", model, Enum.Material.Grass)
-	leafLeft.Color = LEAF_GREEN
-
-	local leafRight = makeCropPart("LeafRight", model, Enum.Material.Grass)
-	leafRight.Color = LEAF_GREEN
-
-	local bloom = makeCropPart("Bloom", model, Enum.Material.SmoothPlastic)
-	bloom.Shape = Enum.PartType.Ball
-
-	model.PrimaryPart = stem
-	model.Parent = plot
-	return model
+local function addStem(model: Model, origin: CFrame, height: number, radius: number, color: Color3): CFrame
+	local center = origin * CFrame.new(0, height / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+	newPlantPart(
+		model,
+		"Stem",
+		Vector3.new(height, radius * 2, radius * 2),
+		center,
+		color,
+		Enum.Material.Grass,
+		Enum.PartType.Cylinder
+	)
+	return origin * CFrame.new(0, height, 0)
 end
 
-local function getVisualPart(model: Model, name: string): BasePart
-	local part = model:FindFirstChild(name)
-	if part and part:IsA("BasePart") then
-		return part
+local function addLeaf(
+	model: Model,
+	origin: CFrame,
+	angle: number,
+	radius: number,
+	height: number,
+	length: number,
+	width: number,
+	color: Color3,
+	tilt: number
+)
+	local center = origin * CFrame.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
+	local cframe = center * CFrame.Angles(0, -angle, math.rad(tilt))
+	newPlantPart(
+		model,
+		"Leaf",
+		Vector3.new(length, 0.075, width),
+		cframe,
+		color,
+		Enum.Material.Grass,
+		Enum.PartType.Ball
+	)
+end
+
+local function addBloom(model: Model, cframe: CFrame, size: number, color: Color3): Part
+	return newPlantPart(
+		model,
+		"Bloom",
+		Vector3.new(size, size, size),
+		cframe,
+		color,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Ball
+	)
+end
+
+local function addSoilMound(model: Model, base: CFrame, scale: number)
+	newPlantPart(
+		model,
+		"SoilMound",
+		Vector3.new(1.25 * scale, 0.16 * scale, 1.25 * scale),
+		base * CFrame.new(0, 0.02, 0),
+		SOIL_DRY:Lerp(SOIL_WET, 0.2),
+		Enum.Material.Ground,
+		Enum.PartType.Ball
+	)
+end
+
+local function stageScale(stage: Types.PlotStage): number
+	if stage == "Sprout" then
+		return 0.45
+	elseif stage == "Growing" then
+		return 0.75
 	end
-	error(`[FarmingService] CropVisual is missing part "{name}"`)
+	return 1
+end
+
+local function plantSeed(plotId: string, cropId: string): number
+	local hash = 5381
+	for index = 1, #plotId do
+		hash = (hash * 33 + string.byte(plotId, index)) % 2147483647
+	end
+	for index = 1, #cropId do
+		hash = (hash * 33 + string.byte(cropId, index)) % 2147483647
+	end
+	return hash
+end
+
+local function leafColor(rng: Random): Color3
+	return LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), rng:NextNumber(0, 0.65))
+end
+
+local function renderTurnip(
+	model: Model,
+	base: CFrame,
+	crop: Types.CropDef,
+	stage: Types.PlotStage,
+	scale: number,
+	rng: Random
+)
+	local rootSize = if stage == "Sprout" then 0.42 elseif stage == "Growing" then 0.85 else 1.25
+	local rootHeight = rootSize * 0.82
+	newPlantPart(
+		model,
+		"TurnipRoot",
+		Vector3.new(rootSize, rootHeight, rootSize),
+		base * CFrame.new(0, rootHeight * 0.4, 0),
+		crop.AccentColor:Lerp(Color3.fromRGB(255, 225, 190), 0.16),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Ball
+	)
+
+	local leafCount = if stage == "Sprout" then 5 elseif stage == "Growing" then 7 else 10
+	for index = 1, leafCount do
+		local angle = (index / leafCount) * math.pi * 2 + rng:NextNumber(-0.22, 0.22)
+		local radius = 0.16 + 0.2 * scale + rng:NextNumber(0, 0.08)
+		local height = 0.32 * scale + rng:NextNumber(0, 0.42) * scale
+		local length = (0.85 + rng:NextNumber(0, 0.35)) * scale
+		addLeaf(
+			model,
+			base,
+			angle,
+			radius,
+			height,
+			length,
+			0.34 * scale + rng:NextNumber(0, 0.08),
+			leafColor(rng),
+			16 + rng:NextNumber(-4, 10)
+		)
+	end
+end
+
+local function renderMint(
+	model: Model,
+	base: CFrame,
+	crop: Types.CropDef,
+	stage: Types.PlotStage,
+	scale: number,
+	rng: Random
+)
+	local stemCount = if stage == "Sprout" then 2 elseif stage == "Growing" then 4 else 6
+	for index = 1, stemCount do
+		local angle = (index / stemCount) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+		local radius = 0.16 + rng:NextNumber(0, 0.26)
+		local origin = base
+			* CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+			* CFrame.Angles(math.rad(rng:NextNumber(-5, 5)), 0, math.rad(rng:NextNumber(-6, 6)))
+
+		local height = if stage == "Sprout"
+			then 0.45 + rng:NextNumber(0, 0.25)
+			elseif stage == "Growing" then 0.95 + rng:NextNumber(0, 0.45)
+			else 1.35 + rng:NextNumber(0, 0.55)
+
+		local top = addStem(model, origin, height, 0.035, STEM_GREEN)
+		local levels = if stage == "Sprout" then 1 elseif stage == "Growing" then 2 else 3
+
+		for level = 1, levels do
+			local leafY = height * (0.3 + level * 0.18)
+			local leafAngle = angle + level * 1.35 + rng:NextNumber(-0.2, 0.2)
+			local leafLength = (0.42 + rng:NextNumber(0, 0.18)) * math.max(scale, 0.6)
+
+			addLeaf(model, origin, leafAngle, 0.06, leafY, leafLength, 0.26, leafColor(rng), 10)
+			addLeaf(model, origin, leafAngle + math.pi, 0.06, leafY + 0.04, leafLength, 0.26, leafColor(rng), -8)
+		end
+
+		if stage ~= "Sprout" then
+			local buds = if stage == "Mature" then 4 else 2
+			for bud = 1, buds do
+				local offset = CFrame.new(
+					rng:NextNumber(-0.12, 0.12),
+					rng:NextNumber(0, 0.12),
+					rng:NextNumber(-0.12, 0.12)
+				)
+				addBloom(model, top * offset, if stage == "Mature" then 0.18 else 0.1, MINT_BLOOM)
+			end
+		end
+	end
+end
+
+local function renderLavender(
+	model: Model,
+	base: CFrame,
+	crop: Types.CropDef,
+	stage: Types.PlotStage,
+	scale: number,
+	rng: Random
+)
+	local baseLeafCount = if stage == "Sprout" then 4 elseif stage == "Growing" then 6 else 8
+	for index = 1, baseLeafCount do
+		local angle = (index / baseLeafCount) * math.pi * 2 + rng:NextNumber(-0.25, 0.25)
+		addLeaf(
+			model,
+			base,
+			angle,
+			0.11,
+			0.1,
+			(0.65 + rng:NextNumber(0, 0.25)) * scale,
+			0.2 * scale,
+			LEAF_SAGE,
+			10
+		)
+	end
+
+	local stemCount = if stage == "Sprout" then 3 elseif stage == "Growing" then 5 else 7
+	for index = 1, stemCount do
+		local angle = (index / stemCount) * math.pi * 2 + rng:NextNumber(-0.4, 0.4)
+		local radius = rng:NextNumber(0.04, 0.3)
+		local origin = base
+			* CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+			* CFrame.Angles(math.rad(rng:NextNumber(-3, 3)), 0, math.rad(rng:NextNumber(-4, 4)))
+
+		local height = if stage == "Sprout"
+			then 0.5 + rng:NextNumber(0, 0.25)
+			elseif stage == "Growing" then 1.1 + rng:NextNumber(0, 0.4)
+			else 1.75 + rng:NextNumber(0, 0.65)
+
+		local top = addStem(model, origin, height, 0.026, STEM_GREEN)
+
+		for leaf = 1, 2 do
+			addLeaf(
+				model,
+				origin,
+				angle + leaf * 1.7,
+				0.05,
+				height * (0.35 + leaf * 0.12),
+				0.34 * scale,
+				0.13 * scale,
+				LEAF_SAGE,
+				8
+			)
+		end
+
+		if stage ~= "Sprout" then
+			local spikeCount = if stage == "Mature" then 5 else 2
+			for bud = 1, spikeCount do
+				local offset = CFrame.new(
+					rng:NextNumber(-0.045, 0.045),
+					(bud - 1) * 0.16 * scale,
+					rng:NextNumber(-0.045, 0.045)
+				)
+				local size = (if stage == "Mature" then 0.26 else 0.16) - (bud - 1) * 0.018
+				addBloom(
+					model,
+					top * offset,
+					size,
+					crop.AccentColor:Lerp(Color3.fromRGB(193, 181, 231), rng:NextNumber(0, 0.35))
+				)
+			end
+		end
+	end
+end
+
+local function renderTea(
+	model: Model,
+	base: CFrame,
+	crop: Types.CropDef,
+	stage: Types.PlotStage,
+	scale: number,
+	rng: Random
+)
+	local trunkHeight = if stage == "Sprout" then 0.35 elseif stage == "Growing" then 0.6 else 0.9
+	addStem(model, base, trunkHeight, 0.1 * scale + 0.03, TEA_BRANCH)
+
+	local leafCount = if stage == "Sprout" then 5 elseif stage == "Growing" then 10 else 16
+	for index = 1, leafCount do
+		local angle = (index / leafCount) * math.pi * 2 + rng:NextNumber(-0.35, 0.35)
+		local radius = (0.18 + rng:NextNumber(0, 0.5)) * scale
+		local height = trunkHeight + rng:NextNumber(0, 0.65) * scale
+		local color = if index % 3 == 0 then TEA_GOLD else leafColor(rng)
+		addLeaf(
+			model,
+			base,
+			angle,
+			radius,
+			height,
+			(0.55 + rng:NextNumber(0, 0.25)) * scale,
+			(0.3 + rng:NextNumber(0, 0.12)) * scale,
+			color,
+			14 + rng:NextNumber(-6, 12)
+		)
+	end
+
+	local budCount = if stage == "Sprout" then 0 elseif stage == "Growing" then 2 else 5
+	local firstBud: Part? = nil
+	for index = 1, budCount do
+		local angle = (index / budCount) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+		local radius = rng:NextNumber(0.15, 0.55) * scale
+		local bud = addBloom(
+			model,
+			base * CFrame.new(math.cos(angle) * radius, trunkHeight + 0.55 * scale, math.sin(angle) * radius),
+			(0.2 + rng:NextNumber(0, 0.08)) * scale,
+			crop.AccentColor
+		)
+		if not firstBud then
+			firstBud = bud
+		end
+	end
+
+	if stage == "Mature" and firstBud then
+		local glow = Instance.new("PointLight")
+		glow.Name = "TeaGlow"
+		glow.Color = Color3.fromRGB(255, 224, 156)
+		glow.Brightness = 0.45
+		glow.Range = 6
+		glow.Shadows = false
+		glow.Parent = firstBud
+	end
+end
+
+local function renderFallback(
+	model: Model,
+	base: CFrame,
+	crop: Types.CropDef,
+	stage: Types.PlotStage,
+	scale: number,
+	rng: Random
+)
+	local height = (if stage == "Sprout" then 0.55 elseif stage == "Growing" then 1.15 else 1.7) * scale
+	local top = addStem(model, base, height, 0.04, STEM_GREEN)
+	local leafCount = if stage == "Sprout" then 3 elseif stage == "Growing" then 5 else 7
+	for index = 1, leafCount do
+		local angle = (index / leafCount) * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
+		addLeaf(model, base, angle, 0.1, height * (0.35 + index * 0.05), 0.65 * scale, 0.3 * scale, leafColor(rng), 12)
+	end
+	if stage ~= "Sprout" then
+		addBloom(model, top, if stage == "Mature" then 0.8 * scale else 0.32 * scale, crop.AccentColor)
+	end
 end
 
 local function clearCropVisual(plot: BasePart)
 	local visual = plot:FindFirstChild("CropVisual")
 	if visual then
 		visual:Destroy()
+	end
+end
+
+local function renderCrop(plotId: string, plot: BasePart, state: Types.PlotState, crop: Types.CropDef)
+	clearCropVisual(plot)
+
+	local model = Instance.new("Model")
+	model.Name = "CropVisual"
+	model.Parent = plot
+
+	local base = plot.CFrame * CFrame.new(0, plot.Size.Y / 2 + 0.02, 0)
+	local scale = stageScale(state.Stage)
+	local rng = Random.new(plantSeed(plotId, crop.CropId))
+	addSoilMound(model, base, scale)
+
+	if crop.CropId == "crop_turnip" then
+		renderTurnip(model, base, crop, state.Stage, scale, rng)
+	elseif crop.CropId == "crop_mint" then
+		renderMint(model, base, crop, state.Stage, scale, rng)
+	elseif crop.CropId == "crop_lavender" then
+		renderLavender(model, base, crop, state.Stage, scale, rng)
+	elseif crop.CropId == "crop_tea" then
+		renderTea(model, base, crop, state.Stage, scale, rng)
+	else
+		renderFallback(model, base, crop, state.Stage, scale, rng)
 	end
 end
 
@@ -205,51 +541,7 @@ local function updatePlotVisual(plotId: string)
 		return
 	end
 
-	local model = ensureCropVisual(plot)
-	local stem = getVisualPart(model, "Stem")
-	local bloom = getVisualPart(model, "Bloom")
-	local leafLeft = getVisualPart(model, "LeafLeft")
-	local leafRight = getVisualPart(model, "LeafRight")
-
-	local base = plot.CFrame * CFrame.new(0, plot.Size.Y / 2 + 0.03, 0)
-	local stemHeight: number
-	local bloomSize: number
-	local bloomTransparency: number
-	local leafTransparency: number
-
-	if state.Stage == "Sprout" then
-		stemHeight = 0.6
-		bloomSize = 0.001
-		bloomTransparency = 1
-		leafTransparency = 1
-	elseif state.Stage == "Growing" then
-		stemHeight = 1.4
-		bloomSize = 0.65
-		bloomTransparency = 0
-		leafTransparency = 0
-	else
-		stemHeight = 2.1
-		bloomSize = 1.3
-		bloomTransparency = 0
-		leafTransparency = 0
-	end
-
-	stem.Size = Vector3.new(0.22, stemHeight, 0.22)
-	stem.CFrame = base * CFrame.new(0, stemHeight / 2, 0)
-
-	bloom.Color = crop.AccentColor
-	bloom.Size = Vector3.new(bloomSize, bloomSize, bloomSize)
-	bloom.CFrame = base * CFrame.new(0, stemHeight + bloomSize / 2 + 0.04, 0)
-	bloom.Transparency = bloomTransparency
-
-	local leafY = stemHeight * 0.55
-	leafLeft.Size = Vector3.new(0.8, 0.07, 0.38)
-	leafLeft.CFrame = base * CFrame.new(-0.38, leafY, 0) * CFrame.Angles(0, 0, math.rad(28))
-	leafLeft.Transparency = leafTransparency
-
-	leafRight.Size = Vector3.new(0.8, 0.07, 0.38)
-	leafRight.CFrame = base * CFrame.new(0.38, leafY, 0) * CFrame.Angles(0, 0, math.rad(-28))
-	leafRight.Transparency = leafTransparency
+	renderCrop(plotId, plot, state, crop)
 end
 
 local function sendPlot(player: Player, state: Types.PlotState)
@@ -326,11 +618,86 @@ local function asPlotPart(instance: Instance): BasePart?
 	return nil
 end
 
+local function addPlanterPart(
+	plot: BasePart,
+	name: string,
+	size: Vector3,
+	offset: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	canCollide: boolean
+)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = plot.CFrame * offset
+	part.Anchored = true
+	part.CanCollide = canCollide
+	part.CanTouch = false
+	part.Material = material
+	part.Color = color
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = plot
+end
+
+-- A raised timber planter. The soil surface sits well above the baseplate, and
+-- the rim hides any ground seams from low or grazing camera angles.
+local function addPlanterFrame(plot: BasePart)
+	addPlanterPart(
+		plot,
+		"PlanterBase",
+		Vector3.new(8.4, 0.6, 8.4),
+		CFrame.new(0, -0.75, 0),
+		PLANTER_WOOD,
+		Enum.Material.WoodPlanks,
+		true
+	)
+
+	for _, z in { -3.975, 3.975 } do
+		addPlanterPart(
+			plot,
+			"PlanterRim",
+			Vector3.new(8.4, 1.2, 0.45),
+			CFrame.new(0, 0.1, z),
+			PLANTER_RIM,
+			Enum.Material.Wood,
+			true
+		)
+	end
+
+	for _, x in { -3.975, 3.975 } do
+		addPlanterPart(
+			plot,
+			"PlanterRim",
+			Vector3.new(0.45, 1.2, 7.5),
+			CFrame.new(x, 0.1, 0),
+			PLANTER_RIM,
+			Enum.Material.Wood,
+			true
+		)
+	end
+end
+
+local function findGroundY(x: number, z: number, folder: Folder): number
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { folder }
+	local result = Workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -400, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return 0
+end
+
 local function createPlot(folder: Folder, index: number)
+	local position = PLOT_POSITIONS[index]
+	local groundY = findGroundY(position.X, position.Z, folder)
+
 	local plot = Instance.new("Part")
 	plot.Name = `Plot_{index}`
 	plot.Size = PLOT_SIZE
-	plot.Position = PLOT_POSITIONS[index]
+	plot.Position = Vector3.new(position.X, groundY + PLOT_SOIL_CENTER_OFFSET, position.Z)
 	plot.Anchored = true
 	plot.CanCollide = true
 	plot.CanTouch = false
@@ -339,6 +706,7 @@ local function createPlot(folder: Folder, index: number)
 	plot.TopSurface = Enum.SurfaceType.Smooth
 	plot.BottomSurface = Enum.SurfaceType.Smooth
 	plot:SetAttribute("PlotId", `plot_{index}`)
+	addPlanterFrame(plot)
 	plot.Parent = folder
 	registerPlot(plot, `plot_{index}`)
 end
@@ -375,6 +743,18 @@ local function ensureFarmPlots()
 			return a.Name < b.Name
 		end)
 		for _, part in customPlots do
+			-- Upgrade plots saved from the first Phase 1 build so existing places
+			-- also get the raised planter and never sink into the ground.
+			if part.Name:match("^Plot_%d+$") and not part:FindFirstChild("PlanterBase") then
+				local groundY = findGroundY(part.Position.X, part.Position.Z, folder)
+				part.Size = PLOT_SIZE
+				part.Position = Vector3.new(
+					part.Position.X,
+					groundY + PLOT_SOIL_CENTER_OFFSET,
+					part.Position.Z
+				)
+				addPlanterFrame(part)
+			end
 			registerPlot(part)
 		end
 	end
