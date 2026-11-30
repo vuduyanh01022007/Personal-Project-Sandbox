@@ -505,6 +505,38 @@ local function renderFallback(
 	end
 end
 
+local function addHarvestGlow(model: Model, crop: Types.CropDef, anchorCFrame: CFrame)
+	local anchor = newPlantPart(
+		model,
+		"GlowAnchor",
+		Vector3.new(0.2, 0.2, 0.2),
+		anchorCFrame,
+		crop.AccentColor,
+		Enum.Material.Neon,
+		nil
+	)
+	anchor.Transparency = 1
+	anchor.CastShadow = false
+
+	local light = Instance.new("PointLight")
+	light.Name = "HarvestGlow"
+	light.Color = crop.AccentColor:Lerp(Color3.new(1, 1, 1), 0.2)
+	light.Brightness = 1.35
+	light.Range = 9
+	light.Shadows = false
+	light.Parent = anchor
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "HarvestGlow"
+	highlight.Adornee = model
+	highlight.FillColor = crop.AccentColor
+	highlight.OutlineColor = Color3.fromRGB(255, 246, 210)
+	highlight.FillTransparency = 0.74
+	highlight.OutlineTransparency = 0.08
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = model
+end
+
 local function clearCropVisual(plot: BasePart)
 	local visual = plot:FindFirstChild("CropVisual")
 	if visual then
@@ -534,6 +566,11 @@ local function renderCrop(plotId: string, plot: BasePart, state: Types.PlotState
 		renderTea(model, base, crop, state.Stage, scale, rng)
 	else
 		renderFallback(model, base, crop, state.Stage, scale, rng)
+	end
+
+	if state.Stage == "Mature" then
+		local bounds, _ = model:GetBoundingBox()
+		addHarvestGlow(model, crop, CFrame.new(bounds.Position))
 	end
 end
 

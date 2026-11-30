@@ -49,7 +49,7 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
 - Wooden signboards mounted on top of both stands, painted with **SEED SHOP**
   and **SELLING STAND**.
 - **Moss** (Seed Keeper) behind the seed shop and **Fern** (Cove Seller) behind
-  the selling stand, loaded from public Roblox avatars.
+  the selling stand, loaded from public Roblox avatars with compact name tags.
 - Top-right coin HUD showing **100** (no leading comma).
 - Bottom hotbar with **3 Coastal Turnip Seeds** and **1 Copper Watering Can**.
 - The Coastal Turnip seed is selected by default.
@@ -84,7 +84,8 @@ watering without the can selected tells you to select it.
 
 1. Wait 30 seconds for an unwatered turnip, or ~20 seconds with watering.
 2. The crop moves from **Sprout → Growing → Mature**; a toast announces it is
-   ready.
+   ready, and the mature crop gains a colored **harvest glow** (highlight plus
+   point light) so it stands out from the garden.
 3. Press **E** on the mature plot.
 4. Expect: plot clears, a harvested crop appears in the hotbar, toast
    *“Harvested 1x Coastal Turnip.”*.

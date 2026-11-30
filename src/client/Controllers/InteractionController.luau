@@ -20,14 +20,15 @@ local started = false
 local InteractionController = {}
 
 local function formatDuration(seconds: number): string
-	if seconds <= 0 then
+	local total = math.max(0, math.ceil(seconds))
+	if total <= 0 then
 		return "a moment"
 	end
-	if seconds < 60 then
-		return `{seconds}s`
+	if total < 60 then
+		return `{total}s`
 	end
-	local minutes = math.floor(seconds / 60)
-	local rest = seconds % 60
+	local minutes = math.floor(total / 60)
+	local rest = total % 60
 	if rest == 0 then
 		return `{minutes}m`
 	end
@@ -87,7 +88,7 @@ local function handlePlotPrompt(prompt: ProximityPrompt)
 	end
 
 	local remaining = if plot.MatureAt then math.max(0, plot.MatureAt - os.time()) else plot.RemainingSeconds
-	UIController.toast(`Still growing — ready in about {formatDuration(remaining)}.`, "info")
+	UIController.toast(`Still growing — ready in about {formatDuration(math.ceil(remaining))}.`, "info")
 end
 
 function InteractionController.start()
