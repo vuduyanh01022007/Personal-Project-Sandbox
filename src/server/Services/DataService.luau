@@ -4,6 +4,7 @@
 -- profiles and never overwrites real data with a failed load.
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,8 +12,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Config = Shared:WaitForChild("Config")
 local CropsConfig = require(Config:WaitForChild("CropsConfig"))
+local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
+local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local Utils = Shared:WaitForChild("Utils")
+local GridMath = require(Utils:WaitForChild("GridMath"))
 
-local SCHEMA_VERSION = 1
+local SCHEMA_VERSION = 2
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
@@ -76,6 +81,16 @@ local function safeNumber(value: any, fallback: number, minimum: number?): numbe
 	return math.max(minimum or 0, math.floor(value))
 end
 
+local function safeInteger(value: any, fallback: number): number
+	if typeof(value) ~= "number" then
+		return fallback
+	end
+	if value ~= value or value == math.huge or value == -math.huge then
+		return fallback
+	end
+	return math.floor(value)
+end
+
 local function isAccessError(message: string): boolean
 	local lower = string.lower(message)
 	return string.find(lower, "studio access", 1, true) ~= nil
@@ -127,9 +142,43 @@ local function sanitizeData(raw: any): Types.PlayerData
 	end
 
 	if typeof(raw.Shelter) == "table" then
-		data.Shelter.Tier = safeNumber(raw.Shelter.Tier, 1, 1)
+		data.Shelter.Tier = math.clamp(safeNumber(raw.Shelter.Tier, 1, 1), 1, ShelterConfig.MaxTier)
+
 		if typeof(raw.Shelter.PlacedItems) == "table" then
-			data.Shelter.PlacedItems = raw.Shelter.PlacedItems
+			local placed: { [string]: Types.PlacedItemData } = {}
+			for key, rawItem in raw.Shelter.PlacedItems do
+				if typeof(rawItem) == "table" then
+					local itemId = rawItem.ItemId
+					if typeof(itemId) == "string" and FurnitureConfig.get(itemId) then
+						local uid = rawItem.Uid
+						if typeof(uid) ~= "string" or uid == "" then
+							if typeof(key) == "string" and key ~= "" then
+								uid = key
+							else
+								uid = HttpService:GenerateGUID(false)
+							end
+						end
+						while placed[uid] do
+							uid = HttpService:GenerateGUID(false)
+						end
+
+						local state: Types.PlacedItemState = {}
+						if typeof(rawItem.State) == "table" and typeof(rawItem.State.IsLit) == "boolean" then
+							state.IsLit = rawItem.State.IsLit
+						end
+
+						placed[uid] = {
+							Uid = uid,
+							ItemId = itemId,
+							GridX = safeInteger(rawItem.GridX, 0),
+							GridZ = safeInteger(rawItem.GridZ, 0),
+							Rotation = GridMath.normalizeRotation(safeInteger(rawItem.Rotation, 0)),
+							State = state,
+						}
+					end
+				end
+			end
+			data.Shelter.PlacedItems = placed
 		end
 	end
 

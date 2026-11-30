@@ -12,6 +12,8 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
+local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -31,13 +33,23 @@ type UiRefs = {
 	screenGui: ScreenGui,
 	coinsValue: TextLabel,
 	displayedCoins: NumberValue,
+	comfortValue: TextLabel,
+	buildButton: TextButton,
+	satchelPanel: Frame,
 	slots: Frame,
 	selectedLabel: TextLabel,
+	buildBar: Frame,
+	buildSlots: Frame,
+	buildCapacityLabel: TextLabel,
 	modal: Frame,
 	shopPanel: Frame,
 	sellPanel: Frame,
+	shelterPanel: Frame,
 	shopList: ScrollingFrame,
 	sellList: ScrollingFrame,
+	shelterList: ScrollingFrame,
+	shelterFurnitureTab: TextButton,
+	shelterUpgradeTab: TextButton,
 	sellAllButton: TextButton,
 	toasts: Frame,
 }
@@ -63,10 +75,26 @@ local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.KeypadNine] = 9,
 }
 
+local function defaultShelterState(): Types.ShelterState
+	local def = ShelterConfig.Tiers[1]
+	return {
+		Tier = 1,
+		TierName = def.Name,
+		MaxTier = ShelterConfig.MaxTier,
+		GridCellsX = def.GridCellsX,
+		GridCellsZ = def.GridCellsZ,
+		MaxFurniture = def.MaxFurniture,
+		PlacedCount = 0,
+		ComfortScore = 0,
+		PlacedItems = {},
+	}
+end
+
 local snapshot: Types.ClientSnapshot = {
 	Coins = 0,
 	Inventory = {},
 	Plots = {},
+	Shelter = defaultShelterState(),
 }
 
 local refs: UiRefs? = nil
@@ -76,6 +104,11 @@ local sellQuantities: { [string]: number } = {}
 local lastEquippedId: string? = nil
 local modalOpen = false
 local started = false
+local buildMode = false
+local buildItems: { Types.ItemDef } = {}
+local selectedBuildItemId: string? = nil
+local buildToggleHandler: (() -> ())? = nil
+local shelterTab: "Furniture" | "Upgrade" = "Furniture"
 
 local UIController = {}
 
@@ -285,6 +318,8 @@ local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
 		return "SEED", SAGE_DARK
 	elseif item.Category == "Crop" then
 		return "HARVEST", GOLD:Lerp(CHARCOAL, 0.28)
+	elseif item.Category == "Furniture" then
+		return "BUILD", SAGE_DARK
 	end
 	return "TOOL", Color3.fromRGB(76, 116, 128)
 end
@@ -294,6 +329,8 @@ local function hotbarSlotTint(item: Types.ItemDef): Color3
 		return Color3.fromRGB(232, 241, 224)
 	elseif item.Category == "Crop" then
 		return Color3.fromRGB(248, 236, 212)
+	elseif item.Category == "Furniture" then
+		return Color3.fromRGB(237, 235, 224)
 	end
 	return Color3.fromRGB(230, 239, 241)
 end
@@ -307,7 +344,7 @@ local function ensureSelection()
 	-- a seed/tool when the previous selection was used up or no longer exists.
 	if selectedItemId and itemOwned(selectedItemId) then
 		local current = ItemsConfig.get(selectedItemId)
-		if current then
+		if current and current.Category ~= "Furniture" then
 			return
 		end
 	end
@@ -332,14 +369,15 @@ end
 local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: number, position: UDim2): Frame
 	local isSeed = item.Category == "Seed"
 	local isCrop = item.Category == "Crop"
+	local isSquare = isSeed or item.Category == "Furniture"
 
 	local bubble = Instance.new("Frame")
 	bubble.Size = UDim2.fromOffset(size, size)
 	bubble.Position = position
 	bubble.BackgroundColor3 = item.AccentColor:Lerp(Color3.new(1, 1, 1), 0.76)
 	bubble.BorderSizePixel = 0
-	-- Seeds use a rounded packet shape; harvested crops and tools use a circle.
-	addCorner(bubble, if isSeed then 8 else math.floor(size / 2))
+	-- Seeds use a rounded packet; furniture a rounded tile; crops/tools a circle.
+	addCorner(bubble, if isSquare then 8 else math.floor(size / 2))
 	addStroke(bubble, item.AccentColor:Lerp(CREAM, 0.35), 1)
 	bubble.Parent = parent
 
@@ -380,7 +418,8 @@ local function refreshHotbar()
 
 	local owned: { Types.ItemDef } = {}
 	for _, item in ItemsConfig.getSorted() do
-		if itemOwned(item.Id) then
+		-- Furniture lives in the Build Mode bar, not the farming satchel.
+		if item.Category ~= "Furniture" and itemOwned(item.Id) then
 			table.insert(owned, item)
 		end
 	end
@@ -477,6 +516,117 @@ local function selectHotbarIndex(index: number)
 
 	selectedItemId = item.Id
 	refreshHotbar()
+end
+
+local function refreshBuildBar()
+	local ui = getRefs()
+	for _, child in ui.buildSlots:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+
+	local owned: { Types.ItemDef } = {}
+	for _, item in ItemsConfig.getByCategory("Furniture") do
+		if itemOwned(item.Id) then
+			table.insert(owned, item)
+		end
+	end
+	buildItems = owned
+
+	if selectedBuildItemId and not itemOwned(selectedBuildItemId) then
+		selectedBuildItemId = nil
+	end
+	if not selectedBuildItemId and #owned > 0 then
+		selectedBuildItemId = owned[1].Id
+	end
+
+	if #owned == 0 then
+		makeLabel(ui.buildSlots, {
+			Size = UDim2.fromOffset(360, 82),
+			Text = "No furniture yet · Buy pieces at the Carpentry Stand.",
+			TextColor3 = MUTED,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+	else
+		for index, item in owned do
+			local capturedItem = item
+			local count = snapshot.Inventory[item.Id] or 0
+			local selected = item.Id == selectedBuildItemId
+			local tint = hotbarSlotTint(item)
+
+			local slot = makeButton(ui.buildSlots, {
+				Name = item.Id,
+				Size = UDim2.fromOffset(70, 82),
+				BackgroundColor3 = if selected then tint:Lerp(SAGE, 0.2) else tint,
+				Text = "",
+				AutoButtonColor = false,
+			})
+			addCorner(slot, 12)
+			addStroke(slot, if selected then SAGE else SAND, if selected then 2 else 1)
+
+			makeIconBubble(slot, item, 36, UDim2.fromOffset(17, 7))
+
+			makeLabel(slot, {
+				Size = UDim2.new(1, -8, 0, 14),
+				Position = UDim2.fromOffset(4, 48),
+				Text = item.DisplayName,
+				TextColor3 = if selected then SAGE_DARK else CHARCOAL,
+				TextSize = 10,
+				Font = Enum.Font.GothamMedium,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+
+			local badge = Instance.new("Frame")
+			badge.Size = UDim2.fromOffset(24, 18)
+			badge.Position = UDim2.new(1, -6, 0, 6)
+			badge.AnchorPoint = Vector2.new(1, 0)
+			badge.BackgroundColor3 = CHARCOAL
+			badge.BackgroundTransparency = 0.08
+			badge.BorderSizePixel = 0
+			addCorner(badge, 9)
+			badge.Parent = slot
+			makeLabel(badge, {
+				Size = UDim2.fromScale(1, 1),
+				Text = tostring(count),
+				TextColor3 = CREAM,
+				TextSize = 11,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+			})
+
+			local keyHint = if index <= 9 then `{index} · BUILD` else "BUILD"
+			makeLabel(slot, {
+				Size = UDim2.new(1, -8, 0, 11),
+				Position = UDim2.fromOffset(4, 66),
+				Text = keyHint,
+				TextColor3 = SAGE_DARK,
+				TextSize = 9,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+			})
+
+			slot.Activated:Connect(function()
+				selectedBuildItemId = capturedItem.Id
+				refreshBuildBar()
+			end)
+		end
+	end
+
+	local state = snapshot.Shelter
+	ui.buildCapacityLabel.Text = `Placed: {state.PlacedCount} / {state.MaxFurniture}`
+end
+
+local function selectBuildIndex(index: number)
+	local item = buildItems[index]
+	if not item then
+		return
+	end
+	selectedBuildItemId = item.Id
+	refreshBuildBar()
 end
 
 local function makePanel(parent: Frame, title: string, subtitle: string, listHeight: number): (Frame, ScrollingFrame)
@@ -877,6 +1027,208 @@ local function refreshSell()
 	end)
 end
 
+local function styleShelterTabs(ui: UiRefs)
+	local furnitureActive = shelterTab == "Furniture"
+	ui.shelterFurnitureTab.BackgroundColor3 = if furnitureActive then SAGE else SAND
+	ui.shelterFurnitureTab.TextColor3 = if furnitureActive then CREAM else CHARCOAL
+	ui.shelterUpgradeTab.BackgroundColor3 = if not furnitureActive then SAGE else SAND
+	ui.shelterUpgradeTab.TextColor3 = if not furnitureActive then CREAM else CHARCOAL
+end
+
+local function recipeItemSummary(recipe: Types.ShelterRecipe): string
+	local parts: { string } = {}
+	for itemId, quantity in recipe.Items do
+		local item = ItemsConfig.get(itemId)
+		table.insert(parts, `{quantity}x {if item then item.DisplayName else itemId}`)
+	end
+	if #parts == 0 then
+		return ""
+	end
+	return ` + {table.concat(parts, ", ")}`
+end
+
+local function refreshShelter()
+	local ui = getRefs()
+	clearGuiChildren(ui.shelterList)
+	styleShelterTabs(ui)
+
+	if shelterTab == "Furniture" then
+		for index, def in FurnitureConfig.getAll() do
+			local item = ItemsConfig.get(def.ItemId)
+			if item then
+				local row = makeRow(ui.shelterList, 88, index)
+				makeIconBubble(row, item, 42, UDim2.fromOffset(12, 18))
+
+				makeLabel(row, {
+					Size = UDim2.new(1, -210, 0, 20),
+					Position = UDim2.fromOffset(64, 8),
+					Text = def.DisplayName,
+					Font = Enum.Font.GothamBold,
+					TextSize = 15,
+					TextColor3 = CHARCOAL,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+				})
+
+				makeLabel(row, {
+					Size = UDim2.new(1, -170, 0, 16),
+					Position = UDim2.fromOffset(64, 31),
+					Text = `{def.Footprint.X}x{def.Footprint.Y} grid  ·  Comfort {def.ComfortScore}`,
+					TextColor3 = MUTED,
+					TextSize = 11,
+				})
+
+				makeLabel(row, {
+					Size = UDim2.new(1, -170, 0, 16),
+					Position = UDim2.fromOffset(64, 51),
+					Text = `Owned: {snapshot.Inventory[def.ItemId] or 0}`,
+					TextColor3 = SAGE_DARK,
+					TextSize = 11,
+					Font = Enum.Font.GothamMedium,
+				})
+
+				makeLabel(row, {
+					Size = UDim2.fromOffset(86, 16),
+					Position = UDim2.new(1, -12, 0, 8),
+					AnchorPoint = Vector2.new(1, 0),
+					Text = `{def.Price}c`,
+					TextColor3 = GOLD,
+					TextSize = 12,
+					Font = Enum.Font.GothamBold,
+					TextXAlignment = Enum.TextXAlignment.Right,
+				})
+
+				local buy = makeSmallButton(row, "Buy", UDim2.new(1, -12, 0, 45), UDim2.fromOffset(70, 30))
+				buy.Activated:Connect(function()
+					Net.fireServer(Net.Events.BuyFurniture, def.ItemId)
+				end)
+			end
+		end
+		return
+	end
+
+	local state = snapshot.Shelter
+	local current = ShelterConfig.get(state.Tier)
+	if not current then
+		makeLabel(ui.shelterList, {
+			Size = UDim2.new(1, -12, 0, 80),
+			Text = "Shelter information is still loading.",
+			TextColor3 = MUTED,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		return
+	end
+
+	local currentCard = makeRow(ui.shelterList, 150, 1)
+	makeLabel(currentCard, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 10),
+		Text = "CURRENT HOME",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = MUTED,
+	})
+	makeLabel(currentCard, {
+		Size = UDim2.new(1, -24, 0, 24),
+		Position = UDim2.fromOffset(12, 28),
+		Text = current.Name,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextColor3 = CHARCOAL,
+	})
+	makeLabel(currentCard, {
+		Size = UDim2.new(1, -24, 0, 32),
+		Position = UDim2.fromOffset(12, 57),
+		Text = current.Description,
+		TextColor3 = MUTED,
+		TextSize = 11,
+		TextWrapped = true,
+	})
+	makeLabel(currentCard, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 100),
+		Text = `{current.GridCellsX}x{current.GridCellsZ} grid  ·  Furniture {state.PlacedCount}/{current.MaxFurniture}  ·  Comfort {state.ComfortScore}`,
+		TextColor3 = SAGE_DARK,
+		TextSize = 11,
+		Font = Enum.Font.GothamMedium,
+	})
+
+	local nextTier = ShelterConfig.getNext(current.Tier)
+	if not nextTier then
+		local maxCard = makeRow(ui.shelterList, 64, 2)
+		makeLabel(maxCard, {
+			Size = UDim2.new(1, -24, 0, 64),
+			Position = UDim2.fromOffset(12, 0),
+			Text = "Max Tier Reached · Your coastal home is complete.",
+			TextColor3 = SAGE_DARK,
+			TextSize = 14,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		return
+	end
+
+	local recipe = nextTier.UpgradeCost
+	local costText = if recipe then `{recipe.Coins} Coins` else "Cost not set"
+	local extras = if recipe then recipeItemSummary(recipe) else ""
+
+	local nextCard = makeRow(ui.shelterList, 188, 2)
+	makeLabel(nextCard, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 10),
+		Text = "NEXT HOME",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = MUTED,
+	})
+	makeLabel(nextCard, {
+		Size = UDim2.new(1, -24, 0, 24),
+		Position = UDim2.fromOffset(12, 28),
+		Text = nextTier.Name,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextColor3 = CHARCOAL,
+	})
+	makeLabel(nextCard, {
+		Size = UDim2.new(1, -24, 0, 32),
+		Position = UDim2.fromOffset(12, 57),
+		Text = nextTier.Description,
+		TextColor3 = MUTED,
+		TextSize = 11,
+		TextWrapped = true,
+	})
+	makeLabel(nextCard, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 100),
+		Text = `{nextTier.GridCellsX}x{nextTier.GridCellsZ} grid  ·  Furniture cap {nextTier.MaxFurniture}`,
+		TextColor3 = SAGE_DARK,
+		TextSize = 11,
+		Font = Enum.Font.GothamMedium,
+	})
+	makeLabel(nextCard, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 120),
+		Text = `Upgrade cost: {costText}{extras}`,
+		TextColor3 = GOLD:Lerp(CHARCOAL, 0.2),
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+	})
+
+	local upgrade = makeButton(nextCard, {
+		Size = UDim2.new(1, -24, 0, 38),
+		Position = UDim2.fromOffset(12, 144),
+		BackgroundColor3 = SAGE,
+		Text = "Upgrade Shelter",
+		TextColor3 = CREAM,
+		TextSize = 14,
+	})
+	addCorner(upgrade, 10)
+	addHover(upgrade, SAGE, SAGE_DARK)
+	upgrade.Activated:Connect(function()
+		Net.fireServer(Net.Events.UpgradeShelter)
+	end)
+end
+
 local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 	local panel = Instance.new("Frame")
 	panel.Name = "Satchel"
@@ -945,7 +1297,85 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 	return panel, slots, selectedLabel
 end
 
-local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue)
+local function buildBuildBar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
+	local panel = Instance.new("Frame")
+	panel.Name = "BuildBar"
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.Position = UDim2.new(0.5, 0, 1, -18)
+	panel.Size = UDim2.new(0, 0, 0, 152)
+	panel.AutomaticSize = Enum.AutomaticSize.X
+	panel.BackgroundColor3 = CREAM
+	panel.BackgroundTransparency = 0.04
+	panel.BorderSizePixel = 0
+	panel.Visible = false
+	panel.ZIndex = 5
+	addCorner(panel, 16)
+	addStroke(panel, SAND, 1)
+	addPadding(panel, 10, 10, 10, 10)
+	panel.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Parent = panel
+
+	local header = Instance.new("Frame")
+	header.Size = UDim2.fromOffset(420, 18)
+	header.BackgroundTransparency = 1
+	header.BorderSizePixel = 0
+	header.LayoutOrder = 1
+	header.Parent = panel
+
+	makeLabel(header, {
+		Size = UDim2.fromOffset(160, 18),
+		Text = "BUILD MODE",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = MUTED,
+	})
+
+	local capacity = makeLabel(header, {
+		Size = UDim2.new(1, -170, 0, 18),
+		Position = UDim2.fromOffset(170, 0),
+		Text = "Placed: 0 / 8",
+		TextSize = 10,
+		TextColor3 = SAGE_DARK,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+
+	local slots = Instance.new("Frame")
+	slots.Name = "BuildSlots"
+	slots.Size = UDim2.new(0, 0, 0, 82)
+	slots.AutomaticSize = Enum.AutomaticSize.X
+	slots.BackgroundTransparency = 1
+	slots.BorderSizePixel = 0
+	slots.LayoutOrder = 2
+	slots.Parent = panel
+
+	local slotLayout = Instance.new("UIListLayout")
+	slotLayout.FillDirection = Enum.FillDirection.Horizontal
+	slotLayout.Padding = UDim.new(0, 8)
+	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	slotLayout.Parent = slots
+
+	makeLabel(panel, {
+		Size = UDim2.fromOffset(420, 16),
+		Text = "[R] Rotate  ·  [X] Pick Up  ·  [B] Done",
+		Font = Enum.Font.GothamMedium,
+		TextSize = 10,
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		LayoutOrder = 3,
+	})
+
+	return panel, slots, capacity
+end
+
+local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue, TextLabel, TextButton)
 	local hud = Instance.new("Frame")
 	hud.Name = "CoinHud"
 	hud.AnchorPoint = Vector2.new(1, 0)
@@ -1003,7 +1433,74 @@ local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue)
 		valueLabel.Text = formatNumber(displayed.Value)
 	end)
 
-	return valueLabel, displayed
+	local comfort = Instance.new("Frame")
+	comfort.Name = "ComfortHud"
+	comfort.AnchorPoint = Vector2.new(1, 0)
+	comfort.Position = UDim2.new(1, -22, 0, 88)
+	comfort.Size = UDim2.fromOffset(176, 40)
+	comfort.BackgroundColor3 = CREAM
+	comfort.BackgroundTransparency = 0.02
+	comfort.BorderSizePixel = 0
+	comfort.ZIndex = 5
+	addCorner(comfort, 20)
+	addStroke(comfort, SAND, 1)
+	comfort.Parent = screenGui
+
+	local comfortBubble = Instance.new("Frame")
+	comfortBubble.Size = UDim2.fromOffset(26, 26)
+	comfortBubble.Position = UDim2.fromOffset(8, 7)
+	comfortBubble.BackgroundColor3 = SAGE
+	comfortBubble.BorderSizePixel = 0
+	addCorner(comfortBubble, 13)
+	comfortBubble.Parent = comfort
+	makeLabel(comfortBubble, {
+		Size = UDim2.fromScale(1, 1),
+		Text = "C",
+		TextColor3 = CREAM,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+
+	makeLabel(comfort, {
+		Size = UDim2.fromOffset(100, 10),
+		Position = UDim2.fromOffset(44, 5),
+		Text = "COMFORT",
+		TextSize = 8,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = MUTED,
+	})
+	local comfortValue = makeLabel(comfort, {
+		Size = UDim2.new(1, -50, 0, 22),
+		Position = UDim2.fromOffset(44, 15),
+		Text = "0",
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = CHARCOAL,
+	})
+
+	local buildButton = makeButton(screenGui, {
+		Name = "BuildButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -22, 0, 136),
+		Size = UDim2.fromOffset(176, 38),
+		BackgroundColor3 = SAGE,
+		Text = "BUILD [B]",
+		TextColor3 = CREAM,
+		TextSize = 12,
+		ZIndex = 5,
+	})
+	addCorner(buildButton, 12)
+	addStroke(buildButton, SAGE_DARK, 1)
+	buildButton.Activated:Connect(function()
+		local handler = buildToggleHandler
+		if handler then
+			handler()
+		end
+	end)
+
+	return valueLabel, displayed, comfortValue, buildButton
 end
 
 local function buildToastContainer(screenGui: ScreenGui): Frame
@@ -1037,8 +1534,9 @@ local function buildUi(): UiRefs
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
-	local coinsValue, displayedCoins = buildHud(screenGui)
-	local _, slots, selectedLabel = buildHotbar(screenGui)
+	local coinsValue, displayedCoins, comfortValue, buildButton = buildHud(screenGui)
+	local satchelPanel, slots, selectedLabel = buildHotbar(screenGui)
+	local buildBar, buildSlots, buildCapacityLabel = buildBuildBar(screenGui)
 	local toastContainer = buildToastContainer(screenGui)
 
 	local modal = Instance.new("Frame")
@@ -1066,6 +1564,39 @@ local function buildUi(): UiRefs
 
 	local shopPanel, shopList = makePanel(modal, "Seeds & Starts", "Plant something and let the cove do the rest.", 450)
 	local sellPanel, sellList = makePanel(modal, "Selling Stand", "Fresh harvests, fair prices.", 384)
+	local shelterPanel, shelterList = makePanel(modal, "Carpentry & Shelter", "Furnish your yard and grow your home.", 386)
+	shelterList.Position = UDim2.fromOffset(20, 126)
+	shelterList.Size = UDim2.new(1, -40, 0, 386)
+
+	local furnitureTab = makeButton(shelterPanel, {
+		Size = UDim2.fromOffset(150, 30),
+		Position = UDim2.fromOffset(20, 84),
+		BackgroundColor3 = SAGE,
+		Text = "Furniture",
+		TextColor3 = CREAM,
+		TextSize = 12,
+		ZIndex = 3,
+	})
+	addCorner(furnitureTab, 8)
+	furnitureTab.Activated:Connect(function()
+		shelterTab = "Furniture"
+		refreshShelter()
+	end)
+
+	local upgradeTab = makeButton(shelterPanel, {
+		Size = UDim2.fromOffset(150, 30),
+		Position = UDim2.fromOffset(178, 84),
+		BackgroundColor3 = SAND,
+		Text = "Shelter",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 3,
+	})
+	addCorner(upgradeTab, 8)
+	upgradeTab.Activated:Connect(function()
+		shelterTab = "Upgrade"
+		refreshShelter()
+	end)
 
 	local sellAllButton = makeButton(sellPanel, {
 		Position = UDim2.new(0, 20, 1, -72),
@@ -1086,16 +1617,41 @@ local function buildUi(): UiRefs
 		screenGui = screenGui,
 		coinsValue = coinsValue,
 		displayedCoins = displayedCoins,
+		comfortValue = comfortValue,
+		buildButton = buildButton,
+		satchelPanel = satchelPanel,
 		slots = slots,
 		selectedLabel = selectedLabel,
+		buildBar = buildBar,
+		buildSlots = buildSlots,
+		buildCapacityLabel = buildCapacityLabel,
 		modal = modal,
 		shopPanel = shopPanel,
 		sellPanel = sellPanel,
+		shelterPanel = shelterPanel,
 		shopList = shopList,
 		sellList = sellList,
+		shelterList = shelterList,
+		shelterFurnitureTab = furnitureTab,
+		shelterUpgradeTab = upgradeTab,
 		sellAllButton = sellAllButton,
 		toasts = toastContainer,
 	}
+end
+
+local function applyShelterState(state: Types.ShelterState)
+	snapshot.Shelter = state
+	local ui = refs
+	if not ui then
+		return
+	end
+	ui.comfortValue.Text = tostring(state.ComfortScore)
+	if buildMode then
+		refreshBuildBar()
+	end
+	if modalOpen and ui.shelterPanel.Visible then
+		refreshShelter()
+	end
 end
 
 local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: boolean)
@@ -1103,10 +1659,12 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 		Coins = nextSnapshot.Coins or 0,
 		Inventory = nextSnapshot.Inventory or {},
 		Plots = nextSnapshot.Plots or {},
+		Shelter = nextSnapshot.Shelter or defaultShelterState(),
 	}
 	ensureSelection()
 	setCoins(snapshot.Coins, animateCoins)
 	refreshHotbar()
+	applyShelterState(snapshot.Shelter)
 	if modalOpen then
 		refreshShop()
 		refreshSell()
@@ -1144,6 +1702,9 @@ function UIController.start()
 		if modalOpen then
 			refreshShop()
 			refreshSell()
+			if refs and getRefs().shelterPanel.Visible then
+				refreshShelter()
+			end
 		end
 	end)
 
@@ -1153,10 +1714,23 @@ function UIController.start()
 		end
 		snapshot.Inventory = inventory :: Types.Inventory
 		refreshHotbar()
+		if buildMode then
+			refreshBuildBar()
+		end
 		if modalOpen then
 			refreshShop()
 			refreshSell()
+			if refs and getRefs().shelterPanel.Visible then
+				refreshShelter()
+			end
 		end
+	end)
+
+	Net.on(Net.Events.ShelterStateSync, function(state: any)
+		if typeof(state) ~= "table" then
+			return
+		end
+		applyShelterState(state :: Types.ShelterState)
 	end)
 
 	Net.on(Net.Events.PlotUpdated, function(plot: any)
@@ -1185,6 +1759,8 @@ function UIController.start()
 			UIController.openPanel("Shop")
 		elseif panel == "Sell" then
 			UIController.openPanel("Sell")
+		elseif panel == "Shelter" then
+			UIController.openPanel("Shelter")
 		end
 	end)
 
@@ -1198,7 +1774,11 @@ function UIController.start()
 
 		local index = HOTBAR_KEYS[input.KeyCode]
 		if index then
-			selectHotbarIndex(index)
+			if buildMode then
+				selectBuildIndex(index)
+			else
+				selectHotbarIndex(index)
+			end
 		end
 	end)
 
@@ -1218,13 +1798,18 @@ function UIController.openPanel(kind: Types.PanelKind)
 	ui.modal.Visible = true
 	ui.shopPanel.Visible = kind == "Shop"
 	ui.sellPanel.Visible = kind == "Sell"
+	ui.shelterPanel.Visible = kind == "Shelter"
 
 	if kind == "Shop" then
 		refreshShop()
 		ui.shopList.CanvasPosition = Vector2.new(0, 0)
-	else
+	elseif kind == "Sell" then
 		refreshSell()
 		ui.sellList.CanvasPosition = Vector2.new(0, 0)
+	else
+		shelterTab = "Furniture"
+		refreshShelter()
+		ui.shelterList.CanvasPosition = Vector2.new(0, 0)
 	end
 end
 
@@ -1234,10 +1819,41 @@ function UIController.closePanel()
 	ui.modal.Visible = false
 	ui.shopPanel.Visible = false
 	ui.sellPanel.Visible = false
+	ui.shelterPanel.Visible = false
 end
 
 function UIController.isModalOpen(): boolean
 	return modalOpen
+end
+
+function UIController.setBuildToggleHandler(handler: () -> ())
+	buildToggleHandler = handler
+end
+
+function UIController.setBuildMode(active: boolean)
+	local ui = getRefs()
+	buildMode = active
+	ui.satchelPanel.Visible = not active
+	ui.buildBar.Visible = active
+	ui.buildButton.Text = if active then "DONE [B]" else "BUILD [B]"
+	ui.buildButton.BackgroundColor3 = if active then SAGE_DARK else SAGE
+	ui.toasts.Position = if active then UDim2.new(0.5, 0, 1, -196) else UDim2.new(0.5, 0, 1, -158)
+
+	if active then
+		refreshBuildBar()
+	end
+end
+
+function UIController.isBuildMode(): boolean
+	return buildMode
+end
+
+function UIController.getBuildSelectedItemId(): string?
+	return selectedBuildItemId
+end
+
+function UIController.getShelterState(): Types.ShelterState
+	return snapshot.Shelter
 end
 
 function UIController.getSelectedItemId(): string?

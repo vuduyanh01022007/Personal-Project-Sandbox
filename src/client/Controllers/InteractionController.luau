@@ -44,7 +44,7 @@ local function selectedItem(): Types.ItemDef?
 end
 
 local function handlePlotPrompt(prompt: ProximityPrompt)
-	if UIController.isModalOpen() then
+	if UIController.isModalOpen() or UIController.isBuildMode() then
 		return
 	end
 

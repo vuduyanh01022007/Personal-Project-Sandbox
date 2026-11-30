@@ -364,6 +364,43 @@ local function buySeed(player: Player, seedId: any, quantity: any)
 	toast(player, `Bought {qty}x {item.DisplayName} for {total} Coins.`, "success")
 end
 
+local function buyFurniture(player: Player, itemId: any)
+	if typeof(itemId) ~= "string" then
+		return
+	end
+
+	local item = ItemsConfig.get(itemId)
+	local price = if item then item.BuyPrice else nil
+	if not item or item.Category ~= "Furniture" or not price then
+		toast(player, "That furniture is not for sale.", "error")
+		return
+	end
+
+	local data = DataService.getData(player)
+	if not data then
+		toast(player, "Your satchel is still being unpacked. One moment...", "info")
+		return
+	end
+
+	if data.Coins < price then
+		toast(player, `Not enough Coins. You need {price} and have {data.Coins}.`, "error")
+		return
+	end
+
+	data.Coins -= price
+	syncCoins(player, data)
+
+	if not InventoryService.add(player, itemId, 1, false) then
+		data.Coins += price
+		syncCoins(player, data)
+		toast(player, "Could not add that furniture to your inventory.", "error")
+		return
+	end
+
+	InventoryService.sync(player)
+	toast(player, `Bought {item.DisplayName} for {price} Coins.`, "success")
+end
+
 local function sellCrop(player: Player, cropId: any, quantity: any)
 	if typeof(cropId) ~= "string" then
 		return
@@ -615,6 +652,20 @@ function EconomyService.getCoins(player: Player): number
 	return data.Coins
 end
 
+function EconomyService.spendCoins(player: Player, amount: number): boolean
+	local data = DataService.getData(player)
+	if not data then
+		return false
+	end
+	local cost = math.floor(amount)
+	if cost <= 0 or data.Coins < cost then
+		return false
+	end
+	data.Coins -= cost
+	syncCoins(player, data)
+	return true
+end
+
 -- Public hook for future systems (merchant, quests, refunds).
 function EconomyService.addCoins(player: Player, amount: number): boolean
 	local data = DataService.getData(player)
@@ -695,6 +746,10 @@ function EconomyService.init()
 
 	Net.on(Net.Events.SellAll, function(player: Player)
 		sellAll(player)
+	end)
+
+	Net.on(Net.Events.BuyFurniture, function(player: Player, itemId: any)
+		buyFurniture(player, itemId)
 	end)
 end
 

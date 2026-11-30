@@ -1,6 +1,6 @@
 --!strict
--- Phase 1 server bootstrap. Order matters: networking, persistence, then the
--- gameplay services, then the initial state sync hook.
+-- Server bootstrap. Order matters: networking, persistence, gameplay services,
+-- then the initial state sync hook.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -13,12 +13,14 @@ local InventoryService = require(script.Services.InventoryService)
 local EconomyService = require(script.Services.EconomyService)
 local FarmingService = require(script.Services.FarmingService)
 local EquipService = require(script.Services.EquipService)
+local ShelterService = require(script.Services.ShelterService)
 
 Net.init()
 DataService.init()
 EconomyService.init()
 FarmingService.init()
 EquipService.init()
+ShelterService.init()
 
 local function buildSnapshot(player: Player): Types.ClientSnapshot
 	local data = DataService.getData(player)
@@ -27,6 +29,7 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 			Coins = 0,
 			Inventory = {},
 			Plots = {},
+			Shelter = ShelterService.getState(player),
 		}
 	end
 
@@ -34,6 +37,7 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 		Coins = data.Coins,
 		Inventory = InventoryService.copyInventory(data.Inventory),
 		Plots = FarmingService.getPlotsForPlayer(player),
+		Shelter = ShelterService.getState(player),
 	}
 end
 
@@ -54,9 +58,10 @@ Net.handleFunction(Net.Functions.GetSnapshot, function(player: Player): Types.Cl
 			Coins = 0,
 			Inventory = {},
 			Plots = {},
+			Shelter = ShelterService.getState(player),
 		}
 	end
 	return buildSnapshot(player)
 end)
 
-print("[SaltpineCove] Phase 1 server ready: farm, seed shop, and selling stand are live.")
+print("[SaltpineCove] Phase 2 server ready: farm, carpentry stand, and shelters are live.")

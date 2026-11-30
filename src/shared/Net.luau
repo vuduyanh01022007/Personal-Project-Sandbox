@@ -16,6 +16,7 @@ local EVENTS: { [string]: string } = {
 	CoinsChanged = "CoinsChanged",
 	InventoryChanged = "InventoryChanged",
 	PlotUpdated = "PlotUpdated",
+	ShelterStateSync = "ShelterStateSync",
 	Toast = "Toast",
 	OpenPanel = "OpenPanel",
 
@@ -27,6 +28,10 @@ local EVENTS: { [string]: string } = {
 	BuySeed = "BuySeed",
 	SellCrop = "SellCrop",
 	SellAll = "SellAll",
+	BuyFurniture = "BuyFurniture",
+	PlaceFurniture = "PlaceFurniture",
+	RemoveFurniture = "RemoveFurniture",
+	UpgradeShelter = "UpgradeShelter",
 }
 
 local FUNCTIONS: { [string]: string } = {

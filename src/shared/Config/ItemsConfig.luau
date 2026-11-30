@@ -5,6 +5,7 @@
 
 local Types = require(script.Parent.Parent.Types)
 local CropsConfig = require(script.Parent.CropsConfig)
+local FurnitureConfig = require(script.Parent.FurnitureConfig)
 
 type ItemsModule = {
 	Items: { [string]: Types.ItemDef },
@@ -58,6 +59,19 @@ items.tool_watering_can = {
 	ToolKind = "WateringCan",
 }
 
+for _, furniture in FurnitureConfig.All do
+	items[furniture.ItemId] = {
+		Id = furniture.ItemId,
+		DisplayName = furniture.DisplayName,
+		Category = "Furniture",
+		Description = furniture.Description,
+		Icon = furniture.Icon,
+		AccentColor = furniture.AccentColor,
+		Order = furniture.Order,
+		BuyPrice = furniture.Price,
+	}
+end
+
 table.sort(crops, function(a: Types.CropDef, b: Types.CropDef): boolean
 	return a.Order < b.Order
 end)
@@ -66,6 +80,7 @@ local CATEGORY_RANK: { [Types.ItemCategory]: number } = {
 	Seed = 1,
 	Tool = 2,
 	Crop = 3,
+	Furniture = 4,
 }
 
 local function sortItems(list: { Types.ItemDef })

@@ -2,9 +2,11 @@
 -- Shared type definitions for Saltpine Cove.
 -- Keep this module data-only so it can be required from both the server and client.
 
-export type ItemCategory = "Seed" | "Crop" | "Tool"
+export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture"
 
 export type ToolKind = "WateringCan"
+
+export type FurnitureInteraction = "ToggleLight" | "Sit" | "None"
 
 export type ItemDef = {
 	Id: string,
@@ -73,11 +75,64 @@ export type PlotState = {
 	RemainingSeconds: number,
 }
 
--- Reserved for Phase 2. PlacedItems intentionally stays open-ended so the
--- shelter system can add module data without a schema rewrite.
+export type FurnitureDef = {
+	ItemId: string,
+	DisplayName: string,
+	Description: string,
+	Price: number,
+	Footprint: Vector2,
+	ComfortScore: number,
+	Interaction: FurnitureInteraction,
+	DefaultIsLit: boolean?,
+	Icon: string,
+	AccentColor: Color3,
+	Order: number,
+}
+
+export type ShelterRecipe = {
+	Coins: number,
+	Items: { [string]: number },
+}
+
+export type ShelterTierDef = {
+	Tier: number,
+	Name: string,
+	Description: string,
+	GridCellsX: number,
+	GridCellsZ: number,
+	MaxFurniture: number,
+	UpgradeCost: ShelterRecipe?,
+}
+
+export type PlacedItemState = {
+	IsLit: boolean?,
+}
+
+export type PlacedItemData = {
+	Uid: string,
+	ItemId: string,
+	GridX: number,
+	GridZ: number,
+	Rotation: number,
+	State: PlacedItemState,
+}
+
 export type ShelterData = {
 	Tier: number,
-	PlacedItems: { [string]: any },
+	PlacedItems: { [string]: PlacedItemData },
+}
+
+-- Replicated view of a player's shelter progress and furniture.
+export type ShelterState = {
+	Tier: number,
+	TierName: string,
+	MaxTier: number,
+	GridCellsX: number,
+	GridCellsZ: number,
+	MaxFurniture: number,
+	PlacedCount: number,
+	ComfortScore: number,
+	PlacedItems: { [string]: PlacedItemData },
 }
 
 -- Reserved for Phase 3 (discovery journal).
@@ -96,9 +151,10 @@ export type ClientSnapshot = {
 	Coins: number,
 	Inventory: Inventory,
 	Plots: { [string]: PlotState },
+	Shelter: ShelterState,
 }
 
-export type PanelKind = "Shop" | "Sell"
+export type PanelKind = "Shop" | "Sell" | "Shelter"
 
 export type ToastTone = "info" | "success" | "error"
 

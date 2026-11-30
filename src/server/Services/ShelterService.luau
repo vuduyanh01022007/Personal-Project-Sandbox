@@ -1,0 +1,625 @@
+--!strict
+-- Server-authoritative shelter system: per-player build zones, furniture
+-- placement/removal, tier upgrades, lighting interactions, and persistence.
+
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
+local Config = Shared:WaitForChild("Config")
+local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
+local Utils = Shared:WaitForChild("Utils")
+local GridMath = require(Utils:WaitForChild("GridMath"))
+local FurnitureModels = require(Shared:WaitForChild("Models"):WaitForChild("FurnitureModels"))
+
+local DataService = require(script.Parent.DataService)
+local InventoryService = require(script.Parent.InventoryService)
+local EconomyService = require(script.Parent.EconomyService)
+local ShelterBuilder = require(script.Parent.ShelterBuilder)
+
+type ZoneRuntime = {
+	Player: Player,
+	Model: Model,
+	Pad: BasePart,
+	Furniture: Folder,
+	Occupancy: { [string]: string },
+	Items: { [string]: Model },
+}
+
+local BASE_X = 44
+local LANE_SPACING = 64
+local ZONE_Z = 0
+local CARPENTRY_POSITION = Vector3.new(44, 0, -28)
+
+local zonesByUserId: { [number]: ZoneRuntime } = {}
+local laneByUserId: { [number]: number } = {}
+local nextLane = 0
+local connectedPrompts: { [ProximityPrompt]: boolean } = {}
+local initialised = false
+
+local ShelterService = {}
+
+local function toast(player: Player, message: string, tone: Types.ToastTone?)
+	Net.fireClient(player, Net.Events.Toast, message, tone or "info")
+end
+
+local function getTierDef(tier: number): Types.ShelterTierDef
+	return ShelterConfig.get(tier) or ShelterConfig.Tiers[1]
+end
+
+local function countPlaced(data: Types.PlayerData): number
+	local count = 0
+	for _ in data.Shelter.PlacedItems do
+		count += 1
+	end
+	return count
+end
+
+local function computeComfort(data: Types.PlayerData): number
+	local comfort = 0
+	for _, placed in data.Shelter.PlacedItems do
+		local def = FurnitureConfig.get(placed.ItemId)
+		if def then
+			comfort += def.ComfortScore
+		end
+	end
+	return comfort
+end
+
+local function copyPlacedItems(items: { [string]: Types.PlacedItemData }): { [string]: Types.PlacedItemData }
+	local copy: { [string]: Types.PlacedItemData } = {}
+	for uid, item in items do
+		local state: Types.PlacedItemState = {}
+		if item.State.IsLit ~= nil then
+			state.IsLit = item.State.IsLit
+		end
+		copy[uid] = {
+			Uid = item.Uid,
+			ItemId = item.ItemId,
+			GridX = item.GridX,
+			GridZ = item.GridZ,
+			Rotation = item.Rotation,
+			State = state,
+		}
+	end
+	return copy
+end
+
+local function defaultState(): Types.ShelterState
+	local def = ShelterConfig.Tiers[1]
+	return {
+		Tier = 1,
+		TierName = def.Name,
+		MaxTier = ShelterConfig.MaxTier,
+		GridCellsX = def.GridCellsX,
+		GridCellsZ = def.GridCellsZ,
+		MaxFurniture = def.MaxFurniture,
+		PlacedCount = 0,
+		ComfortScore = 0,
+		PlacedItems = {},
+	}
+end
+
+function ShelterService.getState(player: Player): Types.ShelterState
+	local data = DataService.getData(player)
+	if not data then
+		return defaultState()
+	end
+
+	local tierDef = getTierDef(data.Shelter.Tier)
+	return {
+		Tier = tierDef.Tier,
+		TierName = tierDef.Name,
+		MaxTier = ShelterConfig.MaxTier,
+		GridCellsX = tierDef.GridCellsX,
+		GridCellsZ = tierDef.GridCellsZ,
+		MaxFurniture = tierDef.MaxFurniture,
+		PlacedCount = countPlaced(data),
+		ComfortScore = computeComfort(data),
+		PlacedItems = copyPlacedItems(data.Shelter.PlacedItems),
+	}
+end
+
+local function syncState(player: Player)
+	Net.fireClient(player, Net.Events.ShelterStateSync, ShelterService.getState(player))
+end
+
+local function ensureShelterFolder(): Folder
+	local existing = Workspace:FindFirstChild("ShelterZone")
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	if existing then
+		warn("[ShelterService] Workspace.ShelterZone was not a Folder; replacing it.")
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ShelterZone"
+	folder.Parent = Workspace
+	return folder
+end
+
+local function placementOrigin(runtime: ZoneRuntime): CFrame
+	return runtime.Pad.CFrame * CFrame.new(0, runtime.Pad.Size.Y / 2 + 0.02, 0)
+end
+
+local function applyLitState(model: Model, def: Types.FurnitureDef, isLit: boolean)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("PointLight") and descendant.Name == "Glow" then
+			descendant.Enabled = isLit
+		elseif descendant:IsA("Fire") and descendant.Name == "Flame" then
+			descendant.Enabled = isLit
+		elseif descendant:IsA("BasePart") and descendant.Name == "FireCore" then
+			descendant.Material = if isLit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			descendant.Transparency = if isLit then 0 else 0.35
+		elseif descendant:IsA("BasePart") and descendant.Name == "LanternGlass" then
+			descendant.Material = if isLit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			descendant.Color = def.AccentColor
+		end
+	end
+end
+
+local function findPromptAnchor(model: Model): BasePart?
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") and descendant.Name ~= "Root" then
+			return descendant
+		end
+	end
+	return nil
+end
+
+local function toggleFurniture(runtime: ZoneRuntime, uid: string, player: Player)
+	if player.UserId ~= runtime.Player.UserId then
+		toast(player, "That furniture belongs to another homesteader.", "error")
+		return
+	end
+
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	local placed = data.Shelter.PlacedItems[uid]
+	if not placed then
+		return
+	end
+	local def = FurnitureConfig.get(placed.ItemId)
+	if not def or def.Interaction ~= "ToggleLight" then
+		return
+	end
+
+	local current = if placed.State.IsLit ~= nil then placed.State.IsLit else def.DefaultIsLit == true
+	local nextLit = not current
+	placed.State.IsLit = nextLit
+	local model = runtime.Items[uid]
+	if model then
+		applyLitState(model, def, nextLit)
+		local prompt = model:FindFirstChild("FurniturePrompt", true)
+		if prompt and prompt:IsA("ProximityPrompt") then
+			prompt.ActionText = if nextLit then "Snuff" else "Light"
+		end
+	end
+	syncState(player)
+	toast(player, if nextLit then `{def.DisplayName} lit.` else `{def.DisplayName} snuffed.`, "info")
+end
+
+local function addFurniturePrompt(runtime: ZoneRuntime, uid: string, model: Model, def: Types.FurnitureDef, isLit: boolean)
+	local anchor = findPromptAnchor(model)
+	if not anchor then
+		return
+	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "FurniturePrompt"
+	prompt.ActionText = if isLit then "Snuff" else "Light"
+	prompt.ObjectText = def.DisplayName
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.Parent = anchor
+
+	prompt.Triggered:Connect(function(player: Player)
+		toggleFurniture(runtime, uid, player)
+	end)
+end
+
+local function spawnFurniture(
+	runtime: ZoneRuntime,
+	uid: string,
+	placed: Types.PlacedItemData,
+	tierDef: Types.ShelterTierDef
+): Model?
+	local def = FurnitureConfig.get(placed.ItemId)
+	if not def then
+		return nil
+	end
+
+	local cells = GridMath.GetOccupiedCells(placed.GridX, placed.GridZ, def.Footprint, placed.Rotation)
+	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
+		return nil
+	end
+	if GridMath.HasOverlap(cells, runtime.Occupancy) then
+		return nil
+	end
+
+	local model = FurnitureModels.build(placed.ItemId)
+	if not model then
+		return nil
+	end
+
+	local placement = GridMath.GridToWorld(
+		placementOrigin(runtime),
+		placed.GridX,
+		placed.GridZ,
+		def.Footprint,
+		placed.Rotation
+	)
+	model:PivotTo(placement)
+	model:SetAttribute("Uid", uid)
+	model:SetAttribute("OwnerUserId", runtime.Player.UserId)
+	model.Parent = runtime.Furniture
+	runtime.Items[uid] = model
+
+	for _, cell in cells do
+		runtime.Occupancy[cell] = uid
+	end
+
+	if def.Interaction == "ToggleLight" then
+		local isLit = if placed.State.IsLit ~= nil then placed.State.IsLit else def.DefaultIsLit == true
+		placed.State.IsLit = isLit
+		applyLitState(model, def, isLit)
+		addFurniturePrompt(runtime, uid, model, def, isLit)
+	end
+
+	return model
+end
+
+local function removeOccupancy(runtime: ZoneRuntime, placed: Types.PlacedItemData)
+	local def = FurnitureConfig.get(placed.ItemId)
+	if not def then
+		return
+	end
+	local cells = GridMath.GetOccupiedCells(placed.GridX, placed.GridZ, def.Footprint, placed.Rotation)
+	for _, cell in cells do
+		if runtime.Occupancy[cell] == placed.Uid then
+			runtime.Occupancy[cell] = nil
+		end
+	end
+end
+
+local function allocateLane(userId: number): number
+	local existing = laneByUserId[userId]
+	if existing ~= nil then
+		return existing
+	end
+	local lane = nextLane
+	nextLane += 1
+	laneByUserId[userId] = lane
+	return lane
+end
+
+local function rebuildZone(player: Player, data: Types.PlayerData)
+	local existing = zonesByUserId[player.UserId]
+	if existing and existing.Model.Parent then
+		existing.Model:Destroy()
+	end
+	zonesByUserId[player.UserId] = nil
+
+	local folder = ensureShelterFolder()
+	local stale = folder:FindFirstChild(`Shelter_{player.UserId}`)
+	if stale then
+		stale:Destroy()
+	end
+
+	local lane = allocateLane(player.UserId)
+	local tierDef = getTierDef(data.Shelter.Tier)
+	local position = Vector3.new(BASE_X + lane * LANE_SPACING, 0, ZONE_Z)
+	local zoneModel, pad, furnitureFolder = ShelterBuilder.buildZone(tierDef, position, player.UserId)
+	zoneModel.Parent = folder
+
+	local runtime: ZoneRuntime = {
+		Player = player,
+		Model = zoneModel,
+		Pad = pad,
+		Furniture = furnitureFolder,
+		Occupancy = {},
+		Items = {},
+	}
+	zonesByUserId[player.UserId] = runtime
+
+	for uid, placed in data.Shelter.PlacedItems do
+		local model = spawnFurniture(runtime, uid, placed, tierDef)
+		if not model then
+			warn(`[ShelterService] Could not restore {uid} for {player.Name}; removing invalid placement.`)
+			data.Shelter.PlacedItems[uid] = nil
+		end
+	end
+
+	syncState(player)
+end
+
+local function readInteger(value: any): number?
+	if typeof(value) ~= "number" then
+		return nil
+	end
+	if value ~= value or value == math.huge or value == -math.huge then
+		return nil
+	end
+	local integer = math.floor(value)
+	if integer < -1000 or integer > 1000 then
+		return nil
+	end
+	return integer
+end
+
+local function placeFurniture(player: Player, itemId: any, gridX: any, gridZ: any, rotation: any)
+	if typeof(itemId) ~= "string" then
+		return
+	end
+	local x = readInteger(gridX)
+	local z = readInteger(gridZ)
+	if not x or not z then
+		return
+	end
+	local rotationSteps = GridMath.normalizeRotation(readInteger(rotation) or 0)
+
+	local def = FurnitureConfig.get(itemId)
+	if not def then
+		toast(player, "That item cannot be placed.", "error")
+		return
+	end
+
+	local data = DataService.getData(player)
+	if not data then
+		toast(player, "Your shelter is still being prepared.", "info")
+		return
+	end
+
+	local runtime = zonesByUserId[player.UserId]
+	if not runtime then
+		toast(player, "Your shelter zone is not ready yet.", "info")
+		return
+	end
+
+	local tierDef = getTierDef(data.Shelter.Tier)
+	if countPlaced(data) >= tierDef.MaxFurniture then
+		toast(player, "Your shelter is at its furniture limit.", "error")
+		return
+	end
+
+	local cells = GridMath.GetOccupiedCells(x, z, def.Footprint, rotationSteps)
+	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
+		toast(player, "That spot is outside your buildable clearing.", "error")
+		return
+	end
+	if GridMath.HasOverlap(cells, runtime.Occupancy) then
+		toast(player, "Something is already occupying that spot.", "error")
+		return
+	end
+	if not InventoryService.has(player, itemId, 1) then
+		toast(player, "You do not own that furniture.", "error")
+		return
+	end
+
+	if not InventoryService.remove(player, itemId, 1, false) then
+		toast(player, "Could not place that furniture.", "error")
+		return
+	end
+
+	local uid = HttpService:GenerateGUID(false)
+	while data.Shelter.PlacedItems[uid] do
+		uid = HttpService:GenerateGUID(false)
+	end
+
+	local state: Types.PlacedItemState = {}
+	if def.Interaction == "ToggleLight" then
+		state.IsLit = def.DefaultIsLit == true
+	end
+	local placed: Types.PlacedItemData = {
+		Uid = uid,
+		ItemId = itemId,
+		GridX = x,
+		GridZ = z,
+		Rotation = rotationSteps,
+		State = state,
+	}
+	data.Shelter.PlacedItems[uid] = placed
+
+	local model = spawnFurniture(runtime, uid, placed, tierDef)
+	if not model then
+		data.Shelter.PlacedItems[uid] = nil
+		InventoryService.add(player, itemId, 1, false)
+		InventoryService.sync(player)
+		toast(player, "Could not build that furniture there.", "error")
+		return
+	end
+
+	InventoryService.sync(player)
+	syncState(player)
+	toast(player, `Placed {def.DisplayName}.`, "success")
+end
+
+local function removeFurniture(player: Player, uid: any)
+	if typeof(uid) ~= "string" then
+		return
+	end
+
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	local placed = data.Shelter.PlacedItems[uid]
+	if not placed then
+		toast(player, "That furniture is not in your shelter.", "error")
+		return
+	end
+
+	local runtime = zonesByUserId[player.UserId]
+	local def = FurnitureConfig.get(placed.ItemId)
+	if runtime then
+		removeOccupancy(runtime, placed)
+		local model = runtime.Items[uid]
+		if model then
+			model:Destroy()
+		end
+		runtime.Items[uid] = nil
+	end
+
+	data.Shelter.PlacedItems[uid] = nil
+	InventoryService.add(player, placed.ItemId, 1, false)
+	InventoryService.sync(player)
+	syncState(player)
+	toast(player, if def then `Returned {def.DisplayName} to your inventory.` else "Furniture returned.", "info")
+end
+
+local function upgradeShelter(player: Player)
+	local data = DataService.getData(player)
+	if not data then
+		toast(player, "Your shelter is still being prepared.", "info")
+		return
+	end
+
+	local current = getTierDef(data.Shelter.Tier)
+	local nextTier = ShelterConfig.getNext(current.Tier)
+	if not nextTier then
+		toast(player, "Your shelter is already at the highest tier.", "info")
+		return
+	end
+
+	local recipe = nextTier.UpgradeCost
+	if not recipe then
+		toast(player, "This upgrade is not available yet.", "error")
+		return
+	end
+
+	if EconomyService.getCoins(player) < recipe.Coins then
+		toast(player, `You need {recipe.Coins} Coins to upgrade your shelter.`, "error")
+		return
+	end
+
+	for itemId, quantity in recipe.Items do
+		if not InventoryService.has(player, itemId, quantity) then
+			toast(player, "You are missing materials for this upgrade.", "error")
+			return
+		end
+	end
+
+	if not EconomyService.spendCoins(player, recipe.Coins) then
+		toast(player, "Could not complete the shelter upgrade.", "error")
+		return
+	end
+
+	for itemId, quantity in recipe.Items do
+		InventoryService.remove(player, itemId, quantity, false)
+	end
+	InventoryService.sync(player)
+
+	data.Shelter.Tier = nextTier.Tier
+	rebuildZone(player, data)
+	toast(player, `Upgraded to {nextTier.Name}!`, "success")
+end
+
+local function ensureCarpentryStand()
+	local existing = Workspace:FindFirstChild("CarpentryStand")
+	local model: Model
+	if existing and existing:IsA("Model") then
+		model = existing
+	else
+		if existing then
+			existing:Destroy()
+		end
+		model = ShelterBuilder.buildCarpentryStand(CARPENTRY_POSITION)
+	end
+
+	local mainPart: BasePart? = nil
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			mainPart = descendant
+			break
+		end
+	end
+	if not mainPart then
+		warn("[ShelterService] CarpentryStand has no BasePart.")
+		return
+	end
+
+	local prompt: ProximityPrompt? = nil
+	for _, child in mainPart:GetChildren() do
+		if child:IsA("ProximityPrompt") then
+			prompt = child
+			break
+		end
+	end
+	if not prompt then
+		local created = Instance.new("ProximityPrompt")
+		created.Name = "CarpentryPrompt"
+		created.ActionText = "Browse"
+		created.ObjectText = "Carpentry & Shelter"
+		created.HoldDuration = 0
+		created.MaxActivationDistance = 12
+		created.RequiresLineOfSight = false
+		created.KeyboardKeyCode = Enum.KeyCode.E
+		created.GamepadKeyCode = Enum.KeyCode.ButtonX
+		created.Parent = mainPart
+		prompt = created
+	end
+
+	local activePrompt = prompt :: ProximityPrompt
+	if connectedPrompts[activePrompt] then
+		return
+	end
+	connectedPrompts[activePrompt] = true
+
+	activePrompt.Triggered:Connect(function(player: Player)
+		Net.fireClient(player, Net.Events.OpenPanel, "Shelter")
+	end)
+end
+
+function ShelterService.init()
+	if initialised then
+		return
+	end
+	initialised = true
+
+	local folder = ensureShelterFolder()
+	-- Generated zones are rebuilt from saved data when each player loads. Remove
+	-- stale runtime zones if this place was saved during a Play session.
+	for _, child in folder:GetChildren() do
+		if child:IsA("Model") then
+			child:Destroy()
+		end
+	end
+	ensureCarpentryStand()
+
+	DataService.onPlayerDataLoaded(function(player: Player)
+		local data = DataService.getData(player)
+		if data then
+			rebuildZone(player, data)
+		end
+	end)
+	DataService.forEachLoadedPlayer(function(player: Player)
+		local data = DataService.getData(player)
+		if data then
+			rebuildZone(player, data)
+		end
+	end)
+
+	Net.on(Net.Events.PlaceFurniture, function(player: Player, itemId: any, gridX: any, gridZ: any, rotation: any)
+		placeFurniture(player, itemId, gridX, gridZ, rotation)
+	end)
+
+	Net.on(Net.Events.RemoveFurniture, function(player: Player, uid: any)
+		removeFurniture(player, uid)
+	end)
+
+	Net.on(Net.Events.UpgradeShelter, function(player: Player)
+		upgradeShelter(player)
+	end)
+end
+
+return ShelterService
