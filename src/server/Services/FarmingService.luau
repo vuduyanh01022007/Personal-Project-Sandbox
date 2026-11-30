@@ -270,25 +270,13 @@ end
 local function renderTurnip(
 	model: Model,
 	base: CFrame,
-	crop: Types.CropDef,
 	stage: Types.PlotStage,
 	scale: number,
 	rng: Random
 )
-	local rootSize = if stage == "Sprout" then 0.42 elseif stage == "Growing" then 0.82 else 1.15
-	local rootHeight = rootSize * 0.62
-	local root = newPlantPart(
-		model,
-		"TurnipRoot",
-		Vector3.new(rootSize, rootHeight, rootSize),
-		base * CFrame.new(0, rootHeight * 0.18, 0),
-		crop.AccentColor:Lerp(Color3.fromRGB(233, 211, 228), 0.24),
-		Enum.Material.SmoothPlastic,
-		nil
-	)
-	stretchSphere(root)
-
-	local leafCount = if stage == "Sprout" then 6 elseif stage == "Growing" then 9 else 12
+	-- Turnip greens only: a dense leafy rosette. No exposed root bulb, so the
+	-- crop can never read as a bare ball at any growth stage.
+	local leafCount = if stage == "Sprout" then 7 elseif stage == "Growing" then 10 else 14
 	for index = 1, leafCount do
 		local angle = (index / leafCount) * math.pi * 2 + rng:NextNumber(-0.22, 0.22)
 		local radius = 0.16 + 0.2 * scale + rng:NextNumber(0, 0.08)
@@ -557,7 +545,7 @@ local function renderCrop(plotId: string, plot: BasePart, state: Types.PlotState
 	addSoilMound(model, base, scale)
 
 	if crop.CropId == "crop_turnip" then
-		renderTurnip(model, base, crop, state.Stage, scale, rng)
+		renderTurnip(model, base, state.Stage, scale, rng)
 	elseif crop.CropId == "crop_mint" then
 		renderMint(model, base, crop, state.Stage, scale, rng)
 	elseif crop.CropId == "crop_lavender" then

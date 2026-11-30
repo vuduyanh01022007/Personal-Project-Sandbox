@@ -63,8 +63,8 @@ tags them `FarmPlot`. If the folder or stands are missing, it creates them.
 
 1. Walk to an empty plot and press **E**.
 2. Expect: leafy green sprout visual, turnip seed count `3 → 2`, toast
-   *“Planted Coastal Turnip.”*. The mature turnip should show a purple root
-   shoulder under broad green leaves, not a bare ball.
+   *“Planted Coastal Turnip.”*. The mature turnip is a dense rosette of broad
+   green leaves, with no exposed ball or bulb.
 3. Repeat on two more plots. After the third, the hotbar should switch to the
    watering can automatically.
 
