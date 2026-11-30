@@ -166,12 +166,25 @@ src/
 Requirements: Roblox Studio and the [Rojo Studio plugin](https://rojo.space/docs/).
 
 ```powershell
+# One-click: rebuild a clean place and open it in Studio
+.\scripts\test-latest.ps1
+
+# Live-sync while editing
+.\scripts\serve.ps1
+```
+
+Manual equivalents:
+
+```powershell
 # Build a place file
 .tools/rojo/rojo.exe build -o SaltpineCove.rbxlx
 
 # Or live-sync into Studio
 .tools/rojo/rojo.exe serve
 ```
+
+After a saved Play session, use `test-latest.ps1` instead of opening the old
+place directly; it rebuilds from source and removes stale runtime objects.
 
 Open the built place (or connect the Studio plugin to the running server) and
 press **Play**. The server prints `Phase 1 server ready` when the world is live.
