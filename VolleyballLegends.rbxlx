@@ -312,6 +312,121 @@ return Util
       </Properties>
       <Item class="ModuleScript" referent="7">
         <Properties>
+          <string name="Name">BallPhysics</string>
+          <string name="Source"><![CDATA[--!nolint
+-- Server-authoritative ball physics. Single source of truth for how the ball
+-- moves, so every hit type and ability drives the SAME code path.
+--
+-- Trajectory model:
+--   * A "launch" sets a ballistic velocity from A to B over a fixed time.
+--   * `extraDown`  -> added constant downward acceleration (topspin drop on spikes).
+--   * `curve`      -> constant lateral acceleration (bends the ball sideways).
+--   * `float`      -> sinusoidal lateral acceleration (no-spin wobble / float serve).
+--
+-- This keeps each ability a small, tunable set of numbers rather than bespoke code.
+
+local BallPhysics = {}
+
+BallPhysics.Gravity = 196.2
+BallPhysics.FIXED_DT = 1 / 60
+
+-- Compute the launch velocity to fly from `from` to `to` in `time` seconds,
+-- accounting for a constant extra downward acceleration `extraDown`.
+function BallPhysics.arcVelocity(from, to, time, extraDown)
+	if time <= 0 then
+		time = 0.25
+	end
+	local g = BallPhysics.Gravity + (extraDown or 0)
+	local v = (to - from) / time
+	v = v + Vector3.new(0, 0.5 * g * time, 0)
+	return v
+end
+
+-- opts: {
+--   extraDown = number,  -- topspin/drop acceleration (studs/s^2)
+--   curve     = number,  -- lateral acceleration (studs/s^2), 0 = straight
+--   float     = number,  -- wobble amplitude (studs/s^2), 0 = none
+-- }
+function BallPhysics.launch(ball, from, to, time, opts)
+	opts = opts or {}
+	ball.pos = from
+	ball.vel = BallPhysics.arcVelocity(from, to, time, opts.extraDown or 0)
+	ball.extraDown = opts.extraDown or 0
+	ball.curve = opts.curve or 0
+	ball.float = opts.float or 0
+	ball.floatPhase = 0
+	ball.age = 0
+end
+
+-- Advance the ball by dt (physics only, no collisions).
+function BallPhysics.step(ball, dt)
+	ball.age = (ball.age or 0) + dt
+
+	-- Gravity + topspin drop.
+	ball.vel = ball.vel - Vector3.new(0, (BallPhysics.Gravity + ball.extraDown) * dt, 0)
+
+	local horizontal = Vector3.new(ball.vel.X, 0, ball.vel.Z)
+	local speed = horizontal.Magnitude
+	if speed > 1 then
+		local perp = Vector3.new(-horizontal.Z, 0, horizontal.X) / speed
+
+		-- Constant lateral curve.
+		if ball.curve ~= 0 then
+			ball.vel = ball.vel + perp * ball.curve * dt
+		end
+
+		-- Float wobble: oscillating lateral acceleration.
+		if ball.float ~= 0 then
+			ball.floatPhase = ball.floatPhase + dt * 8
+			ball.vel = ball.vel + perp * math.sin(ball.floatPhase) * ball.float * dt
+		end
+	end
+
+	ball.pos = ball.pos + ball.vel * dt
+end
+
+-- Park the ball (resting, no motion) at a position.
+function BallPhysics.park(ball, pos)
+	ball.pos = pos
+	ball.vel = Vector3.new(0, 0, 0)
+	ball.extraDown = 0
+	ball.curve = 0
+	ball.float = 0
+	ball.floatPhase = 0
+	ball.age = 0
+end
+
+-- Estimate where the ball will land (horizontal only), for AI interception.
+function BallPhysics.predictLanding(ball)
+	if ball.vel.Y >= 0 then
+		-- Rising or at apex: crude estimate from horizontal velocity.
+		local horizontal = Vector3.new(ball.vel.X, 0, ball.vel.Z)
+		if horizontal.Magnitude < 0.5 then
+			return ball.pos
+		end
+		local t = math.sqrt((2 * (ball.pos.Y - 1)) / BallPhysics.Gravity) + 0.2
+		return ball.pos + horizontal * t
+	end
+
+	-- Falling: solve remaining time to the floor.
+	local a = 0.5 * BallPhysics.Gravity
+	local b = -ball.vel.Y
+	local c = 1 - ball.pos.Y
+	local disc = b * b - 4 * a * c
+	if disc < 0 then
+		return ball.pos
+	end
+	local t = (-b + math.sqrt(disc)) / (2 * a)
+	t = math.max(0, t)
+	return ball.pos + Vector3.new(ball.vel.X * t, 0, ball.vel.Z * t)
+end
+
+return BallPhysics
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
           <string name="Name">CourtBuilder</string>
           <string name="Source"><![CDATA[--!nolint
 -- Builds the wooden court, net, markings and the lobby deck with queue signs.
@@ -520,7 +635,7 @@ return CourtBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">DataService</string>
           <string name="Source"><![CDATA[--!nolint
@@ -771,7 +886,7 @@ return DataService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="9">
+      <Item class="Script" referent="10">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -859,12 +974,12 @@ print("[VolleyballLegends] Server ready.")
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">MatchService</string>
           <string name="Source"><![CDATA[--!nolint
 -- 2v2 match: you + an AI teammate (real Roblox avatars) vs two AI opponents.
--- Server-authoritative ball, three-touch rules, rally scoring, match timer.
+-- The ball is driven by BallPhysics — identical trajectory code as practice.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -872,6 +987,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
+local BallPhysics = require(script.Parent.BallPhysics)
 local DataService = require(script.Parent.DataService)
 local MetaService = require(script.Parent.MetaService)
 
@@ -890,27 +1006,27 @@ local SPECIAL_EFFECTS = {
 	["Rage"] = "power",
 	["Super Spike"] = "power",
 	["Rift Spike"] = "power",
-	["Float Serve"] = "serve",
-	["Super Jump"] = "jump",
-	["Timeskip"] = "speed",
-	["Mode Shift"] = "all",
-	["Mode Switch"] = "all",
 	["Rolling Thunder"] = "power",
 	["Divine Strength"] = "power",
 	["Shield Breaker"] = "power",
 	["Jetpack"] = "jump",
 	["Boom Jump"] = "jump",
+	["Super Jump"] = "jump",
 	["Super Set"] = "set",
 	["Zero Gravity Set"] = "set",
 	["Moonball"] = "set",
 	["Clone Toss"] = "set",
-	["Rainbow Serve"] = "serve",
-	["Curve Break"] = "power",
+	["Float Serve"] = "float",
+	["Rainbow Serve"] = "curve",
+	["Curve Break"] = "curve",
 	["Parry"] = "receive",
 	["Magnetic Pull"] = "receive",
 	["Vine Wall"] = "block",
 	["Steel Block"] = "block",
 	["REBOUND"] = "block",
+	["Mode Switch"] = "all",
+	["Mode Shift"] = "all",
+	["Timeskip"] = "speed",
 	["Super Sprint"] = "speed",
 	["Extra Touch"] = "extra",
 }
@@ -923,19 +1039,8 @@ local function sideSign(side)
 	return SIDE_SIGN[side] or 1
 end
 
-local function arcVelocity(from, to, time)
-	if time <= 0 then
-		time = 0.3
-	end
-	local g = Config.Gravity
-	local vel = (to - from) / time
-	vel = vel + Vector3.new(0, 0.5 * g * time, 0)
-	return vel
-end
-
 local function reachOf(hitter)
-	local style = hitter.style
-	local reach = Config.HitReach * (0.85 + (style.speed or 65) / 150)
+	local reach = Config.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
 	if hitter.buff and hitter.buff.reachMul then
 		reach = reach * hitter.buff.reachMul
 	end
@@ -991,7 +1096,6 @@ local function buildAiHitter(style, side, role, homePos, color)
 		return nil
 	end
 
-	-- Put them on the court.
 	root.CFrame = CFrame.new(homePos + Vector3.new(0, 3, 0))
 
 	return {
@@ -1068,7 +1172,7 @@ local function notify(player, text)
 	end
 end
 
-local function doHit(m, hitter, target, time)
+local function doHit(m, hitter, target, time, opts)
 	local ball = m.ball
 	local side = hitter.side
 	local team = teamOf(m, side)
@@ -1088,16 +1192,12 @@ local function doHit(m, hitter, target, time)
 	ball.lastTouchedBy = side
 	ball.lastHitBy = hitter
 	ball.served = false
-	ball.vel = arcVelocity(ball.pos, target, time)
-
-	if hitter.buff and hitter.buff.setPrecise and target.Y > 5 then
-		ball.vel = arcVelocity(ball.pos, target + Vector3.new(0, 2, 0), time + 0.1)
-	end
+	BallPhysics.launch(ball, ball.pos, target, time, opts or {})
 end
 
 local function doBlock(m, hitter, target)
 	local ball = m.ball
-	ball.vel = arcVelocity(ball.pos, target, 0.4)
+	BallPhysics.launch(ball, ball.pos, target, 0.4, { extraDown = 18 })
 	ball.lastTouchedBy = hitter.side
 	ball.lastHitBy = hitter
 	teamOf(m, hitter.side).touches = 0
@@ -1164,13 +1264,18 @@ local function serveBall(m, hitter, power)
 	local opp = otherSide(side)
 	local s = sideSign(opp)
 	local charge = Util.clamp(power or m.serveCharge, 0, 1)
+	local buff = hitter.buff or {}
 
 	local tx = Util.clamp(hitter.pos.X + (math.random() - 0.5) * 8, -12, 12)
 	local tz = s * (6 + charge * 18)
 	local target = Vector3.new(tx, 0.6, tz)
 	local time = 1.0 - charge * 0.4
 
-	m.ball.vel = arcVelocity(m.ball.pos, target, time)
+	BallPhysics.launch(m.ball, m.ball.pos, target, time, {
+		extraDown = buff.float and 0 or 10,
+		curve = buff.curve or 0,
+		float = buff.float and 22 or 0,
+	})
 	m.ball.lastTouchedBy = side
 	m.ball.lastHitBy = hitter
 	m.ball.served = true
@@ -1183,6 +1288,9 @@ end
 local function tossBall(m, hitter)
 	m.ball.pos = Vector3.new(hitter.pos.X, 3.5, hitter.pos.Z)
 	m.ball.vel = Vector3.new(0, 13, 0)
+	m.ball.extraDown = 0
+	m.ball.curve = 0
+	m.ball.float = 0
 	m.ball.tossed = true
 	m.ball.part.CFrame = CFrame.new(m.ball.pos)
 end
@@ -1240,6 +1348,7 @@ local function doAiHit(m, ai, side)
 	local touches = team.touches
 	local target
 	local time
+	local opts = {}
 
 	if touches == 0 then
 		local setter = getSetter(team)
@@ -1252,16 +1361,16 @@ local function doAiHit(m, ai, side)
 	else
 		target = spikeTarget(ai, side)
 		time = 0.35
+		opts.extraDown = 32
 	end
 
-	-- Jump when spiking for a bit of life.
 	if touches >= 2 and ai.humanoid then
 		pcall(function()
 			ai.humanoid.Jump = true
 		end)
 	end
 
-	doHit(m, ai, target, time)
+	doHit(m, ai, target, time, opts)
 	ai.cooldown = 0.4
 end
 
@@ -1288,7 +1397,9 @@ local function updateAi(m, dt)
 			end
 
 			if best then
-				local targetPos = Vector3.new(m.ball.pos.X, 0, m.ball.pos.Z - sideSign(side) * 3)
+				-- Move toward where the ball will land (receiver), not where it is.
+				local landing = BallPhysics.predictLanding(m.ball)
+				local targetPos = Vector3.new(landing.X, 0, landing.Z - sideSign(side) * 2)
 				moveAi(best, targetPos, dt)
 
 				if (best.pos - m.ball.pos).Magnitude < reachOf(best) then
@@ -1319,36 +1430,35 @@ local function stepBall(m, dt)
 	local ball = m.ball
 	if not ball.inPlay then
 		if ball.tossed then
-			ball.vel = ball.vel - Vector3.new(0, Config.Gravity * dt, 0)
-			ball.pos = ball.pos + ball.vel * dt
+			BallPhysics.step(ball, dt)
 			ball.part.CFrame = CFrame.new(ball.pos)
 		end
 		return
 	end
 
-	ball.vel = ball.vel - Vector3.new(0, Config.Gravity * dt, 0)
-	local newPos = ball.pos + ball.vel * dt
+	BallPhysics.step(ball, dt)
 
-	local crossed = (ball.pos.Z < 0 and newPos.Z >= 0) or (ball.pos.Z >= 0 and newPos.Z < 0)
+	local prevZ = ball.pos.Z - ball.vel.Z * dt
+	local crossed = (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0)
 	if crossed then
-		if newPos.Y < Config.NetHeight - 0.3 then
+		if ball.pos.Y < Config.NetHeight - 0.3 then
 			pointAgainst(m, ball.lastTouchedBy)
 			return
 		end
-		local receiving = newPos.Z >= 0 and "B" or "A"
+		local receiving = ball.pos.Z >= 0 and "B" or "A"
 
 		local blocker = nil
 		for _, h in ipairs(teamOf(m, receiving).hitters) do
 			if h.blocking and os.clock() < (h.blockUntil or 0) then
 				local pos = h.pos
-				if math.abs(pos.X - newPos.X) < Config.BlockReachX and math.abs(pos.Z) < Config.BlockReachZ and newPos.Y < Config.NetHeight + 3 then
+				if math.abs(pos.X - ball.pos.X) < Config.BlockReachX and math.abs(pos.Z) < Config.BlockReachZ and ball.pos.Y < Config.NetHeight + 3 then
 					blocker = h
 				end
 			end
 		end
 		if blocker then
 			local opp = otherSide(receiving)
-			local target = Vector3.new(Util.clamp(newPos.X, -12, 12), 0.6, sideSign(opp) * (3 + math.random() * 6))
+			local target = Vector3.new(Util.clamp(ball.pos.X, -12, 12), 0.6, sideSign(opp) * (3 + math.random() * 6))
 			doBlock(m, blocker, target)
 			setFeed(m, "BLOCK!")
 			return
@@ -1356,8 +1466,6 @@ local function stepBall(m, dt)
 
 		teamOf(m, receiving).touches = 0
 	end
-
-	ball.pos = newPos
 
 	if ball.pos.Y <= Config.BallRadius then
 		local landedSide = ball.pos.Z < 0 and "A" or "B"
@@ -1419,7 +1527,7 @@ local function applySpecial(m, hitter)
 	end
 	hitter.specialReadyAt = now + 10
 
-	hitter.buff = { expires = now + 4 }
+	hitter.buff = { expires = now + 5 }
 
 	if effect == "blink" then
 		local ball = m.ball
@@ -1437,7 +1545,7 @@ local function applySpecial(m, hitter)
 	elseif effect == "reach" then
 		hitter.buff.reachMul = 1.6
 	elseif effect == "power" then
-		hitter.buff.powerMul = 1.6
+		hitter.buff.powerMul = 1.65
 	elseif effect == "jump" then
 		hitter.buff.jumpMul = 1.7
 		applyJumpPower(hitter, true)
@@ -1447,10 +1555,12 @@ local function applySpecial(m, hitter)
 		hitter.buff.receivePrecise = true
 	elseif effect == "block" then
 		hitter.buff.blockMul = 1.6
+	elseif effect == "float" then
+		hitter.buff.float = true
+	elseif effect == "curve" then
+		hitter.buff.curve = 40
 	elseif effect == "speed" then
 		hitter.buff.reachMul = 1.3
-	elseif effect == "serve" then
-		hitter.buff.powerMul = 1.5
 	elseif effect == "all" then
 		hitter.buff.reachMul = 1.25
 		hitter.buff.powerMul = 1.25
@@ -1469,6 +1579,7 @@ local function tryPlayerHit(m, action)
 	end
 
 	local hitter = m.playerHitter
+	local buff = hitter.buff or {}
 	local char = m.player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then
@@ -1496,6 +1607,7 @@ local function tryPlayerHit(m, action)
 
 	local target
 	local time
+	local opts = {}
 	local isSet = (action == "set")
 
 	if not isSet and ballPos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
@@ -1505,21 +1617,21 @@ local function tryPlayerHit(m, action)
 		local tx = Util.clamp(ballPos.X + look.X * 12, -12, 12)
 		target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
 		time = 0.32 / powerOf(hitter)
+		opts.extraDown = 32
+		opts.curve = buff.curve or 0
 	elseif isSet or ballPos.Y > rootPos.Y + 2.5 then
 		local spiker = getSpiker(team)
-		target = spiker.pos + Vector3.new(0, 10, -sideSign(side) * 3)
-		time = 0.8
+		local lift = buff.setPrecise and 12.5 or 10
+		target = spiker.pos + Vector3.new(0, lift, -sideSign(side) * 3)
+		time = buff.setPrecise and 0.9 or 0.8
 	else
 		local setter = getSetter(team)
-		target = setter.pos + Vector3.new(0, 5, 0)
-		time = 0.85
-		if hitter.buff and hitter.buff.receivePrecise then
-			target = setter.pos + Vector3.new(0, 6, 0)
-			time = 0.75
-		end
+		local lift = buff.receivePrecise and 6 or 5
+		target = setter.pos + Vector3.new(0, lift, 0)
+		time = buff.receivePrecise and 0.75 or 0.85
 	end
 
-	doHit(m, hitter, target, time)
+	doHit(m, hitter, target, time, opts)
 end
 
 local function tryPlayerDive(m)
@@ -1607,12 +1719,27 @@ local function startMatch(player)
 	local m = {
 		player = player,
 		folder = folder,
+		accum = 0,
 		active = true,
 		over = false,
 		playerHitter = playerHitter,
 		teamA = { side = "A", hitters = { playerHitter, aiTeammate }, touches = 0 },
 		teamB = { side = "B", hitters = { aiOpp1, aiOpp2 }, touches = 0 },
-		ball = { part = ballPart, pos = Vector3.new(0, Config.BallRadius, -20), vel = Vector3.new(0, 0, 0), lastTouchedBy = "B", lastHitBy = nil, inPlay = false, served = false, tossed = false },
+		ball = {
+			part = ballPart,
+			pos = Vector3.new(0, Config.BallRadius, -20),
+			vel = Vector3.new(0, 0, 0),
+			extraDown = 0,
+			curve = 0,
+			float = 0,
+			floatPhase = 0,
+			age = 0,
+			lastTouchedBy = "B",
+			lastHitBy = nil,
+			inPlay = false,
+			served = false,
+			tossed = false,
+		},
 		score = { A = 0, B = 0 },
 		servingSide = "A",
 		serveIndex = { A = 1, B = 1 },
@@ -1678,13 +1805,20 @@ function MatchService.init(remoteFolder)
 	end)
 
 	RunService.Heartbeat:Connect(function(dt)
+		dt = math.min(dt, 0.1)
 		local now = os.clock()
+
 		for player, m in pairs(matches) do
 			updatePlayerHitter(m)
 			stepBuffs(m)
 			stepServeCharge(m, dt)
 			updateAi(m, dt)
-			stepBall(m, dt)
+
+			m.accum = m.accum + dt
+			while m.accum >= BallPhysics.FIXED_DT do
+				m.accum = m.accum - BallPhysics.FIXED_DT
+				stepBall(m, BallPhysics.FIXED_DT)
+			end
 
 			if m.active and not m.over then
 				m.timeLeft = m.timeLeft - dt
@@ -1748,7 +1882,7 @@ return MatchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">MetaService</string>
           <string name="Source"><![CDATA[--!nolint
@@ -1994,13 +2128,13 @@ return MetaService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="13">
         <Properties>
           <string name="Name">PracticeService</string>
           <string name="Source"><![CDATA[--!nolint
--- Solo practice court: no AI, just you, a ball, and a few helper tools.
--- LMB = bump/spike, Q = set/block, Ctrl = dive, F = special.
--- Serve = two clicks (toss, then power).
+-- Solo practice court: no opponents. Ball behaviour is driven entirely by
+-- BallPhysics, so every hit (bump/set/spike/serve) and every special uses the
+-- same trajectory code path as the 2v2 match.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -2008,6 +2142,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
+local BallPhysics = require(script.Parent.BallPhysics)
 local CourtBuilder = require(script.Parent.CourtBuilder)
 local DataService = require(script.Parent.DataService)
 
@@ -2017,6 +2152,7 @@ local remotes
 local sessions = {}
 local stateTimer = 0
 
+-- Special -> trajectory effect.
 local SPECIAL_EFFECTS = {
 	["Blink Dash"] = "blink",
 	["Stretch"] = "reach",
@@ -2025,20 +2161,26 @@ local SPECIAL_EFFECTS = {
 	["Rolling Thunder"] = "power",
 	["Divine Strength"] = "power",
 	["Shield Breaker"] = "power",
+	["Super Spike"] = "power",
+	["Rift Spike"] = "power",
 	["Jetpack"] = "jump",
 	["Boom Jump"] = "jump",
+	["Super Jump"] = "jump",
 	["Super Set"] = "set",
 	["Zero Gravity Set"] = "set",
 	["Moonball"] = "set",
 	["Clone Toss"] = "set",
-	["Rainbow Serve"] = "power",
-	["Curve Break"] = "power",
+	["Float Serve"] = "float",
+	["Rainbow Serve"] = "curve",
+	["Curve Break"] = "curve",
 	["Parry"] = "receive",
 	["Magnetic Pull"] = "receive",
 	["Vine Wall"] = "block",
 	["Steel Block"] = "block",
 	["REBOUND"] = "block",
 	["Mode Switch"] = "all",
+	["Mode Shift"] = "all",
+	["Timeskip"] = "speed",
 	["Super Sprint"] = "speed",
 	["Extra Touch"] = "extra",
 }
@@ -2065,19 +2207,8 @@ local function makePart(props, parent)
 	return part
 end
 
-local function arcVelocity(from, to, time)
-	if time <= 0 then
-		time = 0.3
-	end
-	local g = Config.Gravity
-	local vel = (to - from) / time
-	vel = vel + Vector3.new(0, 0.5 * g * time, 0)
-	return vel
-end
-
 local function reachOf(hitter)
-	local style = hitter.style
-	local reach = Config.HitReach * (0.85 + (style.speed or 65) / 150)
+	local reach = Config.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
 	if hitter.buff and hitter.buff.reachMul then
 		reach = reach * hitter.buff.reachMul
 	end
@@ -2094,15 +2225,13 @@ end
 
 local function resetBall(p)
 	p.ball.state = "idle"
-	p.ball.pos = Vector3.new(p.hitter.pos.X, Config.BallRadius, -22)
-	p.ball.vel = Vector3.new(0, 0, 0)
+	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Config.BallRadius, -22))
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
 local function spawnBall(p)
 	p.ball.state = "inPlay"
-	p.ball.pos = Vector3.new(p.hitter.pos.X, 8, -4)
-	p.ball.vel = Vector3.new(0, 0, 0)
+	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, 8, -4))
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
@@ -2110,6 +2239,9 @@ local function tossBall(p)
 	p.ball.state = "tossed"
 	p.ball.pos = Vector3.new(p.hitter.pos.X, 3.5, p.hitter.pos.Z)
 	p.ball.vel = Vector3.new(0, 13, 0)
+	p.ball.extraDown = 0
+	p.ball.curve = 0
+	p.ball.float = 0
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
@@ -2119,13 +2251,19 @@ local function serveHit(p)
 	end
 	local height = p.ball.pos.Y
 	local power = Util.clamp((height - 3) / 5, 0.35, 1)
+	local buff = p.hitter.buff or {}
+
 	local tx = Util.clamp(p.hitter.pos.X + (math.random() - 0.5) * 8, -12, 12)
 	local target = Vector3.new(tx, 0.6, 6 + power * 18)
 	local time = 0.95 - power * 0.35
 
 	p.ball.state = "inPlay"
-	p.ball.vel = arcVelocity(p.ball.pos, target, time)
-	setFeed(p, "SERVE")
+	BallPhysics.launch(p.ball, p.ball.pos, target, time, {
+		extraDown = buff.float and 0 or 10,
+		curve = buff.curve or 0,
+		float = buff.float and 22 or 0,
+	})
+	setFeed(p, buff.float and "FLOAT SERVE" or (buff.curve and "CURVE SERVE" or "SERVE"))
 end
 
 local function setFeed(p, text)
@@ -2146,6 +2284,7 @@ local function tryHit(p, action)
 	end
 
 	local hitter = p.hitter
+	local buff = hitter.buff or {}
 	local char = p.player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then
@@ -2166,25 +2305,30 @@ local function tryHit(p, action)
 
 	local target
 	local time
+	local opts = {}
 	local isSet = (action == "set")
 
 	if not isSet and ball.pos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
-		-- Spike.
+		-- Spike: fast, with topspin drop and optional curve.
 		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
 		local tx = Util.clamp(ball.pos.X + look.X * 12, -12, 12)
 		target = Vector3.new(tx, 0.6, 4 + math.abs(ball.pos.Z) * 0.5)
 		time = 0.32 / powerOf(hitter)
+		opts.extraDown = 32
+		opts.curve = buff.curve or 0
 	elseif isSet or ball.pos.Y > rootPos.Y + 2.5 then
 		-- Set: pop it up in front so you can spike.
-		target = Vector3.new(ball.pos.X, 10.5, Util.clamp(rootPos.Z + 2, -14, -2))
-		time = 0.8
+		local lift = buff.setPrecise and 12.5 or 10.5
+		target = Vector3.new(ball.pos.X, lift, Util.clamp(rootPos.Z + 2, -14, -2))
+		time = buff.setPrecise and 0.9 or 0.8
 	else
 		-- Bump: forward and up.
-		target = Vector3.new(ball.pos.X, 7, Util.clamp(rootPos.Z + 4, -14, -2))
-		time = 0.7
+		local lift = buff.receivePrecise and 8 or 7
+		target = Vector3.new(ball.pos.X, lift, Util.clamp(rootPos.Z + 4, -14, -2))
+		time = buff.receivePrecise and 0.75 or 0.7
 	end
 
-	ball.vel = arcVelocity(ball.pos, target, time)
+	BallPhysics.launch(ball, ball.pos, target, time, opts)
 	ball.state = "inPlay"
 end
 
@@ -2213,7 +2357,7 @@ end
 
 local function applySpecial(p)
 	local hitter = p.hitter
-	local name = hitter.style.special or hitter.style.ability or "power"
+	local name = hitter.style.special or hitter.equippedAbility or hitter.style.ability or "power"
 	local effect = SPECIAL_EFFECTS[name] or "power"
 	local now = os.clock()
 
@@ -2222,7 +2366,7 @@ local function applySpecial(p)
 	end
 	hitter.specialReadyAt = now + 10
 
-	hitter.buff = { expires = now + 4 }
+	hitter.buff = { expires = now + 5 }
 
 	if effect == "blink" then
 		local target = Vector3.new(p.ball.pos.X, 0, p.ball.pos.Z + 2)
@@ -2237,7 +2381,7 @@ local function applySpecial(p)
 	elseif effect == "reach" then
 		hitter.buff.reachMul = 1.6
 	elseif effect == "power" then
-		hitter.buff.powerMul = 1.6
+		hitter.buff.powerMul = 1.65
 	elseif effect == "jump" then
 		hitter.buff.jumpMul = 1.7
 		local char = p.player.Character
@@ -2250,6 +2394,10 @@ local function applySpecial(p)
 		hitter.buff.receivePrecise = true
 	elseif effect == "block" then
 		hitter.buff.blockMul = 1.6
+	elseif effect == "float" then
+		hitter.buff.float = true
+	elseif effect == "curve" then
+		hitter.buff.curve = 40
 	elseif effect == "speed" then
 		hitter.buff.reachMul = 1.3
 	elseif effect == "all" then
@@ -2269,28 +2417,36 @@ local function stepBall(p, dt)
 		return
 	end
 
-	ball.vel = ball.vel - Vector3.new(0, Config.Gravity * dt, 0)
-	local newPos = ball.pos + ball.vel * dt
+	BallPhysics.step(ball, dt)
 
-	-- Net collision: reflect if below the net band.
-	local crossed = (ball.pos.Z < 0 and newPos.Z >= 0) or (ball.pos.Z >= 0 and newPos.Z < 0)
-	if crossed and newPos.Y < Config.NetHeight - 0.2 then
-		ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.6)
-		newPos = Vector3.new(newPos.X, newPos.Y, ball.pos.Z < 0 and -0.3 or 0.3)
+	-- Net collision: reflect if crossing below the net band.
+	local prevZ = ball.pos.Z - ball.vel.Z * dt
+	if (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0) then
+		if ball.pos.Y < Config.NetHeight - 0.2 then
+			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.6)
+			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.3 or 0.3)
+		end
 	end
-
-	ball.pos = newPos
 
 	-- Floor bounce.
 	if ball.pos.Y <= Config.BallRadius and ball.vel.Y < 0 then
 		ball.pos = Vector3.new(ball.pos.X, Config.BallRadius, ball.pos.Z)
 		ball.vel = Vector3.new(ball.vel.X * 0.85, -ball.vel.Y * 0.55, ball.vel.Z * 0.85)
+		ball.extraDown = 0
+		ball.curve = 0
+		ball.float = 0
 		if math.abs(ball.vel.Y) < 3 then
 			ball.vel = Vector3.new(ball.vel.X, 0, ball.vel.Z)
 		end
 	end
 
-	-- Out of bounds → reset.
+	-- Settled on the floor -> reset to a clean serve state.
+	if ball.pos.Y <= Config.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
+		resetBall(p)
+		return
+	end
+
+	-- Out of bounds -> reset.
 	if math.abs(ball.pos.X) > Config.CourtWidth / 2 + 4 or math.abs(ball.pos.Z) > Config.CourtLength / 2 + 10 then
 		resetBall(p)
 		return
@@ -2299,10 +2455,9 @@ local function stepBall(p, dt)
 	ball.part.CFrame = CFrame.new(ball.pos)
 end
 
-local function stepBuffs(p, dt)
+local function stepBuffs(p)
 	local hitter = p.hitter
 	if hitter.buff and hitter.buff.expires and os.clock() > hitter.buff.expires then
-		local jump = hitter.buff.jumpMul
 		hitter.buff = {}
 		local char = p.player.Character
 		if char and char:FindFirstChild("Humanoid") then
@@ -2360,6 +2515,7 @@ local function startSession(player)
 	local session = {
 		player = player,
 		folder = folder,
+		accum = 0,
 		hitter = {
 			kind = "player",
 			style = style,
@@ -2369,11 +2525,17 @@ local function startSession(player)
 			buff = {},
 			blocking = false,
 			specialReadyAt = 0,
+			equippedAbility = data and data.equippedAbility or nil,
 		},
 		ball = {
 			part = ballPart,
 			pos = Vector3.new(0, Config.BallRadius, -22),
 			vel = Vector3.new(0, 0, 0),
+			extraDown = 0,
+			curve = 0,
+			float = 0,
+			floatPhase = 0,
+			age = 0,
 			state = "idle",
 		},
 		machine = false,
@@ -2393,7 +2555,7 @@ local function startSession(player)
 	end
 
 	broadcast(session)
-	notify(player, "Practice court: LMB bump/spike · Q set · Ctrl dive · F special.")
+	notify(player, "Practice: LMB bump/spike · Q set · Ctrl dive · F special.")
 end
 
 function PracticeService.init(remoteFolder)
@@ -2452,11 +2614,18 @@ function PracticeService.init(remoteFolder)
 	end)
 
 	RunService.Heartbeat:Connect(function(dt)
-		local now = os.clock()
+		dt = math.min(dt, 0.1)
+
 		for player, p in pairs(sessions) do
 			updateHitter(p)
-			stepBuffs(p, dt)
-			stepBall(p, dt)
+			stepBuffs(p)
+
+			-- Fixed-timestep ball physics for consistent, smooth motion.
+			p.accum = p.accum + dt
+			while p.accum >= BallPhysics.FIXED_DT do
+				p.accum = p.accum - BallPhysics.FIXED_DT
+				stepBall(p, BallPhysics.FIXED_DT)
+			end
 
 			if p.machine then
 				p.machineTimer = p.machineTimer + dt
@@ -2476,7 +2645,6 @@ function PracticeService.init(remoteFolder)
 		end
 	end)
 
-	-- Auto-start a session for everyone who joins.
 	Players.PlayerAdded:Connect(function(player)
 		task.wait(1)
 		startSession(player)
@@ -2499,13 +2667,13 @@ return PracticeService
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="13">
+  <Item class="SoundService" referent="14">
     <Properties>
       <string name="Name">SoundService</string>
       <bool name="RespectFilteringEnabled">true</bool>
     </Properties>
   </Item>
-  <Item class="StarterPlayer" referent="14">
+  <Item class="StarterPlayer" referent="15">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <bool name="AutoJumpEnabled">false</bool>
@@ -2515,15 +2683,15 @@ return PracticeService
       <float name="CharacterWalkSpeed">18</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="15">
+    <Item class="StarterPlayerScripts" referent="16">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="16">
+      <Item class="Folder" referent="17">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!nolint
@@ -3295,7 +3463,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="18">
+        <Item class="LocalScript" referent="19">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!nolint
@@ -3485,14 +3653,14 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="19">
+  <Item class="Workspace" referent="20">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="FallenPartsDestroyHeight">-200</float>
       <float name="Gravity">196.2</float>
       <bool name="NeedsPivotMigration">false</bool>
     </Properties>
-    <Item class="Part" referent="20">
+    <Item class="Part" referent="21">
       <Properties>
         <string name="Name">Baseplate</string>
         <bool name="Anchored">true</bool>
@@ -3513,7 +3681,7 @@ end)
         <token name="TopSurface">0</token>
       </Properties>
     </Item>
-    <Item class="SpawnLocation" referent="21">
+    <Item class="SpawnLocation" referent="22">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>
