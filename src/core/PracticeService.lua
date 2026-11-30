@@ -473,13 +473,6 @@ local function startSession(player)
 
 	sessions[player] = session
 
-	local char = player.Character
-	if char then
-		pcall(function()
-			char:PivotTo(CFrame.new(0, Shared.CourtTop + 3, -18))
-		end)
-	end
-
 	broadcast(session)
 	notify(player, "Practice: LMB bump/spike · Q set · Ctrl dive · F special.")
 end
@@ -572,8 +565,7 @@ function PracticeService.init(remoteFolder)
 	end)
 
 	Players.PlayerAdded:Connect(function(player)
-		task.wait(1)
-		startSession(player)
+		-- Sessions start when the player steps on a lobby pad.
 	end)
 end
 

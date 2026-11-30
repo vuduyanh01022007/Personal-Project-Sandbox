@@ -21,12 +21,8 @@ if remotes.MatchState then
 	end)
 end
 
--- Camera: fixed behind the home team, looking at the net.
-local camera = workspace.CurrentCamera
-if camera then
-	camera.CameraType = Enum.CameraType.Scriptable
-end
-
+-- Camera: default freely-movable third-person camera (mouse to rotate).
+-- We only nudge Humanoid.CameraOffset for the perfect-spike screen shake.
 local shakeUntil = 0
 local shakeIntensity = 0
 if remotes.Shake then
@@ -37,26 +33,22 @@ if remotes.Shake then
 end
 
 RunService.RenderStepped:Connect(function()
-	camera = workspace.CurrentCamera
-	if not camera then
+	local char = player.Character
+	if not char then
 		return
 	end
-	camera.CameraType = Enum.CameraType.Scriptable
-
-	local x = 0
-	local char = player.Character
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		x = char.HumanoidRootPart.Position.X * 0.5
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
 	end
-
-	local camCF = CFrame.new(Vector3.new(x, 9, -28), Vector3.new(x, 4, 6))
 	local now = os.clock()
 	if now < shakeUntil then
 		local k = (shakeUntil - now) / 0.35
-		local amp = shakeIntensity * 1.4 * k
-		camCF = camCF * CFrame.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
+		local amp = shakeIntensity * k * 0.8
+		humanoid.CameraOffset = Vector3.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
+	elseif humanoid.CameraOffset.Magnitude > 0.001 then
+		humanoid.CameraOffset = Vector3.new(0, 0, 0)
 	end
-	camera.CFrame = camCF
 end)
 
 -- Find the active ball (practice or match).

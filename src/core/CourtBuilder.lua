@@ -1,10 +1,9 @@
 --!nolint
--- Builds a stadium court on the dark arena floor: bold team halves, clean lines,
--- net, side walls with banners, tiered stands, corner floodlights and the lobby.
+-- Builds the arena court AND a separate lobby. The lobby has teleport plates that
+-- send the player to the court; the court has a plate that returns to the lobby.
 
 local CourtBuilder = {}
 
--- Court surface height (must match Shared.CourtTop).
 local COURT_TOP = 0.17
 
 local function makePart(props, parent)
@@ -71,8 +70,7 @@ function CourtBuilder.build()
 	local halfWidth = 15
 	local netHeight = 7.5
 
-	-- Free-zone border ring (does NOT sit under the court, so no z-fighting).
-	-- Side strips.
+	-- Free-zone border ring (no overlap under the court -> no z-fighting).
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "FreeZoneSide",
@@ -82,7 +80,6 @@ function CourtBuilder.build()
 			material = Enum.Material.SmoothPlastic,
 		}, world)
 	end
-	-- Front/back strips double as the serve zones.
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "ServeZone",
@@ -93,7 +90,7 @@ function CourtBuilder.build()
 		}, world)
 	end
 
-	-- Playing surface: distinct Team A / Team B tints (abut at the centre line).
+	-- Playing surface.
 	makePart({
 		name = "CourtHome",
 		size = Vector3.new(30, 0.2, 30),
@@ -123,7 +120,6 @@ function CourtBuilder.build()
 			query = false,
 		}, world)
 	end
-
 	local lineY = COURT_TOP + 0.04
 	line("LineBackHome", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, -halfLength))
 	line("LineBackAway", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, halfLength))
@@ -132,8 +128,6 @@ function CourtBuilder.build()
 	line("LineCenter", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, 0))
 	line("LineAttackHome", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, -9))
 	line("LineAttackAway", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, 9))
-	line("LineServeHome", Vector3.new(30, 0.06, 0.2), CFrame.new(0, lineY, -halfLength - 6))
-	line("LineServeAway", Vector3.new(30, 0.06, 0.2), CFrame.new(0, lineY, halfLength + 6))
 
 	-- Net.
 	makePart({
@@ -193,7 +187,7 @@ function CourtBuilder.build()
 		collide = false,
 	}, world)
 
-	-- Side walls with banners.
+	-- Side walls (plain banners, no giant text).
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "SideWall",
@@ -209,7 +203,6 @@ function CourtBuilder.build()
 			color = side < 0 and Color3.fromRGB(70, 160, 220) or Color3.fromRGB(220, 110, 100),
 			material = Enum.Material.SmoothPlastic,
 		}, world)
-		addBillboard(world, CFrame.new(23.3 * side, 9, 0), UDim2.fromOffset(900, 60), "VOLLEYBALL LEGENDS", Color3.new(1, 1, 1), 30)
 	end
 
 	-- End walls.
@@ -223,7 +216,7 @@ function CourtBuilder.build()
 		}, world)
 	end
 
-	-- Tiered stands behind the side walls.
+	-- Tiered stands.
 	for _, side in ipairs({ -1, 1 }) do
 		for tier = 1, 3 do
 			makePart({
@@ -258,22 +251,75 @@ function CourtBuilder.build()
 		end
 	end
 
-	-- Lobby deck + queue signs behind the home baseline.
-	makePart({
-		name = "LobbyDeck",
-		size = Vector3.new(60, 0.2, 16),
-		cframe = CFrame.new(0, 0.1, -halfLength - 14),
-		color = Color3.fromRGB(46, 52, 70),
-		material = Enum.Material.SmoothPlastic,
+	-- Return-to-lobby plate on the court.
+	local returnPad = makePart({
+		name = "ReturnPad",
+		size = Vector3.new(8, 0.3, 8),
+		cframe = CFrame.new(0, COURT_TOP + 0.15, -36),
+		color = Color3.fromRGB(255, 200, 80),
+		material = Enum.Material.Neon,
+		transparency = 0.2,
+		collide = false,
 	}, world)
+	returnPad:SetAttribute("mode", "lobby")
+	addBillboard(world, CFrame.new(0, COURT_TOP + 4, -36), UDim2.fromOffset(260, 50), "RETURN TO LOBBY", Color3.fromRGB(255, 210, 120), 22)
 
-	addBillboard(world, CFrame.new(-16, 10, -halfLength - 14), UDim2.fromOffset(300, 70), "CASUAL QUEUE", Color3.fromRGB(120, 240, 210), 26)
-	addBillboard(world, CFrame.new(0, 10, -halfLength - 14), UDim2.fromOffset(300, 70), "PRO SERVERS", Color3.fromRGB(255, 190, 80), 26)
-	addBillboard(world, CFrame.new(16, 10, -halfLength - 14), UDim2.fromOffset(300, 70), "RANKED", Color3.fromRGB(255, 110, 160), 26)
-	addBillboard(world, CFrame.new(0, 17, -halfLength - 14), UDim2.fromOffset(700, 100), "VOLLEYBALL LEGENDS", Color3.new(1, 1, 1), 42)
+	-- ===== Separate lobby (far behind the arena, beyond the end wall) =====
+	local lobby = Instance.new("Folder")
+	lobby.Name = "Lobby"
+	lobby.Parent = workspace
+
+	makePart({
+		name = "LobbyFloor",
+		size = Vector3.new(72, 0.4, 36),
+		cframe = CFrame.new(0, 0.2, -62),
+		color = Color3.fromRGB(58, 50, 42),
+		material = Enum.Material.WoodPlanks,
+	}, lobby)
+	makePart({
+		name = "LobbyWall",
+		size = Vector3.new(72, 20, 1),
+		cframe = CFrame.new(0, 10, -80),
+		color = Color3.fromRGB(28, 30, 42),
+		material = Enum.Material.Concrete,
+	}, lobby)
+	makePart({
+		name = "LobbyAccent",
+		size = Vector3.new(72, 0.2, 1),
+		cframe = CFrame.new(0, 0.45, -44),
+		color = Color3.fromRGB(96, 240, 210),
+		material = Enum.Material.Neon,
+		collide = false,
+	}, lobby)
+
+	addBillboard(lobby, CFrame.new(0, 15, -79.4), UDim2.fromOffset(900, 130), "VOLLEYBALL LEGENDS", Color3.new(1, 1, 1), 54)
+
+	local lobbyPads = {}
+	local padDefs = {
+		{ x = -24, mode = "practice", label = "PRACTICE", color = Color3.fromRGB(96, 240, 170) },
+		{ x = 0, mode = "casual", label = "CASUAL 2v2", color = Color3.fromRGB(90, 200, 255) },
+		{ x = 24, mode = "ranked", label = "RANKED", color = Color3.fromRGB(255, 110, 160) },
+	}
+	for _, def in ipairs(padDefs) do
+		local pad = makePart({
+			name = "Pad_" .. def.mode,
+			size = Vector3.new(10, 0.4, 10),
+			cframe = CFrame.new(def.x, 0.6, -58),
+			color = def.color,
+			material = Enum.Material.Neon,
+			transparency = 0.2,
+			collide = false,
+		}, lobby)
+		pad:SetAttribute("mode", def.mode)
+		addBillboard(lobby, CFrame.new(def.x, 6, -58), UDim2.fromOffset(300, 80), def.label, def.color, 26)
+		table.insert(lobbyPads, pad)
+	end
 
 	return {
 		folder = world,
+		lobby = lobby,
+		lobbyPads = lobbyPads,
+		returnPad = returnPad,
 		halfLength = halfLength,
 		halfWidth = halfWidth,
 		netHeight = netHeight,
