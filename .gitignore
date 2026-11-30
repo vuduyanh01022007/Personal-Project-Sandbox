@@ -9,3 +9,9 @@ sourcemap.json
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Reference media (gameplay recordings/screenshots)
+*.mp4
+*.mov
+*.avi
+reference/
