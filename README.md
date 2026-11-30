@@ -189,7 +189,7 @@ checklist.
 | Tend plot (plant, water, harvest) | `E` near a plot |
 | Open Seed Shop | `E` at the seed stand |
 | Open Selling Stand | `E` at the sell stand |
-| Select seed or watering can | click a hotbar slot |
+| Select seed or watering can | click a hotbar slot, or press `1`–`9` |
 | Close modal | `X` or click outside the panel |
 
 ## Conventions

@@ -53,6 +53,7 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
 - Top-right coin HUD showing **100** (no leading comma).
 - Bottom hotbar with **3 Coastal Turnip Seeds** and **1 Copper Watering Can**.
 - The Coastal Turnip seed is selected by default.
+- Number keys **1–9** select the matching hotbar slot (clicking works too).
 
 If the world already has `Workspace.FarmPlots`, the service uses those plots and
 tags them `FarmPlot`. If the folder or stands are missing, it creates them.

@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
@@ -40,6 +41,27 @@ type UiRefs = {
 	toasts: Frame,
 }
 
+local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
+	[Enum.KeyCode.Six] = 6,
+	[Enum.KeyCode.Seven] = 7,
+	[Enum.KeyCode.Eight] = 8,
+	[Enum.KeyCode.Nine] = 9,
+	[Enum.KeyCode.KeypadOne] = 1,
+	[Enum.KeyCode.KeypadTwo] = 2,
+	[Enum.KeyCode.KeypadThree] = 3,
+	[Enum.KeyCode.KeypadFour] = 4,
+	[Enum.KeyCode.KeypadFive] = 5,
+	[Enum.KeyCode.KeypadSix] = 6,
+	[Enum.KeyCode.KeypadSeven] = 7,
+	[Enum.KeyCode.KeypadEight] = 8,
+	[Enum.KeyCode.KeypadNine] = 9,
+}
+
 local snapshot: Types.ClientSnapshot = {
 	Coins = 0,
 	Inventory = {},
@@ -48,6 +70,7 @@ local snapshot: Types.ClientSnapshot = {
 
 local refs: UiRefs? = nil
 local selectedItemId: string? = nil
+local hotbarItems: { Types.ItemDef } = {}
 local modalOpen = false
 local started = false
 
@@ -297,6 +320,7 @@ local function refreshHotbar()
 			table.insert(owned, item)
 		end
 	end
+	hotbarItems = owned
 
 	if #owned == 0 then
 		makeLabel(ui.slots, {
@@ -307,7 +331,7 @@ local function refreshHotbar()
 			TextXAlignment = Enum.TextXAlignment.Center,
 		})
 	else
-		for _, item in owned do
+		for index, item in owned do
 			local capturedItem = item
 			local count = snapshot.Inventory[item.Id] or 0
 			local selected = item.Id == selectedItemId
@@ -356,6 +380,18 @@ local function refreshHotbar()
 				TextYAlignment = Enum.TextYAlignment.Center,
 			})
 
+			if index <= 9 then
+				makeLabel(slot, {
+					Size = UDim2.fromOffset(18, 12),
+					Position = UDim2.fromOffset(6, 66),
+					Text = tostring(index),
+					TextColor3 = if selected then SAGE_DARK else MUTED,
+					TextSize = 10,
+					Font = Enum.Font.GothamBold,
+					TextXAlignment = Enum.TextXAlignment.Left,
+				})
+			end
+
 			slot.Activated:Connect(function()
 				if capturedItem.Category == "Crop" then
 					showToast("Take harvested crops to the Selling Stand.", "info")
@@ -369,6 +405,20 @@ local function refreshHotbar()
 
 	local selected = if selectedItemId then ItemsConfig.get(selectedItemId) else nil
 	ui.selectedLabel.Text = if selected then `Selected  ·  {selected.DisplayName}` else "Select a seed or tool"
+end
+
+local function selectHotbarIndex(index: number)
+	local item = hotbarItems[index]
+	if not item then
+		return
+	end
+	if item.Category == "Crop" then
+		showToast("Take harvested crops to the Selling Stand.", "info")
+		return
+	end
+
+	selectedItemId = item.Id
+	refreshHotbar()
 end
 
 local function makePanel(parent: Frame, title: string, subtitle: string, listHeight: number): (Frame, ScrollingFrame)
@@ -913,6 +963,20 @@ function UIController.start()
 			UIController.openPanel("Shop")
 		elseif panel == "Sell" then
 			UIController.openPanel("Sell")
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or modalOpen then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+
+		local index = HOTBAR_KEYS[input.KeyCode]
+		if index then
+			selectHotbarIndex(index)
 		end
 	end)
 
