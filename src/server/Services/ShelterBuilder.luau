@@ -91,12 +91,22 @@ local function buildTent(model: Model, base: CFrame)
 		DARK_WOOD,
 		Enum.Material.Wood
 	)
+	-- Leave the front open. A dark back wall gives the tent depth without
+	-- blocking the entrance with a black panel.
 	makePart(
 		model,
-		"TentInterior",
-		Vector3.new(5.0, 3.0, 0.12),
-		base * CFrame.new(0, 1.55, 0.45),
-		Color3.fromRGB(78, 66, 51),
+		"TentBackWall",
+		Vector3.new(4.8, 2.6, 0.12),
+		base * CFrame.new(0, 1.4, 7.6),
+		Color3.fromRGB(88, 74, 57),
+		Enum.Material.Fabric
+	)
+	makePart(
+		model,
+		"TentRolledFlap",
+		Vector3.new(5.3, 0.3, 0.42),
+		base * CFrame.new(0, 2.85, 0.18),
+		CANVAS_DARK,
 		Enum.Material.Fabric
 	)
 
@@ -251,25 +261,20 @@ function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vecto
 	model:SetAttribute("OwnerUserId", userId)
 	model:SetAttribute("Tier", tierDef.Tier)
 
-	local padMaterial = if tierDef.Tier >= 3 then Enum.Material.WoodPlanks else Enum.Material.Ground
-	local padColor = if tierDef.Tier >= 3
-		then Color3.fromRGB(180, 151, 113)
-		elseif tierDef.Tier == 2 then Color3.fromRGB(91, 103, 73)
-		else Color3.fromRGB(113, 101, 80)
-
+	-- Plain grass yard with a stone rim for every tier.
 	local pad = makePart(
 		model,
 		"Pad",
 		Vector3.new(worldX, 0.4, worldZ),
 		CFrame.new(position.X, groundY + 0.2, position.Z),
-		padColor,
-		padMaterial,
+		Color3.fromRGB(107, 140, 87),
+		Enum.Material.Grass,
 		true
 	)
 	model.PrimaryPart = pad
 
-	local borderColor = if tierDef.Tier == 1 then STONE else LIGHT_WOOD
-	local borderMaterial = if tierDef.Tier == 1 then Enum.Material.Slate else Enum.Material.Wood
+	local borderColor = STONE
+	local borderMaterial = Enum.Material.Slate
 	for _, z in { -halfZ, halfZ } do
 		makePart(
 			model,
@@ -419,6 +424,10 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	prompt.Parent = counter
 
 	model.PrimaryPart = counter
+	model:SetAttribute("CarpentryVersion", 2)
+	-- Face the stand toward the farm/spawn (positive Z). The sign, counter, and
+	-- vendor then read correctly for a player approaching from the shelter yard.
+	model:PivotTo(CFrame.new(base + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, math.pi, 0))
 	model.Parent = Workspace
 	return model
 end

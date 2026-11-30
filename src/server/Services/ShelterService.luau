@@ -3,6 +3,7 @@
 -- placement/removal, tier upgrades, lighting interactions, and persistence.
 
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -34,6 +35,10 @@ local BASE_X = 44
 local LANE_SPACING = 64
 local ZONE_Z = 0
 local CARPENTRY_POSITION = Vector3.new(44, 0, -28)
+local CARPENTRY_VENDOR_USER_ID = 156
+local CARPENTRY_VENDOR_NAME = "Bram"
+local CARPENTRY_VENDOR_ROLE = "Carpenter"
+local CARPENTRY_VENDOR_POSITION = Vector3.new(44, 0, -31.7)
 
 local zonesByUserId: { [number]: ZoneRuntime } = {}
 local laneByUserId: { [number]: number } = {}
@@ -524,10 +529,168 @@ local function upgradeShelter(player: Player)
 	toast(player, `Upgraded to {nextTier.Name}!`, "success")
 end
 
+local function groundYAt(x: number, z: number): number
+	local params = RaycastParams.new()
+	local result = Workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -400, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return 0
+end
+
+local function addCarpentryNameplate(model: Model)
+	local head = model:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "VendorNameplate"
+	billboard.Adornee = head
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 45
+	billboard.Size = UDim2.fromOffset(170, 42)
+	billboard.StudsOffset = Vector3.new(0, 1.2, 0)
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Color3.fromRGB(247, 241, 228)
+	frame.BackgroundTransparency = 0.06
+	frame.BorderSizePixel = 0
+	frame.Parent = billboard
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(195, 158, 72)
+	stroke.Thickness = 1.5
+	stroke.Parent = frame
+
+	local name = Instance.new("TextLabel")
+	name.Size = UDim2.new(1, -10, 0, 23)
+	name.Position = UDim2.fromOffset(5, 1)
+	name.BackgroundTransparency = 1
+	name.Font = Enum.Font.GothamBold
+	name.Text = CARPENTRY_VENDOR_NAME
+	name.TextColor3 = Color3.fromRGB(58, 56, 50)
+	name.TextSize = 18
+	name.TextXAlignment = Enum.TextXAlignment.Center
+	name.Parent = frame
+
+	local role = Instance.new("TextLabel")
+	role.Size = UDim2.new(1, -10, 0, 15)
+	role.Position = UDim2.fromOffset(5, 25)
+	role.BackgroundTransparency = 1
+	role.Font = Enum.Font.GothamMedium
+	role.Text = CARPENTRY_VENDOR_ROLE
+	role.TextColor3 = Color3.fromRGB(195, 158, 72)
+	role.TextSize = 11
+	role.TextXAlignment = Enum.TextXAlignment.Center
+	role.Parent = frame
+
+	billboard.Parent = head
+end
+
+local function loadCarpentryAvatar(): Model?
+	for attempt = 1, 3 do
+		local ok, result = pcall(function()
+			return Players:CreateHumanoidModelFromUserIdAsync(CARPENTRY_VENDOR_USER_ID)
+		end)
+		if ok and result then
+			return result
+		end
+		warn(
+			`[ShelterService] Carpentry avatar load attempt {attempt} failed: {tostring(result)}`
+		)
+		task.wait(attempt * 1.5)
+	end
+	return nil
+end
+
+local function ensureCarpentryVendor()
+	local existing = Workspace:FindFirstChild("CarpentryVendor")
+	if existing then
+		if existing:IsA("Model") and existing:GetAttribute("VendorVersion") == 2 then
+			return
+		end
+		existing:Destroy()
+	end
+
+	task.spawn(function()
+		local model = loadCarpentryAvatar()
+		if not model then
+			warn("[ShelterService] Could not load the carpentry vendor avatar.")
+			return
+		end
+
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = 0
+			humanoid.JumpPower = 0
+			humanoid.AutoRotate = false
+			humanoid.BreakJointsOnDeath = false
+			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		end
+
+		for _, descendant in model:GetDescendants() do
+			if descendant:IsA("BasePart") then
+				descendant.CanCollide = false
+				descendant.CanTouch = false
+			end
+		end
+
+		local root = model:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			root.Anchored = true
+		end
+
+		local boundingBox, boundingSize = model:GetBoundingBox()
+		local pivot = model:GetPivot()
+		local bottomOffset = (boundingBox.Position.Y - boundingSize.Y / 2) - pivot.Position.Y
+		local groundY = groundYAt(CARPENTRY_VENDOR_POSITION.X, CARPENTRY_VENDOR_POSITION.Z)
+		local rootY = groundY - bottomOffset
+		local target = Vector3.new(
+			CARPENTRY_VENDOR_POSITION.X,
+			rootY,
+			CARPENTRY_VENDOR_POSITION.Z + 1
+		)
+		model:PivotTo(
+			CFrame.lookAt(
+				Vector3.new(CARPENTRY_VENDOR_POSITION.X, rootY, CARPENTRY_VENDOR_POSITION.Z),
+				target
+			)
+		)
+
+		model.Name = "CarpentryVendor"
+		model:SetAttribute("VendorRole", CARPENTRY_VENDOR_ROLE)
+		model:SetAttribute("VendorVersion", 2)
+		addCarpentryNameplate(model)
+		model.Parent = Workspace
+
+		if humanoid then
+			local animator = humanoid:FindFirstChildOfClass("Animator")
+			if animator and humanoid.RigType == Enum.HumanoidRigType.R15 then
+				pcall(function()
+					local animation = Instance.new("Animation")
+					animation.AnimationId = "rbxassetid://507766666"
+					animation.Parent = humanoid.Parent
+					local track = animator:LoadAnimation(animation)
+					track.Looped = true
+					track:Play()
+				end)
+			end
+		end
+	end)
+end
+
 local function ensureCarpentryStand()
 	local existing = Workspace:FindFirstChild("CarpentryStand")
 	local model: Model
-	if existing and existing:IsA("Model") then
+	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 2 then
 		model = existing
 	else
 		if existing then
@@ -595,6 +758,7 @@ function ShelterService.init()
 		end
 	end
 	ensureCarpentryStand()
+	ensureCarpentryVendor()
 
 	DataService.onPlayerDataLoaded(function(player: Player)
 		local data = DataService.getData(player)
