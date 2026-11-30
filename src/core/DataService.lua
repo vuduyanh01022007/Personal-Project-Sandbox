@@ -6,8 +6,10 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
+local Shared = require(ReplicatedStorage.Config.Shared)
+local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
+local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
+local Util = require(ReplicatedStorage.Config.Util)
 
 local DataService = {}
 
@@ -35,23 +37,25 @@ end
 
 function DataService.defaultData()
 	local owned = { hinto = true }
+	local abilitiesOwned = { supersprint = true }
 	return {
 		yen = 250,
 		gems = 0,
-		tokens = 1,
 		level = 1,
 		xp = 0,
 		owned = owned,
 		equipped = "hinto",
+		abilitiesOwned = abilitiesOwned,
 		equippedAbility = "Super Sprint",
 		wins = 0,
 		losses = 0,
 		rp = 0,
 		bestRp = 0,
+		mvps = 0,
 		codes = {},
-		pityStandard = 0,
-		pityLucky = 0,
+		pityNormal = 0,
 		pitySecret = 0,
+		pityUltra = 0,
 		created = os.time(),
 	}
 end
@@ -64,22 +68,22 @@ function DataService.sanitize(raw)
 
 	data.yen = num(raw.yen, 250)
 	data.gems = num(raw.gems, 0)
-	data.tokens = num(raw.tokens, 1)
 	data.level = math.max(1, math.floor(num(raw.level, 1, 1000)))
 	data.xp = num(raw.xp, 0)
 	data.wins = num(raw.wins, 0)
 	data.losses = num(raw.losses, 0)
 	data.rp = num(raw.rp, 0)
 	data.bestRp = num(raw.bestRp, 0)
-	data.pityStandard = math.floor(num(raw.pityStandard, 0, 1000))
-	data.pityLucky = math.floor(num(raw.pityLucky, 0, 1000))
+	data.mvps = num(raw.mvps, 0)
+	data.pityNormal = math.floor(num(raw.pityNormal, 0, 1000))
 	data.pitySecret = math.floor(num(raw.pitySecret, 0, 1000))
+	data.pityUltra = math.floor(num(raw.pityUltra, 0, 1000))
 	data.created = num(raw.created, os.time())
 
 	data.owned = {}
 	data.owned.hinto = true
 	if type(raw.owned) == "table" then
-		for _, style in ipairs(Config.Styles) do
+		for _, style in ipairs(StylesConfig.Styles) do
 			if raw.owned[style.id] == true then
 				data.owned[style.id] = true
 			end
@@ -91,19 +95,25 @@ function DataService.sanitize(raw)
 		data.equipped = raw.equipped
 	end
 
-	data.equippedAbility = "Super Sprint"
-	if type(raw.equippedAbility) == "string" then
-		for _, ability in ipairs(Config.Abilities) do
-			if ability == raw.equippedAbility then
-				data.equippedAbility = ability
+	data.abilitiesOwned = {}
+	data.abilitiesOwned.supersprint = true
+	if type(raw.abilitiesOwned) == "table" then
+		for _, ability in ipairs(AbilitiesConfig.Abilities) do
+			if raw.abilitiesOwned[ability.id] == true then
+				data.abilitiesOwned[ability.id] = true
 			end
 		end
+	end
+
+	data.equippedAbility = "Super Sprint"
+	if type(raw.equippedAbility) == "string" and AbilitiesConfig.getAbilityByName(raw.equippedAbility) then
+		data.equippedAbility = raw.equippedAbility
 	end
 
 	data.codes = {}
 	if type(raw.codes) == "table" then
 		for code, redeemed in pairs(raw.codes) do
-			if type(code) == "string" and redeemed == true and Config.Codes[code] ~= nil then
+			if type(code) == "string" and redeemed == true and Shared.Codes[code] ~= nil then
 				data.codes[code] = true
 			end
 		end
@@ -114,7 +124,7 @@ end
 
 function DataService.init()
 	local ok, result = pcall(function()
-		return DataStoreService:GetDataStore(Config.DataStoreName)
+		return DataStoreService:GetDataStore(Shared.DataStoreName)
 	end)
 	if ok and result then
 		store = result
@@ -166,20 +176,21 @@ function DataService.save(player)
 		store:SetAsync(dataKey(player), {
 			yen = data.yen,
 			gems = data.gems,
-			tokens = data.tokens,
 			level = data.level,
 			xp = data.xp,
 			owned = data.owned,
 			equipped = data.equipped,
+			abilitiesOwned = data.abilitiesOwned,
 			equippedAbility = data.equippedAbility,
 			wins = data.wins,
 			losses = data.losses,
 			rp = data.rp,
 			bestRp = data.bestRp,
+			mvps = data.mvps,
 			codes = data.codes,
-			pityStandard = data.pityStandard,
-			pityLucky = data.pityLucky,
+			pityNormal = data.pityNormal,
 			pitySecret = data.pitySecret,
+			pityUltra = data.pityUltra,
 			created = data.created,
 		})
 	end)

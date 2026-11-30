@@ -5,8 +5,11 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
+local Shared = require(ReplicatedStorage.Config.Shared)
+local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
+local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
+local Gacha = require(ReplicatedStorage.Config.GachaTables)
+local Util = require(ReplicatedStorage.Config.Util)
 
 local Hud = {}
 Hud.__index = Hud
@@ -359,7 +362,7 @@ function Hud.new()
 
 	self.abilityRows = {}
 	local lockedAbilities = { ["Divine Strength"] = "LVL 10", ["Extra Touch"] = "LVL 20" }
-	for i, ability in ipairs(Config.Abilities) do
+	for i, ability in ipairs(AbilitiesConfig.Abilities) do
 		local row = create("TextButton", {
 			Position = UDim2.fromOffset(0, 56 + (i - 1) * 36),
 			Size = UDim2.new(1, 0, 0, 32),
@@ -369,17 +372,17 @@ function Hud.new()
 			Parent = abilitiesPanel,
 		})
 		corner(row, 7)
-		addLabel(row, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.6, 0, 1, 0), Text = ability, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left })
+		addLabel(row, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.6, 0, 1, 0), Text = ability.name, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left })
 		local status = addLabel(row, { Size = UDim2.new(1, -12, 1, 0), Text = "UNEQUIPPED", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = MUTED })
-		local locked = lockedAbilities[ability]
+		local locked = lockedAbilities[ability.name]
 		row.MouseButton1Click:Connect(function()
 			if not locked then
-				self:equipAbility(ability)
+				self:equipAbility(ability.name)
 			else
 				self:notify("Locked — requires " .. locked, "bad")
 			end
 		end)
-		self.abilityRows[ability] = { row = row, status = status, locked = locked }
+		self.abilityRows[ability.name] = { row = row, status = status, locked = locked }
 	end
 
 	-- STYLES panel.
@@ -404,10 +407,10 @@ function Hud.new()
 	self.styleScroll = styleScroll
 	self.styleRows = {}
 
-	for _, style in ipairs(Config.Styles) do
+	for _, style in ipairs(StylesConfig.Styles) do
 		local row = create("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Text = "", Parent = styleScroll })
 		corner(row, 6)
-		local nameLabel = addLabel(row, { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(0.66, 0, 1, 0), Text = style.name, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Config.rarityColor(style.rarity) })
+		local nameLabel = addLabel(row, { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(0.66, 0, 1, 0), Text = style.name, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Shared.rarityColor(style.rarity) })
 		local statusLabel = addLabel(row, { Size = UDim2.new(1, -10, 1, 0), Text = "LOCKED", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = MUTED })
 		row.MouseButton1Click:Connect(function()
 			self:equipStyle(style.id)
@@ -627,7 +630,7 @@ function Hud:spin(kind)
 		text = text .. " → +" .. (result.xpGained or 0) .. " XP"
 	end
 	self.rightSpinResult.Text = text
-	self.rightSpinResult.TextColor3 = Config.rarityColor(result.rarity)
+	self.rightSpinResult.TextColor3 = Shared.rarityColor(result.rarity)
 	self:notify(text, result.isNew and "good" or "info")
 end
 
@@ -639,8 +642,8 @@ function Hud:updateMeta(state)
 	self.yenLabel.Text = "Yen: " .. Util.formatCash(state.yen)
 	self.levelLabel.Text = "LVL " .. state.level
 	self.luckySpinCount.Text = "Lucky Spins: " .. Util.formatNumber(state.gems)
-	self.pityLabel.Text = "Pity " .. state.pity .. "/" .. Config.Spin.standardPity
-		.. "\nSecret Pity " .. state.pitySecret .. "/" .. Config.Spin.secretPity
+	self.pityLabel.Text = "Pity " .. state.pity .. "/" .. Gacha.Pity.normal
+		.. "\nSecret Pity " .. state.pitySecret .. "/" .. Gacha.Pity.secret
 
 	self.careerStats.Text = "MVPs  " .. Util.formatNumber(state.wins * 20)
 		.. "\nGames  " .. (state.wins + state.losses)
@@ -664,14 +667,14 @@ function Hud:updateMeta(state)
 	end
 
 	-- Current style card.
-	local style = Config.getStyle(state.equipped)
+	local style = StylesConfig.getStyle(state.equipped)
 	if style then
 		self.currentStyleName.Text = style.name
-		self.currentStyleName.TextColor3 = Config.rarityColor(style.rarity)
+		self.currentStyleName.TextColor3 = Shared.rarityColor(style.rarity)
 		self.currentStyleRarity.Text = style.rarity .. " · " .. style.role
-		self.currentStyleSpecial.Text = style.special and ("SPECIAL: " .. style.special) or ("ABILITY: " .. (style.ability or "—"))
-		self.currentStyleStats.Text = string.format("Block %d%%   Bump %d%%   Dive %d%%   Jump %d%%\nServe %d%%   Set %d%%   Speed %d%%   Spike %d%%",
-			style.block, style.bump, style.dive, style.jump, style.serve, style.set, style.speed, style.spike)
+		self.currentStyleSpecial.Text = style.special and ("SPECIAL: " .. style.special) or ("ABILITY: " .. (state.equippedAbility or "—"))
+		self.currentStyleStats.Text = string.format("Spike %d%%  Block %d%%  Bump %d%%\nDive %d%%  Jump %d%%  Serve %d%%\nSet %d%%  Speed %d%%  Tilt %d%%",
+			style.spike, style.block, style.bump, style.dive, style.jump, style.serve, style.set, style.speed, style.tilt)
 	end
 
 	-- Style rows.

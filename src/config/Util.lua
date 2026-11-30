@@ -1,5 +1,5 @@
 --!nolint
--- Small shared helpers.
+-- Number formatting and small shared helpers.
 
 local Util = {}
 

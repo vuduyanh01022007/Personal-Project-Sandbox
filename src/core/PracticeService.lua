@@ -7,8 +7,9 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
+local Shared = require(ReplicatedStorage.Config.Shared)
+local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
+local Util = require(ReplicatedStorage.Config.Util)
 local BallPhysics = require(script.Parent.BallPhysics)
 local CourtBuilder = require(script.Parent.CourtBuilder)
 local DataService = require(script.Parent.DataService)
@@ -50,6 +51,21 @@ local SPECIAL_EFFECTS = {
 	["Timeskip"] = "speed",
 	["Super Sprint"] = "speed",
 	["Extra Touch"] = "extra",
+	["Form Switch"] = "all",
+	["Tilt"] = "curve",
+	["Curve"] = "curve",
+	["Super Tilt"] = "curve",
+	["Front Row"] = "power",
+	["Charged Dive"] = "receive",
+	["Moonball Bump"] = "set",
+	["Dump Set"] = "set",
+	["Captain"] = "all",
+	["Agility"] = "speed",
+	["Rocket"] = "power",
+	["Precision"] = "set",
+	["Dash"] = "blink",
+	["Clone"] = "set",
+	["Mastery"] = "power",
 }
 
 local function makePart(props, parent)
@@ -75,7 +91,7 @@ local function makePart(props, parent)
 end
 
 local function reachOf(hitter)
-	local reach = Config.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
+	local reach = Shared.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
 	if hitter.buff and hitter.buff.reachMul then
 		reach = reach * hitter.buff.reachMul
 	end
@@ -92,7 +108,7 @@ end
 
 local function resetBall(p)
 	p.ball.state = "idle"
-	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Config.BallRadius, -22))
+	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.BallRadius, -22))
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
@@ -159,8 +175,13 @@ local function tryHit(p, action)
 	end
 	local rootPos = hrp.Position
 
+	local isBlock = (action == "block")
+	local isSpike = (action == "spike")
+	local isBump = (action == "bump")
+	local isSet = (action == "set" or action == "jumpset")
+
 	-- Block: near the net while the ball is on the far side.
-	if math.abs(rootPos.Z) < 4 and ball.pos.Z > 0 then
+	if isBlock or (math.abs(rootPos.Z) < 4 and ball.pos.Z > 0) then
 		hitter.blocking = true
 		hitter.blockUntil = os.clock() + 0.9
 		return
@@ -173,9 +194,23 @@ local function tryHit(p, action)
 	local target
 	local time
 	local opts = {}
-	local isSet = (action == "set")
 
-	if not isSet and ball.pos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
+	local hitType
+	if isSpike then
+		hitType = "spike"
+	elseif isSet then
+		hitType = "set"
+	elseif isBump then
+		hitType = "bump"
+	elseif ball.pos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
+		hitType = "spike"
+	elseif ball.pos.Y > rootPos.Y + 2.5 then
+		hitType = "set"
+	else
+		hitType = "bump"
+	end
+
+	if hitType == "spike" then
 		-- Spike: fast, with topspin drop and optional curve.
 		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
 		local tx = Util.clamp(ball.pos.X + look.X * 12, -12, 12)
@@ -183,7 +218,7 @@ local function tryHit(p, action)
 		time = 0.32 / powerOf(hitter)
 		opts.extraDown = 32
 		opts.curve = buff.curve or 0
-	elseif isSet or ball.pos.Y > rootPos.Y + 2.5 then
+	elseif hitType == "set" then
 		-- Set: pop it up in front so you can spike.
 		local lift = buff.setPrecise and 12.5 or 10.5
 		target = Vector3.new(ball.pos.X, lift, Util.clamp(rootPos.Z + 2, -14, -2))
@@ -289,15 +324,15 @@ local function stepBall(p, dt)
 	-- Net collision: reflect if crossing below the net band.
 	local prevZ = ball.pos.Z - ball.vel.Z * dt
 	if (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0) then
-		if ball.pos.Y < Config.NetHeight - 0.2 then
+		if ball.pos.Y < Shared.NetHeight - 0.2 then
 			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.6)
 			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.3 or 0.3)
 		end
 	end
 
 	-- Floor bounce.
-	if ball.pos.Y <= Config.BallRadius and ball.vel.Y < 0 then
-		ball.pos = Vector3.new(ball.pos.X, Config.BallRadius, ball.pos.Z)
+	if ball.pos.Y <= Shared.BallRadius and ball.vel.Y < 0 then
+		ball.pos = Vector3.new(ball.pos.X, Shared.BallRadius, ball.pos.Z)
 		ball.vel = Vector3.new(ball.vel.X * 0.85, -ball.vel.Y * 0.55, ball.vel.Z * 0.85)
 		ball.extraDown = 0
 		ball.curve = 0
@@ -308,13 +343,13 @@ local function stepBall(p, dt)
 	end
 
 	-- Settled on the floor -> reset to a clean serve state.
-	if ball.pos.Y <= Config.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
+	if ball.pos.Y <= Shared.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
 		resetBall(p)
 		return
 	end
 
 	-- Out of bounds -> reset.
-	if math.abs(ball.pos.X) > Config.CourtWidth / 2 + 4 or math.abs(ball.pos.Z) > Config.CourtLength / 2 + 10 then
+	if math.abs(ball.pos.X) > Shared.CourtWidth / 2 + 4 or math.abs(ball.pos.Z) > Shared.CourtLength / 2 + 10 then
 		resetBall(p)
 		return
 	end
@@ -364,7 +399,7 @@ local function startSession(player)
 	end
 
 	local data = DataService.get(player)
-	local style = data and Config.getStyle(data.equipped) or Config.getStyle("hinto")
+	local style = data and StylesConfig.getStyle(data.equipped) or StylesConfig.getStyle("hinto")
 
 	local folder = Instance.new("Folder")
 	folder.Name = "Practice_" .. player.Name
@@ -372,8 +407,8 @@ local function startSession(player)
 
 	local ballPart = makePart({
 		name = "Ball",
-		size = Vector3.new(Config.BallRadius * 2, Config.BallRadius * 2, Config.BallRadius * 2),
-		cframe = CFrame.new(0, Config.BallRadius, -22),
+		size = Vector3.new(Shared.BallRadius * 2, Shared.BallRadius * 2, Shared.BallRadius * 2),
+		cframe = CFrame.new(0, Shared.BallRadius, -22),
 		color = Color3.fromRGB(255, 244, 214),
 		material = Enum.Material.SmoothPlastic,
 		shape = Enum.PartType.Ball,
@@ -396,7 +431,7 @@ local function startSession(player)
 		},
 		ball = {
 			part = ballPart,
-			pos = Vector3.new(0, Config.BallRadius, -22),
+			pos = Vector3.new(0, Shared.BallRadius, -22),
 			vel = Vector3.new(0, 0, 0),
 			extraDown = 0,
 			curve = 0,

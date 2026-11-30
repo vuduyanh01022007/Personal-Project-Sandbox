@@ -40,15 +40,31 @@ that mirrors the real game's layout.
 - **Style Spins** — standard (yen) and lucky (gems) gacha with rarity odds and pity.
 - **Codes** — `LEGEND`, `VOLLEYBALL`, `SPIKE`, `AKARI`, `RAINBOW`, `SETTER`, `ACE`.
 
-## Project layout
+## Project layout (per spec: Config / Core / Player / UI)
 
 ```text
-default.project.json       Rojo project definition
-src/shared/Config.lua      styles, rarities, abilities, balance, codes
-src/shared/Util.lua        number formatting helpers
-src/server/                Main, DataService, MetaService, PracticeService, CourtBuilder
-src/client/                Main, Hud
-VolleyballLegends.rbxlx    built place file
+default.project.json          Rojo project definition
+src/config/                   -> ReplicatedStorage (Config)
+  Shared.lua                  rarities, court, match rules, ranks, codes
+  StylesConfig.lua            all 45 styles (data-driven, 9 stats each)
+  AbilitiesConfig.lua         all 14 abilities (data-driven)
+  GachaTables.lua             spin odds, costs, pity counters
+  Util.lua                    number formatting helpers
+src/core/                     -> ServerScriptService (Core)
+  Main.server.lua             bootstrap
+  BallPhysics.lua             trajectory model (topspin / curve / float)
+  MatchStateMachine.lua       2v2 match loop (6v6 pickup in Phase 2)
+  PracticeService.lua         solo practice court
+  HitboxValidator.lua         (Phase 2)
+  CourtBuilder.lua            court + net + lobby
+  DataService.lua             saves / leaderstats
+  MetaService.lua             gacha / equip / rewards
+src/player/                   -> ServerScriptService (Phase 3: StyleMechanics, AbilityHandler)
+src/ui/                       -> StarterPlayerScripts (UI + Player input)
+  Main.client.lua             camera + landing shadow + aim line
+  InputController.lua         context-sensitive ground/air controls
+  HUD.lua                     lobby panels + match overlay
+VolleyballLegends.rbxlx       built place file
 ```
 
 ## Running it

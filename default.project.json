@@ -5,15 +5,15 @@
 
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Shared": {
-        "$path": "src/shared"
+      "Config": {
+        "$path": "src/config"
       }
     },
 
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "Server": {
-        "$path": "src/server"
+      "Core": {
+        "$path": "src/core"
       }
     },
 
@@ -29,8 +29,8 @@
       },
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "Client": {
-          "$path": "src/client"
+        "UI": {
+          "$path": "src/ui"
         }
       }
     },

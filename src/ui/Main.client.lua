@@ -1,25 +1,19 @@
 --!nolint
--- Client bootstrap: camera, input and the set-target aim line.
+-- Client bootstrap: camera, landing shadow, set-target aim line and input.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Hud = require(script.Parent.Hud)
+local HUD = require(script.Parent.HUD)
+local InputController = require(script.Parent.InputController)
 
 local player = Players.LocalPlayer
-local hud = Hud.new()
+local hud = HUD.new()
+local input = InputController.new()
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes", 30) or {}
 local state = { mode = "practice", ballState = "idle", servePhase = false, yourServe = false }
-
-local function fire(name, ...)
-	local remote = remotes and remotes[name]
-	if remote then
-		remote:FireServer(...)
-	end
-end
 
 if remotes.MatchState then
 	remotes.MatchState.OnClientEvent:Connect(function(s)
@@ -50,55 +44,36 @@ RunService.RenderStepped:Connect(function()
 	camera.CFrame = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
 end)
 
--- Input: LMB (bump/spike or serve), Q set/block, Ctrl dive, F special.
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if state.mode == "2v2" then
-			if state.servePhase and state.yourServe then
-				fire("Serve")
-			elseif state.active then
-				fire("Hit", "", 0, 0)
-			end
-		else
-			if state.ballState == "idle" or state.ballState == "tossed" then
-				fire("Serve")
-			else
-				fire("Hit", "", 0, 0)
+-- Find the active ball (practice or match).
+local function findBall()
+	for _, folder in ipairs(workspace:GetChildren()) do
+		if folder:IsA("Folder") and (folder.Name:find("Practice_") == 1 or folder.Name:find("Match_") == 1) then
+			local ball = folder:FindFirstChild("Ball")
+			if ball then
+				return ball
 			end
 		end
-	elseif input.UserInputType == Enum.UserInputType.Keyboard then
-		if UserInputService:GetFocusedTextBox() then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.Q then
-			fire("Hit", "set", 0, 0)
-		elseif input.KeyCode == Enum.KeyCode.F then
-			fire("Special")
-		elseif input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
-			fire("Dive")
-		end
 	end
-end)
+	return nil
+end
 
--- Set-target aim line (practice mode, drawn locally).
+-- ---- Landing shadow / ring ----
+local shadow = Instance.new("Part")
+shadow.Name = "LandingShadow"
+shadow.Shape = Enum.PartType.Cylinder
+shadow.Anchored = true
+shadow.CanCollide = false
+shadow.CanQuery = false
+shadow.CanTouch = false
+shadow.CastShadow = false
+shadow.Material = Enum.Material.Neon
+shadow.Color = Color3.fromRGB(255, 255, 255)
+shadow.Size = Vector3.new(0.12, 5, 5)
+shadow.Parent = workspace
+
+-- ---- Set-target aim line (practice) ----
 local aimLine = nil
 local aimMarker = nil
-local ballPart = nil
-
-local function findBallPart()
-	if ballPart and ballPart.Parent then
-		return ballPart
-	end
-	local folder = workspace:FindFirstChild("Practice_" .. player.Name)
-	if folder then
-		ballPart = folder:FindFirstChild("Ball")
-	end
-	return ballPart
-end
 
 local function ensureAimParts()
 	if not aimLine then
@@ -157,24 +132,36 @@ local function clearAimParts()
 end
 
 RunService.RenderStepped:Connect(function()
-	if state.mode == "practice" and state.setTarget then
+	local ball = findBall()
+
+	-- Landing shadow.
+	if ball then
+		local h = math.clamp(ball.Position.Y, 0, 30)
+		local diameter = math.clamp(1.2 + h * 0.12, 1.1, 6)
+		local alpha = math.clamp(0.05 + h * 0.03, 0.05, 0.8)
+		shadow.Size = Vector3.new(0.12, diameter, diameter)
+		shadow.Transparency = alpha
+		shadow.CFrame = CFrame.new(ball.Position.X, 0.28, ball.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+	else
+		shadow.Transparency = 1
+	end
+
+	-- Aim line.
+	if state.mode == "practice" and state.setTarget and ball then
 		ensureAimParts()
-		local bp = findBallPart()
-		if bp then
-			local from = bp.Position
-			local target = Vector3.new(from.X, 8, 0)
-			local dir = (target - from)
-			local length = dir.Magnitude
-			if length > 0.05 then
-				local unit = dir.Unit
-				local mid = (from + target) / 2
-				local up = Vector3.new(0, 1, 0)
-				local back = unit:Cross(up)
-				aimLine.Size = Vector3.new(length, 0.14, 0.14)
-				aimLine.CFrame = CFrame.fromMatrix(mid, unit, up, back)
-			end
-			aimMarker.CFrame = CFrame.new(target)
+		local from = ball.Position
+		local target = Vector3.new(from.X, 8, 0)
+		local dir = target - from
+		local length = dir.Magnitude
+		if length > 0.05 then
+			local unit = dir.Unit
+			local mid = (from + target) / 2
+			local up = Vector3.new(0, 1, 0)
+			local back = unit:Cross(up)
+			aimLine.Size = Vector3.new(length, 0.14, 0.14)
+			aimLine.CFrame = CFrame.fromMatrix(mid, unit, up, back)
 		end
+		aimMarker.CFrame = CFrame.new(target)
 	else
 		clearAimParts()
 	end

@@ -7,7 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataService = require(script.Parent.DataService)
 local MetaService = require(script.Parent.MetaService)
 local PracticeService = require(script.Parent.PracticeService)
-local MatchService = require(script.Parent.MatchService)
+local MatchStateMachine = require(script.Parent.MatchStateMachine)
 local CourtBuilder = require(script.Parent.CourtBuilder)
 
 local remotesFolder = Instance.new("Folder")
@@ -43,16 +43,16 @@ CourtBuilder.build()
 DataService.init()
 MetaService.init(remotes)
 PracticeService.init(remotes)
-MatchService.init(remotes)
+MatchStateMachine.init(remotes)
 
 -- Mode transitions: practice (default) <-> 2v2 match.
 remotes.Match2v2.OnServerEvent:Connect(function(player)
 	PracticeService.endSession(player)
-	MatchService.startMatch(player)
+	MatchStateMachine.startMatch(player)
 end)
 
 remotes.LeaveMatch.OnServerEvent:Connect(function(player)
-	MatchService.endMatch(player)
+	MatchStateMachine.endMatch(player)
 	PracticeService.startSession(player)
 end)
 
@@ -66,7 +66,7 @@ end
 
 local function onPlayerRemoving(player)
 	DataService.save(player)
-	MatchService.endMatch(player)
+	MatchStateMachine.endMatch(player)
 	PracticeService.endSession(player)
 	DataService.release(player)
 end

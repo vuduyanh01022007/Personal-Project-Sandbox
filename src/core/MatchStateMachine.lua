@@ -6,13 +6,14 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
+local Shared = require(ReplicatedStorage.Config.Shared)
+local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
+local Util = require(ReplicatedStorage.Config.Util)
 local BallPhysics = require(script.Parent.BallPhysics)
 local DataService = require(script.Parent.DataService)
 local MetaService = require(script.Parent.MetaService)
 
-local MatchService = {}
+local MatchStateMachine = {}
 
 local remotes
 local matches = {}
@@ -50,6 +51,21 @@ local SPECIAL_EFFECTS = {
 	["Timeskip"] = "speed",
 	["Super Sprint"] = "speed",
 	["Extra Touch"] = "extra",
+	["Form Switch"] = "all",
+	["Tilt"] = "curve",
+	["Curve"] = "curve",
+	["Super Tilt"] = "curve",
+	["Front Row"] = "power",
+	["Charged Dive"] = "receive",
+	["Moonball Bump"] = "set",
+	["Dump Set"] = "set",
+	["Captain"] = "all",
+	["Agility"] = "speed",
+	["Rocket"] = "power",
+	["Precision"] = "set",
+	["Dash"] = "blink",
+	["Clone"] = "set",
+	["Mastery"] = "power",
 }
 
 local function otherSide(side)
@@ -61,7 +77,7 @@ local function sideSign(side)
 end
 
 local function reachOf(hitter)
-	local reach = Config.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
+	local reach = Shared.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
 	if hitter.buff and hitter.buff.reachMul then
 		reach = reach * hitter.buff.reachMul
 	end
@@ -230,7 +246,7 @@ local function pointFor(m, side)
 	m.teamB.touches = 0
 	m.ball.inPlay = false
 
-	local won = m.score[side] >= Config.TargetScore and (m.score[side] - m.score[otherSide(side)]) >= Config.WinBy
+	local won = m.score[side] >= Shared.TargetScore and (m.score[side] - m.score[otherSide(side)]) >= Shared.WinBy
 	if won then
 		finishMatch(m, side)
 		return
@@ -256,7 +272,7 @@ local function beginServe(m, side)
 	local hitter = team.hitters[m.serveIndex[side]]
 	m.serveHitter = hitter
 
-	m.ball.pos = Vector3.new(hitter.pos.X, Config.BallRadius, sideSign(side) * (Config.CourtLength / 2 - 3))
+	m.ball.pos = Vector3.new(hitter.pos.X, Shared.BallRadius, sideSign(side) * (Shared.CourtLength / 2 - 3))
 	m.ball.vel = Vector3.new(0, 0, 0)
 	m.ball.part.CFrame = CFrame.new(m.ball.pos)
 
@@ -462,7 +478,7 @@ local function stepBall(m, dt)
 	local prevZ = ball.pos.Z - ball.vel.Z * dt
 	local crossed = (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0)
 	if crossed then
-		if ball.pos.Y < Config.NetHeight - 0.3 then
+		if ball.pos.Y < Shared.NetHeight - 0.3 then
 			pointAgainst(m, ball.lastTouchedBy)
 			return
 		end
@@ -472,7 +488,7 @@ local function stepBall(m, dt)
 		for _, h in ipairs(teamOf(m, receiving).hitters) do
 			if h.blocking and os.clock() < (h.blockUntil or 0) then
 				local pos = h.pos
-				if math.abs(pos.X - ball.pos.X) < Config.BlockReachX and math.abs(pos.Z) < Config.BlockReachZ and ball.pos.Y < Config.NetHeight + 3 then
+				if math.abs(pos.X - ball.pos.X) < Shared.BlockReachX and math.abs(pos.Z) < Shared.BlockReachZ and ball.pos.Y < Shared.NetHeight + 3 then
 					blocker = h
 				end
 			end
@@ -488,7 +504,7 @@ local function stepBall(m, dt)
 		teamOf(m, receiving).touches = 0
 	end
 
-	if ball.pos.Y <= Config.BallRadius then
+	if ball.pos.Y <= Shared.BallRadius then
 		local landedSide = ball.pos.Z < 0 and "A" or "B"
 		if ball.served and ball.lastTouchedBy == otherSide(landedSide) then
 			setFeed(m, "ACE!")
@@ -497,7 +513,7 @@ local function stepBall(m, dt)
 		return
 	end
 
-	if math.abs(ball.pos.X) > Config.CourtWidth / 2 + 2 or math.abs(ball.pos.Z) > Config.CourtLength / 2 + 2 then
+	if math.abs(ball.pos.X) > Shared.CourtWidth / 2 + 2 or math.abs(ball.pos.Z) > Shared.CourtLength / 2 + 2 then
 		setFeed(m, "BALL OUT OF BOUNDS!")
 		pointAgainst(m, ball.lastTouchedBy)
 		return
@@ -609,8 +625,13 @@ local function tryPlayerHit(m, action)
 	local rootPos = hrp.Position
 	local ballPos = ball.pos
 
+	local isBlock = (action == "block")
+	local isSpike = (action == "spike")
+	local isBump = (action == "bump")
+	local isSet = (action == "set" or action == "jumpset")
+
 	local nearNet = math.abs(rootPos.Z) < 4
-	if nearNet and not ballOnSide(ballPos, hitter.side) then
+	if isBlock or (nearNet and not ballOnSide(ballPos, hitter.side)) then
 		hitter.blocking = true
 		hitter.blockUntil = os.clock() + 0.9
 		return
@@ -629,9 +650,23 @@ local function tryPlayerHit(m, action)
 	local target
 	local time
 	local opts = {}
-	local isSet = (action == "set")
 
-	if not isSet and ballPos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
+	local hitType
+	if isSpike then
+		hitType = "spike"
+	elseif isSet then
+		hitType = "set"
+	elseif isBump then
+		hitType = "bump"
+	elseif ballPos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
+		hitType = "spike"
+	elseif ballPos.Y > rootPos.Y + 2.5 then
+		hitType = "set"
+	else
+		hitType = "bump"
+	end
+
+	if hitType == "spike" then
 		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
 		local opp = otherSide(side)
 		local s = sideSign(opp)
@@ -640,7 +675,7 @@ local function tryPlayerHit(m, action)
 		time = 0.32 / powerOf(hitter)
 		opts.extraDown = 32
 		opts.curve = buff.curve or 0
-	elseif isSet or ballPos.Y > rootPos.Y + 2.5 then
+	elseif hitType == "set" then
 		local spiker = getSpiker(team)
 		local lift = buff.setPrecise and 12.5 or 10
 		target = spiker.pos + Vector3.new(0, lift, -sideSign(side) * 3)
@@ -683,7 +718,7 @@ local function makeBall(parent)
 	local part = Instance.new("Part")
 	part.Name = "Ball"
 	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(Config.BallRadius * 2, Config.BallRadius * 2, Config.BallRadius * 2)
+	part.Size = Vector3.new(Shared.BallRadius * 2, Shared.BallRadius * 2, Shared.BallRadius * 2)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = Color3.fromRGB(255, 244, 214)
 	part.Anchored = true
@@ -691,7 +726,7 @@ local function makeBall(parent)
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
-	part.CFrame = CFrame.new(0, Config.BallRadius, -20)
+	part.CFrame = CFrame.new(0, Shared.BallRadius, -20)
 	part.Parent = parent
 	return part
 end
@@ -711,7 +746,7 @@ local function startMatch(player)
 
 	local ballPart = makeBall(folder)
 
-	local playerStyle = Config.getStyle(data.equipped or "hinto")
+	local playerStyle = StylesConfig.getStyle(data.equipped or "hinto")
 
 	local playerHitter = {
 		kind = "player",
@@ -730,12 +765,12 @@ local function startMatch(player)
 	local teamColor = Color3.fromRGB(80, 200, 240)
 	local oppColor = Color3.fromRGB(230, 90, 90)
 
-	local aiTeammate = buildAiHitter(Config.getStyle("mikage"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
-		or buildAiHitter(Config.getStyle("hinto"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
-	local aiOpp1 = buildAiHitter(Config.getStyle("akari"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
-		or buildAiHitter(Config.getStyle("hinto"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
-	local aiOpp2 = buildAiHitter(Config.getStyle("mikage"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
-		or buildAiHitter(Config.getStyle("hinto"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
+	local aiTeammate = buildAiHitter(StylesConfig.getStyle("mikage"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
+		or buildAiHitter(StylesConfig.getStyle("hinto"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
+	local aiOpp1 = buildAiHitter(StylesConfig.getStyle("akari"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
+		or buildAiHitter(StylesConfig.getStyle("hinto"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
+	local aiOpp2 = buildAiHitter(StylesConfig.getStyle("mikage"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
+		or buildAiHitter(StylesConfig.getStyle("hinto"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
 
 	local m = {
 		player = player,
@@ -748,7 +783,7 @@ local function startMatch(player)
 		teamB = { side = "B", hitters = { aiOpp1, aiOpp2 }, touches = 0 },
 		ball = {
 			part = ballPart,
-			pos = Vector3.new(0, Config.BallRadius, -20),
+			pos = Vector3.new(0, Shared.BallRadius, -20),
 			vel = Vector3.new(0, 0, 0),
 			extraDown = 0,
 			curve = 0,
@@ -768,7 +803,7 @@ local function startMatch(player)
 		serveCharge = 0,
 		serveCharging = false,
 		serveHitter = nil,
-		timeLeft = Config.MatchDuration,
+		timeLeft = Shared.MatchDuration,
 		result = nil,
 		rewards = nil,
 		feed = "",
@@ -788,7 +823,7 @@ local function startMatch(player)
 	beginServe(m, "A")
 end
 
-function MatchService.init(remoteFolder)
+function MatchStateMachine.init(remoteFolder)
 	remotes = remoteFolder
 
 	remotes.Hit.OnServerEvent:Connect(function(player, action)
@@ -889,7 +924,7 @@ function broadcastState(player, m)
 	})
 end
 
-function MatchService.endMatch(player)
+function MatchStateMachine.endMatch(player)
 	local m = matches[player]
 	if m then
 		matches[player] = nil
@@ -897,6 +932,6 @@ function MatchService.endMatch(player)
 	end
 end
 
-MatchService.startMatch = startMatch
+MatchStateMachine.startMatch = startMatch
 
-return MatchService
+return MatchStateMachine

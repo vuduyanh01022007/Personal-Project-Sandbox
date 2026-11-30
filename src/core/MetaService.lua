@@ -1,10 +1,13 @@
 --!nolint
--- Meta layer: gacha spins, abilities, equipping styles, levels and match rewards.
+-- Meta layer: gacha spins (styles + abilities), equipping, levels and rewards.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
+local Shared = require(ReplicatedStorage.Config.Shared)
+local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
+local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
+local Gacha = require(ReplicatedStorage.Config.GachaTables)
+local Util = require(ReplicatedStorage.Config.Util)
 local DataService = require(script.Parent.DataService)
 
 local MetaService = {}
@@ -28,11 +31,24 @@ local function rollRarity(table)
 end
 
 local function pickStyleOfRarity(rarity)
-	local styles = Config.stylesOfRarity(rarity)
+	local styles = StylesConfig.stylesOfRarity(rarity)
 	if #styles == 0 then
-		styles = Config.Styles
+		styles = StylesConfig.Styles
 	end
 	return styles[math.random(#styles)]
+end
+
+local function pickAbilityOfRarity(rarity)
+	local list = {}
+	for _, ability in ipairs(AbilitiesConfig.Abilities) do
+		if ability.rarity == rarity then
+			table.insert(list, ability)
+		end
+	end
+	if #list == 0 then
+		list = AbilitiesConfig.Abilities
+	end
+	return list[math.random(#list)]
 end
 
 local function isHighRarity(rarity)
@@ -41,11 +57,11 @@ end
 
 local function addXp(data, amount)
 	data.xp = data.xp + amount
-	local needed = Config.Level.xpForLevel(data.level)
+	local needed = Shared.Level.xpForLevel(data.level)
 	while data.xp >= needed do
 		data.xp = data.xp - needed
 		data.level = data.level + 1
-		needed = Config.Level.xpForLevel(data.level)
+		needed = Shared.Level.xpForLevel(data.level)
 	end
 end
 
@@ -58,33 +74,51 @@ function MetaService.init(remoteFolder)
 			return { ok = false, msg = "Your save is still loading." }
 		end
 
-		local isLucky = (kind == "lucky")
-		local cost = isLucky and Config.Spin.luckyCost or Config.Spin.standardCost
-		local currency = isLucky and "gems" or "yen"
-		local pityKey = isLucky and "pityLucky" or "pityStandard"
+		if kind == "ability" then
+			return MetaService.spinAbility(player, data)
+		end
 
+		local isLucky = (kind == "lucky")
+		if isLucky and data.level < Shared.Level15Gate then
+			return { ok = false, msg = "Reach Level " .. Shared.Level15Gate .. " to unlock Lucky Spins." }
+		end
+
+		local cost = isLucky and Gacha.Costs.lucky or Gacha.Costs.styleNormal
+		local currency = isLucky and "gems" or "yen"
 		if data[currency] < cost then
 			return { ok = false, msg = "Not enough " .. currency .. "." }
 		end
-
 		data[currency] = data[currency] - cost
-		data[pityKey] = data[pityKey] + 1
-		data.pitySecret = data.pitySecret + 1
 
 		local rarity
-		if data.pitySecret >= Config.Spin.secretPity then
-			rarity = "Secret"
-			data.pitySecret = 0
-			data[pityKey] = 0
-		elseif data[pityKey] >= Config.Spin.standardPity then
-			rarity = isLucky and "Godly" or "Legendary"
-			data[pityKey] = 0
-		else
-			rarity = rollRarity(isLucky and Config.Spin.lucky or Config.Spin.standard)
-			if isHighRarity(rarity) then
-				data[pityKey] = 0
-				if rarity == "Secret" or rarity == "Ultra" or rarity == "Evo" then
+		if isLucky then
+			data.pitySecret = data.pitySecret + 1
+			data.pityUltra = data.pityUltra + 1
+			if data.pityUltra >= Gacha.Pity.ultra then
+				rarity = "Ultra"
+				data.pityUltra = 0
+				data.pitySecret = 0
+			elseif data.pitySecret >= Gacha.Pity.secret then
+				rarity = "Secret"
+				data.pitySecret = 0
+			else
+				rarity = rollRarity(Gacha.StyleLuckyOdds)
+				if rarity == "Ultra" or rarity == "Evo" then
+					data.pityUltra = 0
+				end
+				if rarity == "Secret" then
 					data.pitySecret = 0
+				end
+			end
+		else
+			data.pityNormal = data.pityNormal + 1
+			if data.pityNormal >= Gacha.Pity.normal then
+				rarity = (math.random() < 0.95) and "Legendary" or "Godly"
+				data.pityNormal = 0
+			else
+				rarity = rollRarity(Gacha.StyleNormalOdds)
+				if isHighRarity(rarity) then
+					data.pityNormal = 0
 				end
 			end
 		end
@@ -95,7 +129,7 @@ function MetaService.init(remoteFolder)
 		if isNew then
 			data.owned[style.id] = true
 		else
-			xpGained = Config.Spin.xpByRarity[rarity] or 10
+			xpGained = Gacha.XpByRarity[rarity] or 10
 			addXp(data, xpGained)
 		end
 
@@ -109,8 +143,7 @@ function MetaService.init(remoteFolder)
 			rarity = rarity,
 			isNew = isNew,
 			xpGained = xpGained,
-			pity = data[pityKey],
-			pitySecret = data.pitySecret,
+			pity = isLucky and data.pitySecret or data.pityNormal,
 		}
 	end
 
@@ -124,26 +157,21 @@ function MetaService.init(remoteFolder)
 		end
 		data.equipped = styleId
 		MetaService.pushMetaState(player)
-		return { ok = true, msg = "Equipped " .. Config.getStyle(styleId).name .. "." }
+		return { ok = true, msg = "Equipped " .. StylesConfig.getStyle(styleId).name .. "." }
 	end
 
-	remotes.EquipAbility.OnServerInvoke = function(player, ability)
+	remotes.EquipAbility.OnServerInvoke = function(player, abilityName)
 		local data = DataService.get(player)
 		if not data then
 			return { ok = false, msg = "Save is loading." }
 		end
-		local found = false
-		for _, a in ipairs(Config.Abilities) do
-			if a == ability then
-				found = true
-			end
+		local ability = AbilitiesConfig.getAbilityByName(abilityName)
+		if not ability or not data.abilitiesOwned[ability.id] then
+			return { ok = false, msg = "You do not own that ability." }
 		end
-		if not found then
-			return { ok = false, msg = "Unknown ability." }
-		end
-		data.equippedAbility = ability
+		data.equippedAbility = ability.name
 		MetaService.pushMetaState(player)
-		return { ok = true, msg = "Equipped " .. ability .. "." }
+		return { ok = true, msg = "Equipped " .. ability.name .. "." }
 	end
 
 	remotes.RedeemCode.OnServerInvoke = function(player, code)
@@ -151,17 +179,45 @@ function MetaService.init(remoteFolder)
 	end
 end
 
+function MetaService.spinAbility(player, data)
+	if data.level < Shared.Level15Gate then
+		return { ok = false, msg = "Reach Level " .. Shared.Level15Gate .. " to unlock Ability Spins." }
+	end
+	if data.yen < Gacha.Costs.abilityNormal then
+		return { ok = false, msg = "Not enough yen." }
+	end
+	data.yen = data.yen - Gacha.Costs.abilityNormal
+
+	local rarity = rollRarity(Gacha.AbilityOdds)
+	local ability = pickAbilityOfRarity(rarity)
+	local isNew = data.abilitiesOwned[ability.id] ~= true
+	local xpGained = 0
+	if isNew then
+		data.abilitiesOwned[ability.id] = true
+	else
+		xpGained = Gacha.XpByRarity[rarity] or 10
+		addXp(data, xpGained)
+	end
+
+	DataService.syncLeaderstats(player, data)
+	MetaService.pushMetaState(player)
+	return { ok = true, isAbility = true, name = ability.name, rarity = rarity, isNew = isNew, xpGained = xpGained }
+end
+
 function MetaService.redeemCode(player, rawCode)
 	local data = DataService.get(player)
 	if not data then
 		return "Your save is still loading."
+	end
+	if data.level < Shared.Level15Gate then
+		return "Codes unlock at Level " .. Shared.Level15Gate .. "."
 	end
 	if type(rawCode) ~= "string" or #rawCode > 32 then
 		return "Invalid code."
 	end
 
 	local code = string.upper((string.gsub(rawCode, "%s", "")))
-	local reward = Config.Codes[code]
+	local reward = Shared.Codes[code]
 	if not reward then
 		return "That code is not valid."
 	end
@@ -182,15 +238,19 @@ function MetaService.grantMatchRewards(player, result)
 		return
 	end
 
-	local yenGained = result.won and Config.MatchReward.winYen or Config.MatchReward.loseYen
-	local xpGained = result.pointsFor * Config.MatchReward.xpPerPoint
+	local yenGained = result.won and Shared.MatchReward.winYen or Shared.MatchReward.loseYen
+	local xpGained = result.pointsFor * Shared.MatchReward.xpPerPoint
 	if result.won then
 		data.wins = data.wins + 1
 	else
 		data.losses = data.losses + 1
 	end
+	if result.mvp then
+		yenGained = yenGained + Shared.MatchReward.mvpYen
+		data.mvps = data.mvps + 1
+	end
 
-	local rpChange = result.won and Config.MatchReward.rpWin or -Config.MatchReward.rpLoss
+	local rpChange = result.won and Shared.MatchReward.rpWin or -Shared.MatchReward.rpLoss
 	data.rp = math.max(0, data.rp + rpChange)
 	if data.rp > data.bestRp then
 		data.bestRp = data.rp
@@ -212,18 +272,19 @@ function MetaService.getMetaState(player)
 	return {
 		yen = data.yen,
 		gems = data.gems,
-		tokens = data.tokens,
 		level = data.level,
 		xp = data.xp,
-		xpNeeded = Config.Level.xpForLevel(data.level),
+		xpNeeded = Shared.Level.xpForLevel(data.level),
 		owned = data.owned,
 		equipped = data.equipped,
+		abilitiesOwned = data.abilitiesOwned,
 		equippedAbility = data.equippedAbility,
 		wins = data.wins,
 		losses = data.losses,
 		rp = data.rp,
-		rankName = Config.getRank(data.rp).name,
-		pity = data.pityStandard,
+		mvps = data.mvps,
+		rankName = Shared.getRank(data.rp).name,
+		pity = data.pityNormal,
 		pitySecret = data.pitySecret,
 	}
 end
