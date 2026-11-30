@@ -43,6 +43,7 @@ function DataService.defaultData()
 		xp = 0,
 		owned = owned,
 		equipped = "hinto",
+		equippedAbility = "Super Sprint",
 		wins = 0,
 		losses = 0,
 		rp = 0,
@@ -50,6 +51,7 @@ function DataService.defaultData()
 		codes = {},
 		pityStandard = 0,
 		pityLucky = 0,
+		pitySecret = 0,
 		created = os.time(),
 	}
 end
@@ -71,6 +73,7 @@ function DataService.sanitize(raw)
 	data.bestRp = num(raw.bestRp, 0)
 	data.pityStandard = math.floor(num(raw.pityStandard, 0, 1000))
 	data.pityLucky = math.floor(num(raw.pityLucky, 0, 1000))
+	data.pitySecret = math.floor(num(raw.pitySecret, 0, 1000))
 	data.created = num(raw.created, os.time())
 
 	data.owned = {}
@@ -86,6 +89,15 @@ function DataService.sanitize(raw)
 	data.equipped = "hinto"
 	if type(raw.equipped) == "string" and data.owned[raw.equipped] then
 		data.equipped = raw.equipped
+	end
+
+	data.equippedAbility = "Super Sprint"
+	if type(raw.equippedAbility) == "string" then
+		for _, ability in ipairs(Config.Abilities) do
+			if ability == raw.equippedAbility then
+				data.equippedAbility = ability
+			end
+		end
 	end
 
 	data.codes = {}
@@ -159,6 +171,7 @@ function DataService.save(player)
 			xp = data.xp,
 			owned = data.owned,
 			equipped = data.equipped,
+			equippedAbility = data.equippedAbility,
 			wins = data.wins,
 			losses = data.losses,
 			rp = data.rp,
@@ -166,6 +179,7 @@ function DataService.save(player)
 			codes = data.codes,
 			pityStandard = data.pityStandard,
 			pityLucky = data.pityLucky,
+			pitySecret = data.pitySecret,
 			created = data.created,
 		})
 	end)

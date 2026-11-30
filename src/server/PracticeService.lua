@@ -400,10 +400,6 @@ end
 function PracticeService.init(remoteFolder)
 	remotes = remoteFolder
 
-	remotes.StartMatch.OnServerEvent:Connect(function(player)
-		startSession(player)
-	end)
-
 	remotes.Hit.OnServerEvent:Connect(function(player, action)
 		local p = sessions[player]
 		if p then
@@ -495,5 +491,7 @@ function PracticeService.endSession(player)
 		p.folder:Destroy()
 	end
 end
+
+PracticeService.startSession = startSession
 
 return PracticeService

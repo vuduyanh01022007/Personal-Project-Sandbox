@@ -20,6 +20,9 @@ that mirrors the real game's layout.
 
 ## What's in it
 
+- **2v2 match mode** — you + an AI teammate vs two AI opponents, using **real Roblox
+  avatars** (no custom dummies). Server-authoritative ball, three-touch rule, rally
+  scoring to 15, a 3-minute timer, and the HOME/AWAY scoreboard.
 - **Practice court** — solo, no opponents, so you can test everything yourself.
   - **Spawn Ball** — drops a ball at spike height to practice hits.
   - **Machine** — auto-feeds a ball every few seconds.
@@ -27,9 +30,9 @@ that mirrors the real game's layout.
   - **Set Target** — toggles an aiming line + `0.5s` marker above the net.
 - **Lobby UI** — bottom menu (Play, Abilities, Styles, Inventory, Shop, Career,
   Settings), Yen + level on the left, Daily Tasks on the right, and a season badge.
-- **14 styles** — Hinto, ENCHO, Ibara, Jinko, Roketto, Akari, Mamori, Yogan, Timeskip
-  Kyamo, Timeskip Okazu, Mikage, Hakka, Riku and The Twins — each with rarity, a stat
-  spread (spike / set / block / speed / jump) and a color.
+- **16 styles** — Hinto, ENCHO, Kijo, Ibara, Jinko, Akari, Mamori, Yogan, Mikage,
+  Akuto, Kazana, Taichou, Sanju, Timeskip Hinto, The Miya Twins and Koruto — each with
+  a rarity and 8 stats (block / bump / dive / jump / serve / set / speed / spike).
 - **Signature specials** — Blink Dash, Stretch, Vine Wall, Curve Break, Jetpack, Rage,
   Parry, Super Set, Rainbow Serve, Ghost Arms, Clone Toss, REBOUND, Mode Switch, plus
   universal abilities for the common styles.

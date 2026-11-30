@@ -4,6 +4,7 @@
 # Rojo generated artifacts
 sourcemap.json
 *.rbxl.lock
+*.rbxlx.lock
 
 # OS noise
 .DS_Store

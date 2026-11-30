@@ -1,7 +1,6 @@
 --!nolint
--- Meta layer: gacha spins, codes, equipping styles, levels and match rewards.
+-- Meta layer: gacha spins, abilities, equipping styles, levels and match rewards.
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -31,10 +30,13 @@ end
 local function pickStyleOfRarity(rarity)
 	local styles = Config.stylesOfRarity(rarity)
 	if #styles == 0 then
-		-- fall back to any style
 		styles = Config.Styles
 	end
 	return styles[math.random(#styles)]
+end
+
+local function isHighRarity(rarity)
+	return rarity == "Legendary" or rarity == "Godly" or rarity == "Secret" or rarity == "Ultra" or rarity == "Evo"
 end
 
 local function addXp(data, amount)
@@ -67,18 +69,23 @@ function MetaService.init(remoteFolder)
 
 		data[currency] = data[currency] - cost
 		data[pityKey] = data[pityKey] + 1
+		data.pitySecret = data.pitySecret + 1
 
 		local rarity
-		local pityTarget = isLucky and Config.Spin.luckyPity or Config.Spin.standardPity
-		if data[pityKey] >= pityTarget then
+		if data.pitySecret >= Config.Spin.secretPity then
+			rarity = "Secret"
+			data.pitySecret = 0
+			data[pityKey] = 0
+		elseif data[pityKey] >= Config.Spin.standardPity then
 			rarity = isLucky and "Godly" or "Legendary"
 			data[pityKey] = 0
 		else
 			rarity = rollRarity(isLucky and Config.Spin.lucky or Config.Spin.standard)
-			local highRarity = isLucky and (rarity == "Godly" or rarity == "Secret" or rarity == "Ultra")
-				or (rarity == "Legendary" or rarity == "Godly" or rarity == "Secret" or rarity == "Ultra")
-			if highRarity then
+			if isHighRarity(rarity) then
 				data[pityKey] = 0
+				if rarity == "Secret" or rarity == "Ultra" or rarity == "Evo" then
+					data.pitySecret = 0
+				end
 			end
 		end
 
@@ -102,11 +109,9 @@ function MetaService.init(remoteFolder)
 			rarity = rarity,
 			isNew = isNew,
 			xpGained = xpGained,
+			pity = data[pityKey],
+			pitySecret = data.pitySecret,
 		}
-	end
-
-	remotes.RedeemCode.OnServerInvoke = function(player, code)
-		return MetaService.redeemCode(player, code)
 	end
 
 	remotes.EquipStyle.OnServerInvoke = function(player, styleId)
@@ -120,6 +125,29 @@ function MetaService.init(remoteFolder)
 		data.equipped = styleId
 		MetaService.pushMetaState(player)
 		return { ok = true, msg = "Equipped " .. Config.getStyle(styleId).name .. "." }
+	end
+
+	remotes.EquipAbility.OnServerInvoke = function(player, ability)
+		local data = DataService.get(player)
+		if not data then
+			return { ok = false, msg = "Save is loading." }
+		end
+		local found = false
+		for _, a in ipairs(Config.Abilities) do
+			if a == ability then
+				found = true
+			end
+		end
+		if not found then
+			return { ok = false, msg = "Unknown ability." }
+		end
+		data.equippedAbility = ability
+		MetaService.pushMetaState(player)
+		return { ok = true, msg = "Equipped " .. ability .. "." }
+	end
+
+	remotes.RedeemCode.OnServerInvoke = function(player, code)
+		return MetaService.redeemCode(player, code)
 	end
 end
 
@@ -190,10 +218,13 @@ function MetaService.getMetaState(player)
 		xpNeeded = Config.Level.xpForLevel(data.level),
 		owned = data.owned,
 		equipped = data.equipped,
+		equippedAbility = data.equippedAbility,
 		wins = data.wins,
 		losses = data.losses,
 		rp = data.rp,
 		rankName = Config.getRank(data.rp).name,
+		pity = data.pityStandard,
+		pitySecret = data.pitySecret,
 	}
 end
 

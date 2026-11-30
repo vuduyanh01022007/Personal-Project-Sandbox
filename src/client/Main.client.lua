@@ -12,7 +12,7 @@ local player = Players.LocalPlayer
 local hud = Hud.new()
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes", 30) or {}
-local practice = { ballState = "idle" }
+local state = { mode = "practice", ballState = "idle", servePhase = false, yourServe = false }
 
 local function fire(name, ...)
 	local remote = remotes and remotes[name]
@@ -22,8 +22,8 @@ local function fire(name, ...)
 end
 
 if remotes.MatchState then
-	remotes.MatchState.OnClientEvent:Connect(function(state)
-		practice = state or { ballState = "idle" }
+	remotes.MatchState.OnClientEvent:Connect(function(s)
+		state = s or state
 	end)
 end
 
@@ -57,10 +57,18 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if practice.ballState == "idle" or practice.ballState == "tossed" then
-			fire("Serve")
+		if state.mode == "2v2" then
+			if state.servePhase and state.yourServe then
+				fire("Serve")
+			elseif state.active then
+				fire("Hit", "", 0, 0)
+			end
 		else
-			fire("Hit", "", 0, 0)
+			if state.ballState == "idle" or state.ballState == "tossed" then
+				fire("Serve")
+			else
+				fire("Hit", "", 0, 0)
+			end
 		end
 	elseif input.UserInputType == Enum.UserInputType.Keyboard then
 		if UserInputService:GetFocusedTextBox() then
@@ -76,7 +84,7 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- Set-target aim line (drawn locally from the ball to a marker above the net).
+-- Set-target aim line (practice mode, drawn locally).
 local aimLine = nil
 local aimMarker = nil
 local ballPart = nil
@@ -149,7 +157,7 @@ local function clearAimParts()
 end
 
 RunService.RenderStepped:Connect(function()
-	if practice.setTarget then
+	if state.mode == "practice" and state.setTarget then
 		ensureAimParts()
 		local bp = findBallPart()
 		if bp then
