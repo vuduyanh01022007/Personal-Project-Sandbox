@@ -37,20 +37,19 @@ if remotes.Shake then
 end
 
 RunService.RenderStepped:Connect(function()
-	if not camera then
-		camera = workspace.CurrentCamera
-	end
+	camera = workspace.CurrentCamera
 	if not camera then
 		return
 	end
+	camera.CameraType = Enum.CameraType.Scriptable
 
 	local x = 0
 	local char = player.Character
 	if char and char:FindFirstChild("HumanoidRootPart") then
-		x = char.HumanoidRootPart.Position.X * 0.45
+		x = char.HumanoidRootPart.Position.X * 0.5
 	end
 
-	local camCF = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
+	local camCF = CFrame.new(Vector3.new(x, 9, -28), Vector3.new(x, 4, 6))
 	local now = os.clock()
 	if now < shakeUntil then
 		local k = (shakeUntil - now) / 0.35

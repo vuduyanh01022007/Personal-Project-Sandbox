@@ -108,19 +108,19 @@ end
 
 local function resetBall(p)
 	p.ball.state = "idle"
-	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.BallRadius, -22))
+	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.CourtTop + Shared.BallRadius, -22))
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
 local function spawnBall(p)
 	p.ball.state = "inPlay"
-	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, 8, -4))
+	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.CourtTop + 8, -4))
 	p.ball.part.CFrame = CFrame.new(p.ball.pos)
 end
 
 local function tossBall(p)
 	p.ball.state = "tossed"
-	p.ball.pos = Vector3.new(p.hitter.pos.X, 3.5, p.hitter.pos.Z)
+	p.ball.pos = Vector3.new(p.hitter.pos.X, Shared.CourtTop + 3.5, p.hitter.pos.Z)
 	p.ball.vel = Vector3.new(0, 13, 0)
 	p.ball.extraDown = 0
 	p.ball.curve = 0
@@ -355,8 +355,8 @@ local function stepBall(p, dt)
 	end
 
 	-- Floor bounce.
-	if ball.pos.Y <= Shared.BallRadius and ball.vel.Y < 0 then
-		ball.pos = Vector3.new(ball.pos.X, Shared.BallRadius, ball.pos.Z)
+	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius and ball.vel.Y < 0 then
+		ball.pos = Vector3.new(ball.pos.X, Shared.CourtTop + Shared.BallRadius, ball.pos.Z)
 		ball.vel = Vector3.new(ball.vel.X * 0.85, -ball.vel.Y * 0.55, ball.vel.Z * 0.85)
 		ball.extraDown = 0
 		ball.curve = 0
@@ -367,7 +367,7 @@ local function stepBall(p, dt)
 	end
 
 	-- Settled on the floor -> reset to a clean serve state.
-	if ball.pos.Y <= Shared.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
+	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
 		resetBall(p)
 		return
 	end
@@ -432,7 +432,7 @@ local function startSession(player)
 	local ballPart = makePart({
 		name = "Ball",
 		size = Vector3.new(Shared.BallRadius * 2, Shared.BallRadius * 2, Shared.BallRadius * 2),
-		cframe = CFrame.new(0, Shared.BallRadius, -22),
+		cframe = CFrame.new(0, Shared.CourtTop + Shared.BallRadius, -22),
 		color = Color3.fromRGB(255, 244, 214),
 		material = Enum.Material.SmoothPlastic,
 		shape = Enum.PartType.Ball,
@@ -455,7 +455,7 @@ local function startSession(player)
 		},
 		ball = {
 			part = ballPart,
-			pos = Vector3.new(0, Shared.BallRadius, -22),
+			pos = Vector3.new(0, Shared.CourtTop + Shared.BallRadius, -22),
 			vel = Vector3.new(0, 0, 0),
 			extraDown = 0,
 			curve = 0,
@@ -476,7 +476,7 @@ local function startSession(player)
 	local char = player.Character
 	if char then
 		pcall(function()
-			char:PivotTo(CFrame.new(0, 3, -18))
+			char:PivotTo(CFrame.new(0, Shared.CourtTop + 3, -18))
 		end)
 	end
 

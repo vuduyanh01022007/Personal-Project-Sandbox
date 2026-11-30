@@ -26,6 +26,9 @@ Shared.HitReach = 12
 Shared.BlockReachX = 5
 Shared.BlockReachZ = 4
 
+-- Height of the court playing surface. Ball floor = CourtTop + BallRadius.
+Shared.CourtTop = 0.17
+
 Shared.Rarities = {
 	Common = Color3.fromRGB(178, 190, 205),
 	Rare = Color3.fromRGB(96, 224, 132),

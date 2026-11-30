@@ -61,8 +61,8 @@
           "Position": [0, -0.5, 0],
           "Anchored": true,
           "CanCollide": true,
-          "Material": "Grass",
-          "Color": [0.24, 0.33, 0.26],
+          "Material": "Concrete",
+          "Color": [0.11, 0.13, 0.18],
           "TopSurface": "Smooth",
           "BottomSurface": "Smooth"
         }
@@ -70,13 +70,13 @@
       "SpawnLocation": {
         "$className": "SpawnLocation",
         "$properties": {
-          "Size": [14, 1, 14],
-          "Position": [0, 1.5, -24],
+          "Size": [8, 1, 8],
+          "Position": [0, 0.7, -24],
           "Anchored": true,
           "CanCollide": true,
           "Material": "Neon",
           "Color": [0.1, 0.9, 0.72],
-          "Transparency": 0.25,
+          "Transparency": 0.55,
           "Duration": 0,
           "Neutral": true,
           "TopSurface": "Smooth",

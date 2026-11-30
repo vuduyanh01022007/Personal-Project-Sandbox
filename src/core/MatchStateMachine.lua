@@ -273,7 +273,7 @@ local function beginServe(m, side)
 	local hitter = team.hitters[m.serveIndex[side]]
 	m.serveHitter = hitter
 
-	m.ball.pos = Vector3.new(hitter.pos.X, Shared.BallRadius, sideSign(side) * (Shared.CourtLength / 2 - 3))
+	m.ball.pos = Vector3.new(hitter.pos.X, Shared.CourtTop + Shared.BallRadius, sideSign(side) * (Shared.CourtLength / 2 - 3))
 	m.ball.vel = Vector3.new(0, 0, 0)
 	m.ball.part.CFrame = CFrame.new(m.ball.pos)
 
@@ -324,7 +324,7 @@ local function serveBall(m, hitter, power)
 end
 
 local function tossBall(m, hitter)
-	m.ball.pos = Vector3.new(hitter.pos.X, 3.5, hitter.pos.Z)
+	m.ball.pos = Vector3.new(hitter.pos.X, Shared.CourtTop + 3.5, hitter.pos.Z)
 	m.ball.vel = Vector3.new(0, 13, 0)
 	m.ball.extraDown = 0
 	m.ball.curve = 0
@@ -372,7 +372,7 @@ local function cleanup(m)
 	local char = m.player.Character
 	if char then
 		pcall(function()
-			char:PivotTo(CFrame.new(0, 3, -24))
+			char:PivotTo(CFrame.new(0, Shared.CourtTop + 3, -24))
 		end)
 	end
 end
@@ -509,7 +509,7 @@ local function stepBall(m, dt)
 		teamOf(m, receiving).touches = 0
 	end
 
-	if ball.pos.Y <= Shared.BallRadius then
+	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius then
 		local landedSide = ball.pos.Z < 0 and "A" or "B"
 		if ball.served and ball.lastTouchedBy == otherSide(landedSide) then
 			setFeed(m, "ACE!")
@@ -760,7 +760,7 @@ local function makeBall(parent)
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
-	part.CFrame = CFrame.new(0, Shared.BallRadius, -20)
+	part.CFrame = CFrame.new(0, Shared.CourtTop + Shared.BallRadius, -20)
 	part.Parent = parent
 	return part
 end
@@ -817,7 +817,7 @@ local function startMatch(player)
 		teamB = { side = "B", hitters = { aiOpp1, aiOpp2 }, touches = 0 },
 		ball = {
 			part = ballPart,
-			pos = Vector3.new(0, Shared.BallRadius, -20),
+			pos = Vector3.new(0, Shared.CourtTop + Shared.BallRadius, -20),
 			vel = Vector3.new(0, 0, 0),
 			extraDown = 0,
 			curve = 0,
@@ -849,7 +849,7 @@ local function startMatch(player)
 	local char = player.Character
 	if char then
 		pcall(function()
-			char:PivotTo(CFrame.new(-6, 3, -16))
+			char:PivotTo(CFrame.new(-6, Shared.CourtTop + 3, -16))
 		end)
 	end
 
