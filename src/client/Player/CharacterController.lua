@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local DefaultStats = require(ReplicatedStorage.Config.DefaultStats)
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
 
 local CharacterController = {}
 CharacterController.__index = CharacterController
@@ -105,6 +106,7 @@ function CharacterController:update(dt)
 		self.apexReached = false
 	end
 	self.wasAirborne = not grounded
+	self.heightAboveGround = self.hrp.Position.Y - PhysicsConfig.Court.FloorY
 
 	-- Speed (slower briefly after a dive).
 	if os.clock() < self.recoverUntil then

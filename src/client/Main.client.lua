@@ -27,6 +27,20 @@ local dispenser = BallDispenser.new(ball, charCtrl, hud)
 
 local shiftLock = false
 
+-- Debug hitbox visual (toggled with F3).
+local debugSphere = Instance.new("Part")
+debugSphere.Shape = Enum.PartType.Ball
+debugSphere.Anchored = true
+debugSphere.CanCollide = false
+debugSphere.CanQuery = false
+debugSphere.CanTouch = false
+debugSphere.CastShadow = false
+debugSphere.Material = Enum.Material.Neon
+debugSphere.Color = Color3.fromRGB(255, 240, 120)
+debugSphere.Transparency = 1
+debugSphere.Size = Vector3.new(1, 1, 1)
+debugSphere.Parent = workspace
+
 -- Initial ball resting in front of the player.
 task.spawn(function()
 	local char = player.Character or player.CharacterAdded:Wait()
@@ -109,14 +123,23 @@ RunService.Heartbeat:Connect(function(dt)
 			tilt = tilt .. "D"
 		end
 		hud:setDebugText(string.format(
-			"State: %s\nBall speed: %.1f\nBall height: %.2f\nTilt: %s\nShiftLock: %s\nBall active: %s",
+			"State: %s\nPlayer height: %.2f\nBall speed: %.1f\nBall height: %.2f\nTilt: %s\nShiftLock: %s",
 			state,
+			charCtrl.heightAboveGround or 0,
 			ball:getVel().Magnitude,
 			ball:getHeight(),
 			tilt ~= "" and tilt or "-",
-			tostring(shiftLock),
-			tostring(ball:isActive())
+			tostring(shiftLock)
 		))
+
+		if charCtrl.hrp then
+			local radius = charCtrl:isGrounded() and PhysicsConfig.Hitbox.Bump or PhysicsConfig.Hitbox.Spike
+			debugSphere.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
+			debugSphere.CFrame = CFrame.new(charCtrl.hrp.Position + Vector3.new(0, 2.5, 0))
+			debugSphere.Transparency = 0.85
+		end
+	else
+		debugSphere.Transparency = 1
 	end
 end)
 

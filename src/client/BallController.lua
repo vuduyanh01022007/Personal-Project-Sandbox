@@ -204,6 +204,10 @@ function BallController:step(dt)
 			s.vel = Vector3.new()
 			s.grounded = true
 		end
+		if self.onFloor then
+			local inBounds = math.abs(s.pos.X) <= HALF_W and math.abs(s.pos.Z) <= HALF_L
+			self.onFloor(s.pos, inBounds)
+		end
 	end
 
 	-- Stadium walls.

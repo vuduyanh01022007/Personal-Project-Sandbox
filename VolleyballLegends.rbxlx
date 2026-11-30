@@ -718,6 +718,10 @@ function BallController:step(dt)
 			s.vel = Vector3.new()
 			s.grounded = true
 		end
+		if self.onFloor then
+			local inBounds = math.abs(s.pos.X) <= HALF_W and math.abs(s.pos.Z) <= HALF_L
+			self.onFloor(s.pos, inBounds)
+		end
 	end
 
 	-- Stadium walls.
@@ -905,6 +909,20 @@ local dispenser = BallDispenser.new(ball, charCtrl, hud)
 
 local shiftLock = false
 
+-- Debug hitbox visual (toggled with F3).
+local debugSphere = Instance.new("Part")
+debugSphere.Shape = Enum.PartType.Ball
+debugSphere.Anchored = true
+debugSphere.CanCollide = false
+debugSphere.CanQuery = false
+debugSphere.CanTouch = false
+debugSphere.CastShadow = false
+debugSphere.Material = Enum.Material.Neon
+debugSphere.Color = Color3.fromRGB(255, 240, 120)
+debugSphere.Transparency = 1
+debugSphere.Size = Vector3.new(1, 1, 1)
+debugSphere.Parent = workspace
+
 -- Initial ball resting in front of the player.
 task.spawn(function()
 	local char = player.Character or player.CharacterAdded:Wait()
@@ -987,14 +1005,23 @@ RunService.Heartbeat:Connect(function(dt)
 			tilt = tilt .. "D"
 		end
 		hud:setDebugText(string.format(
-			"State: %s\nBall speed: %.1f\nBall height: %.2f\nTilt: %s\nShiftLock: %s\nBall active: %s",
+			"State: %s\nPlayer height: %.2f\nBall speed: %.1f\nBall height: %.2f\nTilt: %s\nShiftLock: %s",
 			state,
+			charCtrl.heightAboveGround or 0,
 			ball:getVel().Magnitude,
 			ball:getHeight(),
 			tilt ~= "" and tilt or "-",
-			tostring(shiftLock),
-			tostring(ball:isActive())
+			tostring(shiftLock)
 		))
+
+		if charCtrl.hrp then
+			local radius = charCtrl:isGrounded() and PhysicsConfig.Hitbox.Bump or PhysicsConfig.Hitbox.Spike
+			debugSphere.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
+			debugSphere.CFrame = CFrame.new(charCtrl.hrp.Position + Vector3.new(0, 2.5, 0))
+			debugSphere.Transparency = 0.85
+		end
+	else
+		debugSphere.Transparency = 1
 	end
 end)
 
@@ -1015,6 +1042,7 @@ print("[Phase1] Client ready.")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
 local BallPhysics = require(ReplicatedStorage.Core.BallPhysics)
@@ -1091,6 +1119,42 @@ function ActionController:aimFlat()
 	return Vector3.new(0, 0, 1)
 end
 
+-- The character's own facing (this is the camera forward while Shift Locked).
+function ActionController:facingFlat()
+	local hrp = self.char.hrp
+	if hrp then
+		local look = hrp.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	return Vector3.new(0, 0, 1)
+end
+
+function ActionController:vfx(pos, color, scale)
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Ball
+	p.Size = Vector3.new(1, 1, 1)
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color or Color3.fromRGB(120, 240, 220)
+	p.Transparency = 0.25
+	p.CFrame = CFrame.new(pos)
+	p.Parent = workspace
+	local s = scale or 4
+	TweenService:Create(p, TweenInfo.new(0.3), { Size = Vector3.new(s, s, s), Transparency = 1 }):Play()
+	task.delay(0.32, function()
+		if p then
+			p:Destroy()
+		end
+	end)
+end
+
 function ActionController:ballInRange(radius, yOffset)
 	if not self.ball:isActive() or not self.char.hrp then
 		return false
@@ -1112,9 +1176,10 @@ function ActionController:tryBump(power, allowBuffer)
 		end
 		return false
 	end
-	local aim = self:aimFlat()
-	local horiz = aim * (power * 22)
+	local dir = self:facingFlat()
+	local horiz = dir * (power * 22)
 	self.ball:applyHit(Vector3.new(horiz.X, 26, horiz.Z), Vector3.new(), 0.9)
+	self:vfx(self.ball:getPos(), Color3.fromRGB(120, 240, 220), 3.5)
 	self.hud:feedback(power < 0.18 and "SOFT POP" or "NICE RECEIVE")
 	return true
 end
@@ -1126,11 +1191,12 @@ function ActionController:trySet(allowBuffer)
 		end
 		return false
 	end
-	local aim = self:aimFlat()
+	local dir = self:facingFlat()
 	local bp = self.ball:getPos()
-	local target = Vector3.new(bp.X + aim.X * 6, C.FloorY + 13, bp.Z + aim.Z * 6)
+	local target = Vector3.new(bp.X + dir.X * 6, C.FloorY + 13, bp.Z + dir.Z * 6)
 	local vel = BallPhysics.arcVelocity(bp, target, 0.9, 0.8)
 	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self:vfx(bp, Color3.fromRGB(140, 200, 255), 3)
 	self.hud:feedback("NICE SET")
 	return true
 end
@@ -1142,11 +1208,16 @@ function ActionController:tryJumpSet(allowBuffer)
 		end
 		return false
 	end
-	local aim = self:aimFlat()
+	local facing = self:facingFlat()
+	local right = Vector3.new(0, 1, 0):Cross(facing)
+	local tiltRight = (self.keys.D and 1 or 0) - (self.keys.A and 1 or 0)
+	local tiltForward = (self.keys.W and 1 or 0) - (self.keys.S and 1 or 0)
+	local dir = (facing + right * (tiltRight * 0.7) + facing * (tiltForward * 0.3)).Unit
 	local bp = self.ball:getPos()
-	local target = Vector3.new(bp.X + aim.X * 8, C.FloorY + 12, bp.Z + aim.Z * 8)
+	local target = Vector3.new(bp.X + dir.X * 8, C.FloorY + 12, bp.Z + dir.Z * 8)
 	local vel = BallPhysics.arcVelocity(bp, target, 0.85, 0.8)
 	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self:vfx(bp, Color3.fromRGB(180, 220, 255), 3)
 	self.hud:feedback("SIDESET")
 	return true
 end
@@ -1159,34 +1230,40 @@ function ActionController:trySpike(allowBuffer)
 		return false
 	end
 
-	local hrp = self.char.hrp
 	local bp = self.ball:getPos()
-	local side = (hrp.Position.Z < 0) and 1 or -1 -- direction toward the opponent
-
-	local tiltX = (self.keys.D and 1 or 0) - (self.keys.A and 1 or 0)
-	local tiltZ = (self.keys.S and 1 or 0) - (self.keys.W and 1 or 0) -- S deeper, W steeper
+	local facing = self:facingFlat()
+	local right = Vector3.new(0, 1, 0):Cross(facing)
+	local tiltRight = (self.keys.D and 1 or 0) - (self.keys.A and 1 or 0)
+	local tiltForward = (self.keys.W and 1 or 0) - (self.keys.S and 1 or 0)
 
 	local heightAbove = bp.Y - REST_Y
 	local perfect = self.char.apexReached and heightAbove >= C.NetHeight - 2
-	local tooLow = heightAbove < 3.5 or (tiltZ < 0 and math.abs(hrp.Position.Z) > 10)
+	local tooLow = heightAbove < 3.5
 
 	if tooLow then
-		self.ball:applyHit(Vector3.new(tiltX * 3, 2, side * 4), Vector3.new(), 1)
+		local weak = (facing + right * (tiltRight * 0.3)).Unit
+		self.ball:applyHit(Vector3.new(weak.X * 6, 2, weak.Z * 6), Vector3.new(), 1)
+		self:vfx(bp, Color3.fromRGB(255, 150, 90), 2.5)
 		self.hud:feedback("TOO LOW")
 		return true
 	end
 
-	local depth = 8 + tiltZ * 4
-	local target = Vector3.new(bp.X + tiltX * 10, C.FloorY, side * depth)
+	-- Fire along the hitter's facing (tilted left/right by A/D; W steepens, S deepens).
+	local dir = (facing + right * (tiltRight * 0.6)).Unit
+	local distance = 10 - tiltForward * 3
+	local target = Vector3.new(bp.X + dir.X * distance, C.FloorY, bp.Z + dir.Z * distance)
 	local time = perfect and 0.26 or 0.30
 	local gs = 1.25
 	local vel = BallPhysics.arcVelocity(bp, target, time, gs)
-	self.ball:applyHit(vel, Vector3.new(12 * side, 0, 0), gs)
+	local dirRight = Vector3.new(0, 1, 0):Cross(dir)
+	self.ball:applyHit(vel, dirRight * 12, gs)
 
 	if perfect then
 		self.char:shake(1.2)
+		self:vfx(bp, Color3.fromRGB(255, 240, 160), 6)
 		self.hud:feedback("PERFECT")
 	else
+		self:vfx(bp, Color3.fromRGB(120, 240, 220), 4)
 		self.hud:feedback("SPIKE")
 	end
 	return true
@@ -1205,7 +1282,7 @@ function ActionController:doBlock()
 end
 
 function ActionController:doDive()
-	local dir = self:aimFlat()
+	local dir = self:facingFlat()
 	local humanoid = self.char.humanoid
 	if humanoid and humanoid.MoveDirection.Magnitude > 0.1 then
 		local m = humanoid.MoveDirection
@@ -1354,6 +1431,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local DefaultStats = require(ReplicatedStorage.Config.DefaultStats)
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
 
 local CharacterController = {}
 CharacterController.__index = CharacterController
@@ -1453,6 +1531,7 @@ function CharacterController:update(dt)
 		self.apexReached = false
 	end
 	self.wasAirborne = not grounded
+	self.heightAboveGround = self.hrp.Position.Y - PhysicsConfig.Court.FloorY
 
 	-- Speed (slower briefly after a dive).
 	if os.clock() < self.recoverUntil then
