@@ -1,0 +1,95 @@
+{
+  "name": "VolleyballLegends",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMaxZoomDistance": 60,
+        "CameraMinZoomDistance": 4,
+        "CharacterWalkSpeed": 18,
+        "CharacterJumpPower": 55,
+        "EnableMouseLockOption": false,
+        "AutoJumpEnabled": false
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [0.32, 0.34, 0.42],
+        "OutdoorAmbient": [0.5, 0.52, 0.62],
+        "Brightness": 2.2,
+        "ClockTime": 14.5,
+        "GlobalShadows": true,
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.4
+      }
+    },
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "Gravity": 196.2,
+        "FallenPartsDestroyHeight": -200
+      },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Size": [160, 1, 160],
+          "Position": [0, -0.5, 0],
+          "Anchored": true,
+          "CanCollide": true,
+          "Material": "Grass",
+          "Color": [0.24, 0.33, 0.26],
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      },
+      "SpawnLocation": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Size": [14, 1, 14],
+          "Position": [0, 1.5, -24],
+          "Anchored": true,
+          "CanCollide": true,
+          "Material": "Neon",
+          "Color": [0.1, 0.9, 0.72],
+          "Transparency": 0.25,
+          "Duration": 0,
+          "Neutral": true,
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      }
+    },
+
+    "SoundService": {
+      "$className": "SoundService",
+      "$properties": {
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}

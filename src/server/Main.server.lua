@@ -1,0 +1,64 @@
+--!nolint
+-- Server bootstrap: remotes, data, meta and the match engine.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local DataService = require(script.Parent.DataService)
+local MetaService = require(script.Parent.MetaService)
+local MatchService = require(script.Parent.MatchService)
+local CourtBuilder = require(script.Parent.CourtBuilder)
+
+local remotesFolder = Instance.new("Folder")
+remotesFolder.Name = "Remotes"
+
+local function makeRemote(className, name)
+	local remote = Instance.new(className)
+	remote.Name = name
+	remote.Parent = remotesFolder
+	return remote
+end
+
+local remotes = {
+	MetaState = makeRemote("RemoteEvent", "MetaState"),
+	MatchState = makeRemote("RemoteEvent", "MatchState"),
+	Notify = makeRemote("RemoteEvent", "Notify"),
+	StartMatch = makeRemote("RemoteEvent", "StartMatch"),
+	Hit = makeRemote("RemoteEvent", "Hit"),
+	Serve = makeRemote("RemoteEvent", "Serve"),
+	Special = makeRemote("RemoteEvent", "Special"),
+	Dive = makeRemote("RemoteEvent", "Dive"),
+	Spin = makeRemote("RemoteFunction", "Spin"),
+	EquipStyle = makeRemote("RemoteFunction", "EquipStyle"),
+	RedeemCode = makeRemote("RemoteFunction", "RedeemCode"),
+}
+
+remotesFolder.Parent = ReplicatedStorage
+
+CourtBuilder.build()
+DataService.init()
+MetaService.init(remotes)
+MatchService.init(remotes)
+
+local function onPlayerAdded(player)
+	task.spawn(function()
+		local data = DataService.load(player)
+		DataService.attachLeaderstats(player, data)
+		MetaService.pushMetaState(player)
+	end)
+end
+
+local function onPlayerRemoving(player)
+	DataService.save(player)
+	MatchService.endMatchFor(player)
+	DataService.release(player)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	onPlayerAdded(player)
+end
+
+print("[VolleyballLegends] Server ready.")
