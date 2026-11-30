@@ -1,0 +1,331 @@
+--!nolint
+-- Phase 1 context-sensitive action state machine with input buffering,
+-- hitbox checks, tilt spikes and TOO LOW / PERFECT timing evaluation.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
+local BallPhysics = require(ReplicatedStorage.Core.BallPhysics)
+
+local C = PhysicsConfig.Court
+local HIT = PhysicsConfig.Hitbox
+local NET_TOP = C.FloorY + C.NetHeight
+local REST_Y = C.FloorY + PhysicsConfig.BallRadius
+
+local ActionController = {}
+ActionController.__index = ActionController
+
+function ActionController.new(charCtrl, ball, hud)
+	local self = setmetatable({}, ActionController)
+	self.char = charCtrl
+	self.ball = ball
+	self.hud = hud
+
+	self.charging = false
+	self.power = 0
+	self.chargeDir = 1
+	self.buffered = nil
+	self.divingUntil = 0
+	self.blockUntil = 0
+	self.keys = { W = false, A = false, S = false, D = false }
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		local k = input.KeyCode
+		if k == Enum.KeyCode.W then
+			self.keys.W = true
+		elseif k == Enum.KeyCode.A then
+			self.keys.A = true
+		elseif k == Enum.KeyCode.S then
+			self.keys.S = true
+		elseif k == Enum.KeyCode.D then
+			self.keys.D = true
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local k = input.KeyCode
+		if k == Enum.KeyCode.W then
+			self.keys.W = false
+		elseif k == Enum.KeyCode.A then
+			self.keys.A = false
+		elseif k == Enum.KeyCode.S then
+			self.keys.S = false
+		elseif k == Enum.KeyCode.D then
+			self.keys.D = false
+		end
+	end)
+
+	return self
+end
+
+function ActionController:aimFlat()
+	local cam = workspace.CurrentCamera
+	if cam then
+		local look = cam.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	if self.char.hrp then
+		local look = self.char.hrp.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	return Vector3.new(0, 0, 1)
+end
+
+function ActionController:ballInRange(radius, yOffset)
+	if not self.ball:isActive() or not self.char.hrp then
+		return false
+	end
+	local point = self.char.hrp.Position + Vector3.new(0, yOffset or 2, 0)
+	return (self.ball:getPos() - point).Magnitude <= radius
+end
+
+function ActionController:buffer(kind, power)
+	self.buffered = { kind = kind, power = power, time = os.clock() }
+end
+
+-- ===== Actions =====
+
+function ActionController:tryBump(power, allowBuffer)
+	if not self:ballInRange(HIT.Bump, 1.5) then
+		if allowBuffer then
+			self:buffer("bump", power)
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local horiz = aim * (power * 22)
+	self.ball:applyHit(Vector3.new(horiz.X, 26, horiz.Z), Vector3.new(), 0.9)
+	self.hud:feedback(power < 0.18 and "SOFT POP" or "NICE RECEIVE")
+	return true
+end
+
+function ActionController:trySet(allowBuffer)
+	if not self:ballInRange(HIT.Set, 1.5) then
+		if allowBuffer then
+			self:buffer("set")
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local bp = self.ball:getPos()
+	local target = Vector3.new(bp.X + aim.X * 6, C.FloorY + 13, bp.Z + aim.Z * 6)
+	local vel = BallPhysics.arcVelocity(bp, target, 0.9, 0.8)
+	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self.hud:feedback("NICE SET")
+	return true
+end
+
+function ActionController:tryJumpSet(allowBuffer)
+	if not self:ballInRange(HIT.JumpSet, 2.5) then
+		if allowBuffer then
+			self:buffer("jumpset")
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local bp = self.ball:getPos()
+	local target = Vector3.new(bp.X + aim.X * 8, C.FloorY + 12, bp.Z + aim.Z * 8)
+	local vel = BallPhysics.arcVelocity(bp, target, 0.85, 0.8)
+	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self.hud:feedback("SIDESET")
+	return true
+end
+
+function ActionController:trySpike(allowBuffer)
+	if not self:ballInRange(HIT.Spike, 2.5) then
+		if allowBuffer then
+			self:buffer("spike")
+		end
+		return false
+	end
+
+	local hrp = self.char.hrp
+	local bp = self.ball:getPos()
+	local side = (hrp.Position.Z < 0) and 1 or -1 -- direction toward the opponent
+
+	local tiltX = (self.keys.D and 1 or 0) - (self.keys.A and 1 or 0)
+	local tiltZ = (self.keys.S and 1 or 0) - (self.keys.W and 1 or 0) -- S deeper, W steeper
+
+	local heightAbove = bp.Y - REST_Y
+	local perfect = self.char.apexReached and heightAbove >= C.NetHeight - 2
+	local tooLow = heightAbove < 3.5 or (tiltZ < 0 and math.abs(hrp.Position.Z) > 10)
+
+	if tooLow then
+		self.ball:applyHit(Vector3.new(tiltX * 3, 2, side * 4), Vector3.new(), 1)
+		self.hud:feedback("TOO LOW")
+		return true
+	end
+
+	local depth = 8 + tiltZ * 4
+	local target = Vector3.new(bp.X + tiltX * 10, C.FloorY, side * depth)
+	local time = perfect and 0.26 or 0.30
+	local gs = 1.25
+	local vel = BallPhysics.arcVelocity(bp, target, time, gs)
+	self.ball:applyHit(vel, Vector3.new(12 * side, 0, 0), gs)
+
+	if perfect then
+		self.char:shake(1.2)
+		self.hud:feedback("PERFECT")
+	else
+		self.hud:feedback("SPIKE")
+	end
+	return true
+end
+
+function ActionController:doBlock()
+	if self.char:isGrounded() then
+		return
+	end
+	local hrp = self.char.hrp
+	if math.abs(hrp.Position.Z) > 3.5 then
+		return
+	end
+	self.blockUntil = os.clock() + 0.6
+	self.hud:feedback("BLOCK READY")
+end
+
+function ActionController:doDive()
+	local dir = self:aimFlat()
+	local humanoid = self.char.humanoid
+	if humanoid and humanoid.MoveDirection.Magnitude > 0.1 then
+		local m = humanoid.MoveDirection
+		dir = Vector3.new(m.X, 0, m.Z).Unit
+	end
+	if self.char:dive(dir) then
+		self.divingUntil = os.clock() + 0.35
+		self.hud:feedback("DIVE")
+	end
+end
+
+-- ===== Input entry points =====
+
+function ActionController:onLMBDown()
+	if self.char:isGrounded() then
+		self.charging = true
+		self.power = 0
+		self.chargeDir = 1
+	else
+		self:trySpike(true)
+	end
+end
+
+function ActionController:onLMBUp()
+	if self.charging then
+		self.charging = false
+		local power = self.power
+		self.power = 0
+		self:tryBump(power, true)
+	end
+end
+
+function ActionController:onQ()
+	if self.char:isGrounded() then
+		self:trySet(true)
+	else
+		self:doBlock()
+	end
+end
+
+function ActionController:onE()
+	self:tryJumpSet(true)
+end
+
+function ActionController:onCtrl()
+	if self.char:isGrounded() then
+		self:doDive()
+	end
+end
+
+-- ===== Per-frame =====
+
+function ActionController:updateBuffered()
+	local b = self.buffered
+	if not b then
+		return
+	end
+	if os.clock() - b.time > PhysicsConfig.InputBuffer then
+		self.buffered = nil
+		return
+	end
+	local ok = false
+	if b.kind == "spike" then
+		ok = self:trySpike(false)
+	elseif b.kind == "set" then
+		ok = self:trySet(false)
+	elseif b.kind == "jumpset" then
+		ok = self:tryJumpSet(false)
+	elseif b.kind == "bump" then
+		ok = self:tryBump(b.power, false)
+	end
+	if ok then
+		self.buffered = nil
+	end
+end
+
+function ActionController:updateBlock()
+	if os.clock() >= self.blockUntil or not self.char.hrp then
+		return
+	end
+	local bp = self.ball:getPos()
+	local vel = self.ball:getVel()
+	local p = self.char.hrp.Position
+	local playerSide = (p.Z < 0) and -1 or 1
+	local incoming = (playerSide == -1 and vel.Z < 0) or (playerSide == 1 and vel.Z > 0)
+
+	if incoming
+		and math.abs(bp.Z) < 2.5
+		and math.abs(bp.X - p.X) < HIT.BlockX
+		and bp.Y > NET_TOP - 1.5
+		and bp.Y < NET_TOP + 6
+	then
+		self.ball:applyHit(Vector3.new(0, -7, playerSide * -12), Vector3.new(), 1.1)
+		self.char:shake(0.8)
+		self.hud:feedback("BLOCK!")
+		self.blockUntil = 0
+	end
+end
+
+function ActionController:updateDive()
+	if os.clock() >= self.divingUntil or not self.char.hrp then
+		return
+	end
+	local bp = self.ball:getPos()
+	local p = self.char.hrp.Position
+	if (bp - p).Magnitude <= HIT.Dive and bp.Y < C.FloorY + 4 then
+		local netSign = (p.Z < 0) and 1 or -1
+		self.ball:applyHit(Vector3.new(0, 30, -netSign * 6), Vector3.new(), 1)
+		self.divingUntil = 0
+		self.hud:feedback("NICE SAVE")
+	end
+end
+
+function ActionController:update(dt)
+	if self.charging then
+		self.power = self.power + PhysicsConfig.ChargeSpeed * dt * self.chargeDir
+		if self.power >= 1 then
+			self.power = 1
+			self.chargeDir = -1
+		elseif self.power <= 0 then
+			self.power = 0
+			self.chargeDir = 1
+		end
+		self.hud:setPower(self.power, true)
+	else
+		self.hud:setPower(0, false)
+	end
+
+	self:updateBuffered()
+	self:updateBlock()
+	self:updateDive()
+end
+
+return ActionController

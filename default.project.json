@@ -7,13 +7,16 @@
       "$className": "ReplicatedStorage",
       "Config": {
         "$path": "src/config"
+      },
+      "Core": {
+        "$path": "src/core"
       }
     },
 
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "Core": {
-        "$path": "src/core"
+      "Server": {
+        "$path": "src/server"
       }
     },
 
@@ -22,15 +25,15 @@
       "$properties": {
         "CameraMaxZoomDistance": 60,
         "CameraMinZoomDistance": 4,
-        "CharacterWalkSpeed": 18,
-        "CharacterJumpPower": 55,
-        "EnableMouseLockOption": false,
+        "CharacterWalkSpeed": 16,
+        "CharacterJumpPower": 50,
+        "EnableMouseLockOption": true,
         "AutoJumpEnabled": false
       },
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "UI": {
-          "$path": "src/ui"
+        "Client": {
+          "$path": "src/client"
         }
       }
     },
@@ -38,7 +41,7 @@
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Ambient": [0.32, 0.34, 0.42],
+        "Ambient": [0.35, 0.38, 0.46],
         "OutdoorAmbient": [0.5, 0.52, 0.62],
         "Brightness": 2.2,
         "ClockTime": 14.5,
@@ -70,8 +73,8 @@
       "SpawnLocation": {
         "$className": "SpawnLocation",
         "$properties": {
-          "Size": [8, 1, 8],
-          "Position": [0, 0.9, -62],
+          "Size": [6, 1, 6],
+          "Position": [0, 3, -16],
           "Anchored": true,
           "CanCollide": true,
           "Material": "SmoothPlastic",

@@ -3,9 +3,9 @@
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
-        <R>0.32</R>
-        <G>0.34</G>
-        <B>0.42</B>
+        <R>0.35</R>
+        <G>0.38</G>
+        <B>0.46</B>
       </Color3>
       <float name="Brightness">2.2</float>
       <float name="ClockTime">14.5</float>
@@ -29,639 +29,230 @@
       </Properties>
       <Item class="ModuleScript" referent="3">
         <Properties>
-          <string name="Name">AbilitiesConfig</string>
+          <string name="Name">DefaultStats</string>
           <string name="Source"><![CDATA[--!nolint
--- All 14 abilities. `effect` is the keyword the AbilityHandler maps to behaviour.
+-- Base player stats (0-100). Phase 3 Styles will override these values.
 
-local AbilitiesConfig = {}
+local DefaultStats = {}
 
-AbilitiesConfig.Abilities = {
-	-- Common (3)
-	{ id = "rollingthunder", name = "Rolling Thunder", rarity = "Common",
-		desc = "High-speed super dive that covers extra distance to cleanly bump hard spikes.",
-		effect = "dive", limited = false },
-	{ id = "supersprint", name = "Super Sprint", rarity = "Common",
-		desc = "Temporary burst of movement speed for fast court repositioning.",
-		effect = "speed", limited = false },
-	{ id = "teamspirit", name = "Team Spirit", rarity = "Common",
-		desc = "Temporary movement-speed aura applied to the whole team.",
-		effect = "teamSpeed", limited = false },
-
-	-- Rare (2)
-	{ id = "boomjump", name = "Boom Jump", rarity = "Rare",
-		desc = "Massively increases the height of your next jump.",
-		effect = "jump", limited = false },
-	{ id = "moonball", name = "Moonball", rarity = "Rare",
-		desc = "Next bump launches the ball extremely high so it drops steeply into the backcourt.",
-		effect = "moonball", limited = false },
-
-	-- Legendary (2)
-	{ id = "steelblock", name = "Steel Block", rarity = "Legendary",
-		desc = "Enhances block hitbox and downward reflection; counters Shield Breaker.",
-		effect = "block", limited = false },
-	{ id = "zerogravity", name = "Zero Gravity Set", rarity = "Legendary",
-		desc = "Ground-only set that hangs in mid-air with near-zero gravity.",
-		effect = "zeroGrav", limited = false },
-
-	-- Godly (3)
-	{ id = "curvespike", name = "Curve Spike", rarity = "Godly",
-		desc = "Next spike or serve bends strongly using A/S/D tilt.",
-		effect = "curve", limited = false },
-	{ id = "divinestrength", name = "Divine Strength", rarity = "Godly",
-		desc = "Massive raw spike/serve power for a short duration.",
-		effect = "power", limited = false },
-	{ id = "redirectionjump", name = "Redirection Jump", rarity = "Godly",
-		desc = "Mid-air directional jump to spike at any angle.",
-		effect = "redirect", limited = false },
-
-	-- Secret (4: 3 permanent + 1 limited)
-	{ id = "extratouch", name = "Extra Touch", rarity = "Secret",
-		desc = "Grants an extra team touch without a 3-touch violation.",
-		effect = "extra", limited = false },
-	{ id = "magneticpull", name = "Magnetic Pull", rarity = "Secret",
-		desc = "Pulls a nearby ball directly toward you for an emergency save.",
-		effect = "pull", limited = false },
-	{ id = "shieldbreaker", name = "Shield Breaker", rarity = "Secret",
-		desc = "Next spike pierces straight through normal blocks.",
-		effect = "breaker", limited = false },
-	{ id = "leadfeet", name = "Lead Feet", rarity = "Secret",
-		desc = "Airborne: instantly cancels momentum and drops you to the ground.",
-		effect = "leadFeet", limited = true },
+DefaultStats.BASE = {
+	speed = 50,
+	jump = 50,
+	spike = 50,
+	bump = 50,
+	set = 50,
+	dive = 50,
+	block = 50,
+	tilt = 50,
 }
 
-function AbilitiesConfig.getAbility(id)
-	for _, ability in ipairs(AbilitiesConfig.Abilities) do
-		if ability.id == id then
-			return ability
-		end
+function DefaultStats.new()
+	local stats = {}
+	for key, value in pairs(DefaultStats.BASE) do
+		stats[key] = value
 	end
-	return AbilitiesConfig.Abilities[1]
+	return stats
 end
 
-function AbilitiesConfig.getAbilityByName(name)
-	for _, ability in ipairs(AbilitiesConfig.Abilities) do
-		if ability.name == name then
-			return ability
-		end
-	end
-	return nil
+-- Derived movement values from stats.
+function DefaultStats.walkSpeed(stats)
+	return 12 + stats.speed * 0.08 -- 50 -> 16, 100 -> 20
 end
 
-return AbilitiesConfig
+function DefaultStats.jumpPower(stats)
+	return 30 + stats.jump * 0.4 -- 50 -> 50, 100 -> 70
+end
+
+return DefaultStats
 ]]></string>
         </Properties>
       </Item>
       <Item class="ModuleScript" referent="4">
         <Properties>
-          <string name="Name">GachaTables</string>
+          <string name="Name">PhysicsConfig</string>
           <string name="Source"><![CDATA[--!nolint
--- Gacha economy tables: spin costs, odds and pity counters.
+-- Phase 1 physics constants. Tune everything here.
 
-local GachaTables = {}
+local PhysicsConfig = {}
 
-GachaTables.Costs = {
-	styleNormal = 100, -- yen
-	abilityNormal = 250, -- yen
-	lucky = 40, -- gems
+PhysicsConfig.Gravity = 196.2
+PhysicsConfig.BallRadius = 1.0
+PhysicsConfig.Drag = 0.0015 -- linear air drag coefficient (per second)
+PhysicsConfig.Restitution = 0.65
+PhysicsConfig.Friction = 0.7
+PhysicsConfig.MagnusK = 0.03 -- Magnus force coefficient (curve/spin)
+
+PhysicsConfig.Court = {
+	Length = 60, -- along Z
+	Width = 30, -- along X
+	NetHeight = 7.5,
+	AttackLine = 9, -- distance from net to the 3m line
+	FloorY = 0.25,
+	NetHalfThickness = 0.22,
+	TapeHeight = 0.4,
+	ServeZoneDepth = 6,
 }
 
-GachaTables.Pity = {
-	normal = 50, -- every 50 normal spins -> Legendary (~95%) / Godly (~5%)
-	secret = 200, -- every 200 lucky spins -> Secret
-	ultra = 400, -- every 400 lucky spins -> Ultra/Evo
+-- Action hit volumes (studs, spherical unless noted).
+PhysicsConfig.Hitbox = {
+	Bump = 9,
+	Set = 8,
+	Spike = 7,
+	Dive = 5,
+	JumpSet = 8,
+	BlockX = 6.5,
+	BlockZ = 4,
 }
 
--- Normal style spin pool (weighted).
-GachaTables.StyleNormalOdds = {
-	{ rarity = "Common", weight = 62.49 },
-	{ rarity = "Rare", weight = 30 },
-	{ rarity = "Legendary", weight = 5 },
-	{ rarity = "Godly", weight = 2 },
-	{ rarity = "Secret", weight = 0.5 },
-	{ rarity = "Ultra", weight = 0.01 },
-}
+PhysicsConfig.InputBuffer = 0.12 -- seconds
+PhysicsConfig.FixedDt = 1 / 60
+PhysicsConfig.ChargeSpeed = 1.4 -- power bar fill/oscillation speed
 
--- Lucky spin pool (removes Common, higher rates).
-GachaTables.StyleLuckyOdds = {
-	{ rarity = "Rare", weight = 40 },
-	{ rarity = "Legendary", weight = 30 },
-	{ rarity = "Godly", weight = 20 },
-	{ rarity = "Secret", weight = 8 },
-	{ rarity = "Ultra", weight = 1.5 },
-	{ rarity = "Evo", weight = 0.5 },
-}
-
--- Ability spin pool.
-GachaTables.AbilityOdds = {
-	{ rarity = "Common", weight = 60 },
-	{ rarity = "Rare", weight = 25 },
-	{ rarity = "Legendary", weight = 10 },
-	{ rarity = "Godly", weight = 4 },
-	{ rarity = "Secret", weight = 1 },
-}
-
-GachaTables.XpByRarity = {
-	Common = 10,
-	Rare = 25,
-	Legendary = 150,
-	Godly = 400,
-	Secret = 1000,
-	Ultra = 2500,
-	Evo = 5000,
-}
-
-return GachaTables
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="5">
-        <Properties>
-          <string name="Name">Shared</string>
-          <string name="Source"><![CDATA[--!nolint
--- Shared game constants: rarities, court, match rules, ranks, codes and hitbox
--- tuning. Require from both the server and the client.
-
-local Shared = {}
-
-Shared.GameName = "VOLLEYBALL LEGENDS"
-Shared.DataStoreName = "VolleyballLegends_v2"
-
--- Court geometry (studs). Court runs along Z, net at Z=0.
-Shared.CourtLength = 60
-Shared.CourtWidth = 30
-Shared.NetHeight = 7.5
-Shared.BallRadius = 1.0
-Shared.Gravity = 196.2
-
--- Match rules.
-Shared.TargetScore = 25
-Shared.WinBy = 2
-Shared.MatchDuration = 300 -- optional time cap (seconds); 0 = disabled
-Shared.MaxPlayersPerTeam = 6
-Shared.AutoBalanceThreshold = 2 -- force to lesser side when teams differ by this
-
--- Hitbox / contact tuning.
-Shared.HitReach = 12
-Shared.BlockReachX = 5
-Shared.BlockReachZ = 4
-
--- Height of the court playing surface. Ball floor = CourtTop + BallRadius.
-Shared.CourtTop = 0.17
-
-Shared.Rarities = {
-	Common = Color3.fromRGB(178, 190, 205),
-	Rare = Color3.fromRGB(96, 224, 132),
-	Legendary = Color3.fromRGB(255, 192, 64),
-	Godly = Color3.fromRGB(255, 84, 84),
-	Secret = Color3.fromRGB(255, 255, 255),
-	Ultra = Color3.fromRGB(255, 215, 0),
-	Evo = Color3.fromRGB(120, 240, 255),
-}
-
-Shared.RarityOrder = { "Common", "Rare", "Legendary", "Godly", "Secret", "Ultra", "Evo" }
-
-Shared.Roles = { "Spiker", "Setter", "Blocker", "Libero", "Server", "All-Rounder" }
-
-Shared.Ranks = {
-	{ name = "Bronze", minRp = 0 },
-	{ name = "Silver", minRp = 400 },
-	{ name = "Gold", minRp = 1000 },
-	{ name = "Diamond", minRp = 2200 },
-	{ name = "Legend", minRp = 4000 },
-}
-
-Shared.Level = {
-	xpForLevel = function(level)
-		return math.floor(100 * (level ^ 1.5) + 50)
-	end,
-}
-
-Shared.MatchReward = {
-	winYen = 200,
-	loseYen = 75,
-	mvpYen = 100,
-	xpPerPoint = 6,
-	rpWin = 28,
-	rpLoss = 14,
-}
-
-Shared.Codes = {
-	UPDATE_965 = 500,
-	RIKU_REWORK = 500,
-	NEW_CHAT_BUBBLES = 300,
-	LEGEND = 500,
-	VOLLEYBALL = 250,
-	SPIKE = 1000,
-	AKARI = 500,
-	ACE = 1500,
-}
-
-Shared.Level15Gate = 15 -- unlocks Ranked, codes and Secret/Ultra/Evo pools
-
-function Shared.rarityColor(rarity)
-	return Shared.Rarities[rarity] or Shared.Rarities.Common
-end
-
-function Shared.getRank(rp)
-	local rank = Shared.Ranks[1]
-	for _, r in ipairs(Shared.Ranks) do
-		if rp >= r.minRp then
-			rank = r
-		end
-	end
-	return rank
-end
-
-return Shared
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="6">
-        <Properties>
-          <string name="Name">StylesConfig</string>
-          <string name="Source"><![CDATA[--!nolint
--- All 45 styles. Stats are 0-100 (Secret/Ultra/Evo may exceed 100).
--- `special` is the Style-specific mechanic (Secret/Ultra/Evo); otherwise the style
--- uses the player's equipped Ability.
-
-local StylesConfig = {}
-
-StylesConfig.Styles = {
-	-- ===== Common (6) =====
-	{ id = "hinto", name = "Hinto", rarity = "Common", role = "All-Rounder",
-		spike = 50, block = 50, bump = 50, dive = 50, jump = 50, serve = 50, set = 50, speed = 50, tilt = 50,
-		special = nil, color = Color3.fromRGB(120, 200, 255) },
-	{ id = "hakochi", name = "Hakochi", rarity = "Common", role = "Blocker",
-		spike = 40, block = 75, bump = 45, dive = 35, jump = 70, serve = 35, set = 40, speed = 35, tilt = 45,
-		special = nil, color = Color3.fromRGB(96, 200, 150) },
-	{ id = "tonkura", name = "Tonkura", rarity = "Common", role = "Spiker",
-		spike = 70, block = 35, bump = 45, dive = 40, jump = 60, serve = 40, set = 40, speed = 45, tilt = 55,
-		special = nil, color = Color3.fromRGB(255, 170, 90) },
-	{ id = "kishoti", name = "Kishoti", rarity = "Common", role = "Libero",
-		spike = 35, block = 65, bump = 70, dive = 65, jump = 40, serve = 45, set = 40, speed = 55, tilt = 45,
-		special = nil, color = Color3.fromRGB(140, 180, 240) },
-	{ id = "sagumi", name = "Sagumi", rarity = "Common", role = "Setter",
-		spike = 55, block = 45, bump = 50, dive = 45, jump = 50, serve = 55, set = 70, speed = 55, tilt = 60,
-		special = nil, color = Color3.fromRGB(170, 220, 130) },
-	{ id = "yachikusai", name = "Yachikusai", rarity = "Common", role = "Server",
-		spike = 45, block = 70, bump = 45, dive = 40, jump = 55, serve = 75, set = 40, speed = 45, tilt = 55,
-		special = nil, color = Color3.fromRGB(255, 200, 120) },
-
-	-- ===== Rare (4) =====
-	{ id = "imaezi", name = "Imaezi", rarity = "Rare", role = "Spiker",
-		spike = 78, block = 50, bump = 55, dive = 55, jump = 82, serve = 70, set = 50, speed = 60, tilt = 60,
-		special = nil, color = Color3.fromRGB(96, 224, 132) },
-	{ id = "ninyoku", name = "Ninyoku", rarity = "Rare", role = "Libero",
-		spike = 40, block = 45, bump = 80, dive = 78, jump = 50, serve = 55, set = 55, speed = 75, tilt = 50,
-		special = nil, color = Color3.fromRGB(120, 200, 180) },
-	{ id = "tsuchiro", name = "Tsuchiro", rarity = "Rare", role = "Blocker",
-		spike = 50, block = 85, bump = 60, dive = 45, jump = 75, serve = 50, set = 45, speed = 50, tilt = 50,
-		special = nil, color = Color3.fromRGB(150, 170, 110) },
-	{ id = "oyatsu", name = "Oyatsu", rarity = "Rare", role = "Setter",
-		spike = 50, block = 45, bump = 60, dive = 55, jump = 55, serve = 60, set = 82, speed = 72, tilt = 65,
-		special = nil, color = Color3.fromRGB(255, 180, 200) },
-
-	-- ===== Legendary (7) =====
-	{ id = "azmei", name = "Azmei", rarity = "Legendary", role = "Server",
-		spike = 82, block = 55, bump = 60, dive = 55, jump = 78, serve = 92, set = 55, speed = 70, tilt = 65,
-		special = nil, color = Color3.fromRGB(255, 192, 64) },
-	{ id = "kozei", name = "Kozei", rarity = "Legendary", role = "Spiker",
-		spike = 86, block = 75, bump = 60, dive = 55, jump = 85, serve = 80, set = 55, speed = 70, tilt = 60,
-		special = nil, color = Color3.fromRGB(255, 160, 90) },
-	{ id = "uchikai", name = "Uchikai", rarity = "Legendary", role = "Spiker",
-		spike = 92, block = 50, bump = 55, dive = 55, jump = 88, serve = 75, set = 50, speed = 72, tilt = 65,
-		special = nil, color = Color3.fromRGB(255, 120, 100) },
-	{ id = "kyoshin", name = "Kyoshin", rarity = "Legendary", role = "Setter",
-		spike = 55, block = 50, bump = 70, dive = 60, jump = 60, serve = 68, set = 92, speed = 80, tilt = 70,
-		special = nil, color = Color3.fromRGB(160, 180, 255) },
-	{ id = "sazuroku", name = "Sazuroku", rarity = "Legendary", role = "Libero",
-		spike = 60, block = 60, bump = 88, dive = 85, jump = 60, serve = 65, set = 70, speed = 78, tilt = 55,
-		special = nil, color = Color3.fromRGB(120, 200, 220) },
-	{ id = "yokai", name = "Yokai", rarity = "Legendary", role = "Blocker",
-		spike = 55, block = 94, bump = 55, dive = 50, jump = 88, serve = 55, set = 50, speed = 60, tilt = 50,
-		special = nil, color = Color3.fromRGB(180, 140, 255) },
-	{ id = "yomosuke", name = "Yomosuke", rarity = "Legendary", role = "All-Rounder",
-		spike = 80, block = 70, bump = 75, dive = 70, jump = 78, serve = 78, set = 72, speed = 75, tilt = 65,
-		special = nil, color = Color3.fromRGB(200, 220, 140) },
-
-	-- ===== Godly (4) =====
-	{ id = "bakuri", name = "Bakuri", rarity = "Godly", role = "Spiker",
-		spike = 96, block = 82, bump = 60, dive = 60, jump = 98, serve = 85, set = 55, speed = 78, tilt = 70,
-		special = nil, color = Color3.fromRGB(255, 84, 84) },
-	{ id = "hirakumi", name = "Hirakumi", rarity = "Godly", role = "Blocker",
-		spike = 60, block = 100, bump = 60, dive = 50, jump = 92, serve = 60, set = 52, speed = 50, tilt = 50,
-		special = nil, color = Color3.fromRGB(255, 120, 140) },
-	{ id = "kyamo", name = "Kyamo", rarity = "Godly", role = "Setter",
-		spike = 62, block = 55, bump = 82, dive = 72, jump = 70, serve = 85, set = 100, speed = 84, tilt = 75,
-		special = nil, color = Color3.fromRGB(180, 120, 255) },
-	{ id = "okazu", name = "Okazu", rarity = "Godly", role = "Setter",
-		spike = 70, block = 55, bump = 80, dive = 70, jump = 72, serve = 96, set = 96, speed = 82, tilt = 75,
-		special = nil, color = Color3.fromRGB(255, 150, 60) },
-
-	-- ===== Secret (20) =====
-	{ id = "tshinto", name = "Timeskip Hinto", rarity = "Secret", role = "Spiker",
-		spike = 100, block = 80, bump = 80, dive = 85, jump = 105, serve = 90, set = 80, speed = 100, tilt = 80,
-		special = "Timeskip", color = Color3.fromRGB(180, 255, 220) },
-	{ id = "tskyamo", name = "Timeskip Kyamo", rarity = "Secret", role = "Setter",
-		spike = 65, block = 60, bump = 88, dive = 80, jump = 80, serve = 88, set = 110, speed = 90, tilt = 85,
-		special = "Super Set", color = Color3.fromRGB(200, 140, 255) },
-	{ id = "tsokazu", name = "Timeskip Okazu", rarity = "Secret", role = "Server",
-		spike = 80, block = 60, bump = 82, dive = 75, jump = 80, serve = 110, set = 100, speed = 85, tilt = 85,
-		special = "Rainbow Serve", color = Color3.fromRGB(255, 130, 70) },
-	{ id = "twins", name = "The Twins", rarity = "Secret", role = "All-Rounder",
-		spike = 90, block = 88, bump = 85, dive = 82, jump = 88, serve = 100, set = 100, speed = 88, tilt = 85,
-		special = "Form Switch", color = Color3.fromRGB(255, 215, 0) },
-	{ id = "sanju", name = "Sanju", rarity = "Secret", role = "Spiker",
-		spike = 100, block = 70, bump = 78, dive = 78, jump = 90, serve = 85, set = 70, speed = 88, tilt = 110,
-		special = "Tilt", color = Color3.fromRGB(160, 220, 255) },
-	{ id = "jinko", name = "Jinko", rarity = "Secret", role = "Spiker",
-		spike = 95, block = 62, bump = 75, dive = 78, jump = 92, serve = 100, set = 70, speed = 88, tilt = 100,
-		special = "Curve", color = Color3.fromRGB(255, 190, 80) },
-	{ id = "kazana", name = "Kazana", rarity = "Secret", role = "Spiker",
-		spike = 100, block = 60, bump = 85, dive = 78, jump = 110, serve = 90, set = 65, speed = 85, tilt = 80,
-		special = "Super Jump", color = Color3.fromRGB(255, 170, 80) },
-	{ id = "kijo", name = "Kijo", rarity = "Secret", role = "Spiker",
-		spike = 98, block = 60, bump = 75, dive = 78, jump = 90, serve = 88, set = 68, speed = 86, tilt = 105,
-		special = "Super Tilt", color = Color3.fromRGB(255, 210, 90) },
-	{ id = "hidari", name = "Hidari", rarity = "Secret", role = "Spiker",
-		spike = 97, block = 65, bump = 78, dive = 75, jump = 90, serve = 85, set = 70, speed = 85, tilt = 88,
-		special = "Front Row", color = Color3.fromRGB(255, 120, 110) },
-	{ id = "kisuki", name = "Kisuki", rarity = "Secret", role = "Libero",
-		spike = 55, block = 60, bump = 95, dive = 100, jump = 65, serve = 70, set = 78, speed = 92, tilt = 60,
-		special = "Charged Dive", color = Color3.fromRGB(120, 220, 190) },
-	{ id = "kumo", name = "Kumo", rarity = "Secret", role = "Libero",
-		spike = 55, block = 55, bump = 100, dive = 90, jump = 70, serve = 72, set = 82, speed = 88, tilt = 60,
-		special = "Moonball Bump", color = Color3.fromRGB(170, 200, 255) },
-	{ id = "feiko", name = "Feiko", rarity = "Secret", role = "Setter",
-		spike = 70, block = 55, bump = 80, dive = 75, jump = 78, serve = 80, set = 100, speed = 88, tilt = 80,
-		special = "Dump Set", color = Color3.fromRGB(255, 160, 190) },
-	{ id = "mikage", name = "Mikage", rarity = "Secret", role = "Blocker",
-		spike = 70, block = 100, bump = 70, dive = 80, jump = 88, serve = 75, set = 70, speed = 82, tilt = 70,
-		special = "Ghost Arms", color = Color3.fromRGB(200, 170, 255) },
-	{ id = "ibara", name = "Ibara", rarity = "Secret", role = "Blocker",
-		spike = 75, block = 98, bump = 70, dive = 70, jump = 85, serve = 75, set = 65, speed = 80, tilt = 65,
-		special = "Vine Wall", color = Color3.fromRGB(90, 190, 120) },
-	{ id = "mamori", name = "Mamori", rarity = "Secret", role = "Blocker",
-		spike = 72, block = 100, bump = 72, dive = 72, jump = 86, serve = 75, set = 68, speed = 82, tilt = 68,
-		special = "Parry", color = Color3.fromRGB(255, 132, 186) },
-	{ id = "yogan", name = "Yogan", rarity = "Secret", role = "All-Rounder",
-		spike = 98, block = 75, bump = 75, dive = 75, jump = 92, serve = 92, set = 75, speed = 85, tilt = 78,
-		special = "Rage", color = Color3.fromRGB(255, 70, 70) },
-	{ id = "taichou", name = "Taichou", rarity = "Secret", role = "All-Rounder",
-		spike = 85, block = 80, bump = 92, dive = 82, jump = 82, serve = 95, set = 95, speed = 85, tilt = 82,
-		special = "Captain", color = Color3.fromRGB(255, 220, 130) },
-	{ id = "riku", name = "Riku", rarity = "Secret", role = "All-Rounder",
-		spike = 88, block = 78, bump = 85, dive = 92, jump = 95, serve = 85, set = 80, speed = 95, tilt = 82,
-		special = "Agility", color = Color3.fromRGB(150, 170, 220) },
-	{ id = "roketto", name = "Roketto", rarity = "Secret", role = "Spiker",
-		spike = 100, block = 70, bump = 75, dive = 80, jump = 100, serve = 100, set = 68, speed = 95, tilt = 85,
-		special = "Rocket", color = Color3.fromRGB(90, 220, 240) },
-	{ id = "shiro", name = "Shiro", rarity = "Secret", role = "All-Rounder",
-		spike = 88, block = 82, bump = 90, dive = 85, jump = 85, serve = 90, set = 90, speed = 88, tilt = 88,
-		special = "Precision", color = Color3.fromRGB(240, 240, 255) },
-
-	-- ===== Ultra (3) =====
-	{ id = "akari", name = "Akari", rarity = "Ultra", role = "All-Rounder",
-		spike = 95, block = 80, bump = 88, dive = 90, jump = 100, serve = 92, set = 85, speed = 100, tilt = 90,
-		special = "Dash", color = Color3.fromRGB(86, 162, 255) },
-	{ id = "hakka", name = "Hakka", rarity = "Ultra", role = "Setter",
-		spike = 75, block = 70, bump = 92, dive = 85, jump = 85, serve = 88, set = 110, speed = 95, tilt = 90,
-		special = "Clone", color = Color3.fromRGB(90, 230, 210) },
-	{ id = "ronin", name = "Ronin", rarity = "Ultra", role = "Spiker",
-		spike = 115, block = 82, bump = 78, dive = 78, jump = 105, serve = 100, set = 70, speed = 92, tilt = 90,
-		special = "Mastery", color = Color3.fromRGB(255, 90, 90) },
-
-	-- ===== Evo (1) =====
-	{ id = "encho", name = "Encho", rarity = "Evo", role = "All-Rounder",
-		spike = 105, block = 100, bump = 90, dive = 90, jump = 105, serve = 95, set = 95, speed = 100, tilt = 92,
-		special = "Stretch", color = Color3.fromRGB(120, 240, 255) },
-}
-
-StylesConfig.STAT_NAMES = { "Spike", "Block", "Bump", "Dive", "Jump", "Serve", "Set", "Speed", "Tilt" }
-
-function StylesConfig.getStyle(id)
-	for _, style in ipairs(StylesConfig.Styles) do
-		if style.id == id then
-			return style
-		end
-	end
-	return StylesConfig.Styles[1]
-end
-
-function StylesConfig.stylesOfRarity(rarity)
-	local list = {}
-	for _, style in ipairs(StylesConfig.Styles) do
-		if style.rarity == rarity then
-			table.insert(list, style)
-		end
-	end
-	return list
-end
-
-return StylesConfig
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="7">
-        <Properties>
-          <string name="Name">Util</string>
-          <string name="Source"><![CDATA[--!nolint
--- Number formatting and small shared helpers.
-
-local Util = {}
-
-local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
-
-function Util.formatNumber(value)
-	local n = tonumber(value) or 0
-	if n ~= n then
-		return "0"
-	end
-	if n < 0 then
-		return "-" .. Util.formatNumber(-n)
-	end
-	if n < 1000 then
-		if n == math.floor(n) then
-			return tostring(math.floor(n))
-		end
-		return string.format("%.1f", n)
-	end
-
-	local index = 0
-	while n >= 1000 and index < #SUFFIXES - 1 do
-		n = n / 1000
-		index = index + 1
-	end
-	if n >= 999.95 and index < #SUFFIXES - 1 then
-		n = n / 1000
-		index = index + 1
-	end
-
-	if n >= 100 then
-		return string.format("%d%s", math.floor(n + 0.5), SUFFIXES[index + 1])
-	elseif n >= 10 then
-		return string.format("%.1f%s", n, SUFFIXES[index + 1])
-	end
-	return string.format("%.2f%s", n, SUFFIXES[index + 1])
-end
-
-function Util.formatCash(value)
-	return "$" .. Util.formatNumber(value)
-end
-
-function Util.round(value)
-	return math.floor((tonumber(value) or 0) + 0.5)
-end
-
-function Util.clamp(value, min, max)
-	if value < min then
-		return min
-	end
-	if value > max then
-		return max
-	end
-	return value
-end
-
-return Util
+return PhysicsConfig
 ]]></string>
         </Properties>
       </Item>
     </Item>
-  </Item>
-  <Item class="ServerScriptService" referent="8">
-    <Properties>
-      <string name="Name">ServerScriptService</string>
-    </Properties>
-    <Item class="Folder" referent="9">
+    <Item class="Folder" referent="5">
       <Properties>
         <string name="Name">Core</string>
       </Properties>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="6">
         <Properties>
           <string name="Name">BallPhysics</string>
           <string name="Source"><![CDATA[--!nolint
--- Server-authoritative ball physics. Single source of truth for how the ball
--- moves, so every hit type and ability drives the SAME code path.
+-- Custom deterministic ball physics. Pure math so it can run on client (solo)
+-- or later on the server (multiplayer) unchanged.
 --
--- Trajectory model:
---   * A "launch" sets a ballistic velocity from A to B over a fixed time.
---   * `extraDown`  -> added constant downward acceleration (topspin drop on spikes).
---   * `curve`      -> constant lateral acceleration (bends the ball sideways).
---   * `float`      -> sinusoidal lateral acceleration (no-spin wobble / float serve).
---
--- This keeps each ability a small, tunable set of numbers rather than bespoke code.
+-- State: { pos, vel, spin, gravityScale, grounded }
+--   * spin is an angular-velocity vector used for the Magnus curve.
+--   * gravityScale lets hits be floaty (sets ~0.8) or heavy (spikes ~1.25).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
 
 local BallPhysics = {}
 
-BallPhysics.Gravity = 196.2
-BallPhysics.FIXED_DT = 1 / 60
+local G = PhysicsConfig.Gravity
 
--- Compute the launch velocity to fly from `from` to `to` in `time` seconds,
--- accounting for a constant extra downward acceleration `extraDown`.
-function BallPhysics.arcVelocity(from, to, time, extraDown)
-	if time <= 0 then
+function BallPhysics.newState(pos)
+	return {
+		pos = pos or Vector3.new(),
+		vel = Vector3.new(),
+		spin = Vector3.new(),
+		gravityScale = 1,
+		grounded = false,
+	}
+end
+
+-- Ballistic velocity to travel from `from` to `to` in `time` seconds, accounting
+-- for gravityScale. (drag/magnus are ignored here; they add small in-flight tweaks)
+function BallPhysics.arcVelocity(from, to, time, gravityScale)
+	if not time or time <= 0 then
 		time = 0.25
 	end
-	local g = BallPhysics.Gravity + (extraDown or 0)
+	local gs = gravityScale or 1
 	local v = (to - from) / time
-	v = v + Vector3.new(0, 0.5 * g * time, 0)
+	v = v + Vector3.new(0, 0.5 * G * gs * time, 0)
 	return v
 end
 
--- opts: {
---   extraDown = number,  -- topspin/drop acceleration (studs/s^2)
---   curve     = number,  -- lateral acceleration (studs/s^2), 0 = straight
---   float     = number,  -- wobble amplitude (studs/s^2), 0 = none
--- }
-function BallPhysics.launch(ball, from, to, time, opts)
-	opts = opts or {}
-	ball.pos = from
-	ball.vel = BallPhysics.arcVelocity(from, to, time, opts.extraDown or 0)
-	ball.extraDown = opts.extraDown or 0
-	ball.curve = opts.curve or 0
-	ball.float = opts.float or 0
-	ball.floatPhase = 0
-	ball.age = 0
+function BallPhysics.launch(state, from, to, time, gravityScale)
+	state.pos = from
+	state.vel = BallPhysics.arcVelocity(from, to, time, gravityScale)
+	state.gravityScale = gravityScale or 1
+	state.grounded = false
+	return state
 end
 
--- Advance the ball by dt (physics only, no collisions).
-function BallPhysics.step(ball, dt)
-	ball.age = (ball.age or 0) + dt
+-- Apply an explicit velocity (used for bumps/serves where we want direct control).
+function BallPhysics.setVelocity(state, vel, gravityScale)
+	state.vel = vel
+	state.gravityScale = gravityScale or 1
+	state.grounded = false
+end
 
-	-- Gravity + topspin drop.
-	ball.vel = ball.vel - Vector3.new(0, (BallPhysics.Gravity + ball.extraDown) * dt, 0)
+-- Integrate one fixed step.
+function BallPhysics.step(state, dt)
+	-- Gravity.
+	state.vel = state.vel - Vector3.new(0, G * state.gravityScale * dt, 0)
 
-	local horizontal = Vector3.new(ball.vel.X, 0, ball.vel.Z)
-	local speed = horizontal.Magnitude
+	-- Linear drag (only when fast, so slow balls settle naturally).
+	local speed = state.vel.Magnitude
 	if speed > 1 then
-		local perp = Vector3.new(-horizontal.Z, 0, horizontal.X) / speed
-
-		-- Constant lateral curve.
-		if ball.curve ~= 0 then
-			ball.vel = ball.vel + perp * ball.curve * dt
-		end
-
-		-- Float wobble: oscillating lateral acceleration.
-		if ball.float ~= 0 then
-			ball.floatPhase = ball.floatPhase + dt * 8
-			ball.vel = ball.vel + perp * math.sin(ball.floatPhase) * ball.float * dt
-		end
+		local drag = math.clamp(PhysicsConfig.Drag * speed, 0, 0.5)
+		state.vel = state.vel * (1 - drag * dt)
 	end
 
-	ball.pos = ball.pos + ball.vel * dt
+	-- Magnus: a = k * (spin x velocity).
+	if state.spin.Magnitude > 0.05 and speed > 0.5 then
+		local accel = state.spin:Cross(state.vel) * PhysicsConfig.MagnusK
+		state.vel = state.vel + accel * dt
+	end
+
+	state.pos = state.pos + state.vel * dt
 end
 
--- Park the ball (resting, no motion) at a position.
-function BallPhysics.park(ball, pos)
-	ball.pos = pos
-	ball.vel = Vector3.new(0, 0, 0)
-	ball.extraDown = 0
-	ball.curve = 0
-	ball.float = 0
-	ball.floatPhase = 0
-	ball.age = 0
-end
+-- Analytical solve for where the ball crosses the floor (ignores drag/Magnus,
+-- which are small over one flight). O(1), safe to call every frame.
+function BallPhysics.predictLanding(state, floorY, maxTime)
+	local targetY = floorY + PhysicsConfig.BallRadius
+	local y0 = state.pos.Y
+	local vy = state.vel.Y
+	local gs = state.gravityScale or 1
+	local a = 0.5 * G * gs
+	local c = targetY - y0
+	local limit = maxTime or 6
 
--- Estimate where the ball will land (horizontal only), for AI interception.
-function BallPhysics.predictLanding(ball)
-	if ball.vel.Y >= 0 then
-		-- Rising or at apex: crude estimate from horizontal velocity.
-		local horizontal = Vector3.new(ball.vel.X, 0, ball.vel.Z)
-		if horizontal.Magnitude < 0.5 then
-			return ball.pos
+	local t
+	if a < 0.001 then
+		t = limit
+	else
+		local disc = vy * vy - 4 * a * c
+		if disc < 0 then
+			t = limit
+		else
+			local root = math.sqrt(disc)
+			t = (vy + root) / (2 * a)
+			if t < 0 then
+				t = (-vy + root) / (2 * a)
+			end
+			t = math.clamp(t, 0, limit)
 		end
-		local t = math.sqrt((2 * (ball.pos.Y - 1)) / BallPhysics.Gravity) + 0.2
-		return ball.pos + horizontal * t
 	end
 
-	-- Falling: solve remaining time to the floor.
-	local a = 0.5 * BallPhysics.Gravity
-	local b = -ball.vel.Y
-	local c = 1 - ball.pos.Y
-	local disc = b * b - 4 * a * c
-	if disc < 0 then
-		return ball.pos
-	end
-	local t = (-b + math.sqrt(disc)) / (2 * a)
-	t = math.max(0, t)
-	return ball.pos + Vector3.new(ball.vel.X * t, 0, ball.vel.Z * t)
+	return Vector3.new(state.pos.X + state.vel.X * t, targetY, state.pos.Z + state.vel.Z * t), t
 end
 
 return BallPhysics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="7">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="8">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">CourtBuilder</string>
           <string name="Source"><![CDATA[--!nolint
--- Builds the arena court AND a separate lobby. The lobby has teleport plates that
--- send the player to the court; the court has a plate that returns to the lobby.
+-- Builds the indoor stadium court, net assembly and stadium shell for Phase 1.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
 
 local CourtBuilder = {}
 
-local COURT_TOP = 0.17
+local C = PhysicsConfig.Court
+local HALF_L = C.Length / 2
+local HALF_W = C.Width / 2
+local FLOOR = C.FloorY
 
 local function makePart(props, parent)
 	local part = Instance.new("Part")
@@ -676,7 +267,6 @@ local function makePart(props, parent)
 	part.Color = props.color or Color3.fromRGB(240, 240, 240)
 	part.Material = props.material or Enum.Material.SmoothPlastic
 	part.Transparency = props.transparency or 0
-	part.Reflectance = props.reflectance or 0
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	if props.shape then
@@ -686,184 +276,152 @@ local function makePart(props, parent)
 	return part
 end
 
-local function addBillboard(parent, cframe, size, text, color, textSize)
-	local holder = makePart({
-		name = "Sign",
-		size = Vector3.new(0.2, 0.2, 0.2),
-		cframe = cframe,
-		transparency = 1,
-		collide = false,
-		query = false,
-		shadow = false,
-	}, parent)
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "Label"
-	billboard.Size = size
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 400
-	billboard.Parent = holder
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = text
-	label.Font = Enum.Font.GothamBlack
-	label.TextSize = textSize or 24
-	label.TextColor3 = color or Color3.new(1, 1, 1)
-	label.TextStrokeTransparency = 0.3
-	label.TextStrokeColor3 = Color3.new(0, 0, 0)
-	label.Parent = billboard
-
-	return holder
-end
-
 function CourtBuilder.build()
 	local world = Instance.new("Folder")
 	world.Name = "Court"
 	world.Parent = workspace
 
-	local halfLength = 30
-	local halfWidth = 15
-	local netHeight = 7.5
-
-	-- Free-zone border ring (no overlap under the court -> no z-fighting).
+	-- Free-zone border ring.
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "FreeZoneSide",
-			size = Vector3.new(6, 0.2, 72),
-			cframe = CFrame.new(18 * side, COURT_TOP - 0.05, 0),
+			size = Vector3.new(6, 0.2, C.Length + 12),
+			cframe = CFrame.new((HALF_W + 3) * side, FLOOR - 0.1, 0),
+			color = Color3.fromRGB(46, 104, 118),
+			material = Enum.Material.SmoothPlastic,
+		}, world)
+		makePart({
+			name = "FreeZoneEnd",
+			size = Vector3.new(C.Width + 12, 0.2, 6),
+			cframe = CFrame.new(0, FLOOR - 0.1, (HALF_L + 3) * side),
 			color = Color3.fromRGB(46, 104, 118),
 			material = Enum.Material.SmoothPlastic,
 		}, world)
 	end
-	for _, side in ipairs({ -1, 1 }) do
-		makePart({
-			name = "ServeZone",
-			size = Vector3.new(42, 0.2, 6),
-			cframe = CFrame.new(0, COURT_TOP - 0.05, 33 * side),
-			color = side < 0 and Color3.fromRGB(64, 104, 138) or Color3.fromRGB(150, 90, 76),
-			material = Enum.Material.SmoothPlastic,
-		}, world)
-	end
 
-	-- Playing surface.
+	-- Playing surface (home = cool, away = warm).
 	makePart({
 		name = "CourtHome",
-		size = Vector3.new(30, 0.2, 30),
-		cframe = CFrame.new(0, COURT_TOP - 0.1, -15),
+		size = Vector3.new(C.Width, 0.2, HALF_L),
+		cframe = CFrame.new(0, FLOOR - 0.1, -HALF_L / 2),
 		color = Color3.fromRGB(96, 148, 196),
 		material = Enum.Material.WoodPlanks,
 	}, world)
 	makePart({
 		name = "CourtAway",
-		size = Vector3.new(30, 0.2, 30),
-		cframe = CFrame.new(0, COURT_TOP - 0.1, 15),
+		size = Vector3.new(C.Width, 0.2, HALF_L),
+		cframe = CFrame.new(0, FLOOR - 0.1, HALF_L / 2),
 		color = Color3.fromRGB(206, 118, 82),
 		material = Enum.Material.WoodPlanks,
 	}, world)
 
-	-- Court lines.
-	local lineColor = Color3.fromRGB(245, 245, 245)
+	-- Lines.
 	local function line(name, size, cframe)
 		return makePart({
 			name = name,
 			size = size,
 			cframe = cframe,
-			color = lineColor,
+			color = Color3.fromRGB(245, 245, 245),
 			material = Enum.Material.SmoothPlastic,
 			transparency = 0.05,
 			collide = false,
-			query = false,
 		}, world)
 	end
-	local lineY = COURT_TOP + 0.04
-	line("LineBackHome", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, -halfLength))
-	line("LineBackAway", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, halfLength))
-	line("LineSide1", Vector3.new(0.26, 0.06, 60), CFrame.new(-halfWidth, lineY, 0))
-	line("LineSide2", Vector3.new(0.26, 0.06, 60), CFrame.new(halfWidth, lineY, 0))
-	line("LineCenter", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, 0))
-	line("LineAttackHome", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, -9))
-	line("LineAttackAway", Vector3.new(30, 0.06, 0.26), CFrame.new(0, lineY, 9))
+	local lineY = FLOOR + 0.02
+	line("LineEndHome", Vector3.new(C.Width, 0.06, 0.26), CFrame.new(0, lineY, -HALF_L))
+	line("LineEndAway", Vector3.new(C.Width, 0.06, 0.26), CFrame.new(0, lineY, HALF_L))
+	line("LineSide1", Vector3.new(0.26, 0.06, C.Length), CFrame.new(-HALF_W, lineY, 0))
+	line("LineSide2", Vector3.new(0.26, 0.06, C.Length), CFrame.new(HALF_W, lineY, 0))
+	line("LineCenter", Vector3.new(C.Width, 0.06, 0.26), CFrame.new(0, lineY, 0))
+	line("LineAttackHome", Vector3.new(C.Width, 0.06, 0.26), CFrame.new(0, lineY, -C.AttackLine))
+	line("LineAttackAway", Vector3.new(C.Width, 0.06, 0.26), CFrame.new(0, lineY, C.AttackLine))
 
-	-- Net.
+	-- Serve zones (visual marker behind each endline).
+	for _, side in ipairs({ -1, 1 }) do
+		makePart({
+			name = "ServeZone",
+			size = Vector3.new(C.Width, 0.16, C.ServeZoneDepth),
+			cframe = CFrame.new(0, FLOOR - 0.06, (HALF_L + C.ServeZoneDepth / 2) * side),
+			color = side < 0 and Color3.fromRGB(70, 108, 140) or Color3.fromRGB(150, 90, 76),
+			material = Enum.Material.SmoothPlastic,
+			transparency = 0.25,
+			collide = false,
+		}, world)
+	end
+
+	-- Net mesh.
 	makePart({
-		name = "Net",
-		size = Vector3.new(31, netHeight, 0.22),
-		cframe = CFrame.new(0, COURT_TOP + netHeight / 2, 0),
+		name = "NetMesh",
+		size = Vector3.new(C.Width, C.NetHeight, 0.16),
+		cframe = CFrame.new(0, FLOOR + C.NetHeight / 2, 0),
 		color = Color3.fromRGB(225, 228, 236),
 		material = Enum.Material.Fabric,
-		transparency = 0.45,
+		transparency = 0.55,
 	}, world)
+	-- Net tape.
 	makePart({
-		name = "NetBand",
-		size = Vector3.new(31, 0.4, 0.4),
-		cframe = CFrame.new(0, COURT_TOP + netHeight, 0),
+		name = "NetTape",
+		size = Vector3.new(C.Width, C.TapeHeight, 0.3),
+		cframe = CFrame.new(0, FLOOR + C.NetHeight, 0),
 		color = Color3.fromRGB(255, 255, 255),
 		material = Enum.Material.SmoothPlastic,
 	}, world)
+
+	-- Posts + antennas just outside the sidelines.
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "NetPost",
-			size = Vector3.new(0.5, netHeight + 1, 0.5),
-			cframe = CFrame.new(16 * side, COURT_TOP + (netHeight + 1) / 2, 0),
+			size = Vector3.new(0.5, C.NetHeight + 1, 0.5),
+			cframe = CFrame.new((HALF_W + 1) * side, FLOOR + (C.NetHeight + 1) / 2, 0),
 			color = Color3.fromRGB(210, 210, 216),
 			material = Enum.Material.Metal,
 		}, world)
 		makePart({
 			name = "Antenna",
 			size = Vector3.new(0.16, 2.4, 0.16),
-			cframe = CFrame.new(15.5 * side, COURT_TOP + netHeight + 1.2, 0),
+			cframe = CFrame.new(HALF_W * side, FLOOR + C.NetHeight + 1.2, 0),
 			color = Color3.fromRGB(255, 255, 255),
 			material = Enum.Material.SmoothPlastic,
 		}, world)
 		makePart({
 			name = "AntennaTip",
 			size = Vector3.new(0.2, 0.9, 0.2),
-			cframe = CFrame.new(15.5 * side, COURT_TOP + netHeight + 2.1, 0),
+			cframe = CFrame.new(HALF_W * side, FLOOR + C.NetHeight + 2.1, 0),
 			color = Color3.fromRGB(230, 60, 60),
 			material = Enum.Material.SmoothPlastic,
 		}, world)
 	end
 
-	-- Neon baseline accents.
-	makePart({
-		name = "AccentHome",
-		size = Vector3.new(30, 0.06, 1.0),
-		cframe = CFrame.new(0, COURT_TOP + 0.02, -halfLength + 0.6),
-		color = Color3.fromRGB(70, 200, 240),
-		material = Enum.Material.Neon,
-		collide = false,
+	-- Invisible player barrier along the centerline (blocks players, not the ball).
+	local barrier = makePart({
+		name = "CenterlineBarrier",
+		size = Vector3.new(C.Width + 2, C.NetHeight + 2, 0.4),
+		cframe = CFrame.new(0, FLOOR + (C.NetHeight + 2) / 2, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		collide = true,
+		query = false,
+		touch = false,
+		shadow = false,
 	}, world)
-	makePart({
-		name = "AccentAway",
-		size = Vector3.new(30, 0.06, 1.0),
-		cframe = CFrame.new(0, COURT_TOP + 0.02, halfLength - 0.6),
-		color = Color3.fromRGB(255, 90, 90),
-		material = Enum.Material.Neon,
-		collide = false,
-	}, world)
+	barrier.CanCollide = true
 
-	-- Side walls (plain banners, no giant text).
+	-- Stadium shell: side walls, end walls, stands, floodlights.
 	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "SideWall",
-			size = Vector3.new(0.8, 20, 80),
+			size = Vector3.new(0.8, 20, C.Length + 24),
 			cframe = CFrame.new(24 * side, 10, 0),
 			color = Color3.fromRGB(22, 26, 38),
 			material = Enum.Material.Concrete,
 		}, world)
 		makePart({
 			name = "Banner",
-			size = Vector3.new(0.9, 4, 80),
+			size = Vector3.new(0.9, 4, C.Length + 24),
 			cframe = CFrame.new(24 * side, 9, 0),
 			color = side < 0 and Color3.fromRGB(70, 160, 220) or Color3.fromRGB(220, 110, 100),
 			material = Enum.Material.SmoothPlastic,
 		}, world)
-	end
-
-	-- End walls.
-	for _, side in ipairs({ -1, 1 }) do
 		makePart({
 			name = "EndWall",
 			size = Vector3.new(48, 20, 0.8),
@@ -871,14 +429,10 @@ function CourtBuilder.build()
 			color = Color3.fromRGB(22, 26, 38),
 			material = Enum.Material.Concrete,
 		}, world)
-	end
-
-	-- Tiered stands.
-	for _, side in ipairs({ -1, 1 }) do
 		for tier = 1, 3 do
 			makePart({
 				name = "Stand",
-				size = Vector3.new(4, 1.6, 76),
+				size = Vector3.new(4, 1.6, C.Length + 20),
 				cframe = CFrame.new((25 + tier * 4) * side, 1 + tier * 1.6, 0),
 				color = Color3.fromRGB(38 + tier * 6, 44 + tier * 6, 60 + tier * 6),
 				material = Enum.Material.Concrete,
@@ -886,7 +440,6 @@ function CourtBuilder.build()
 		end
 	end
 
-	-- Corner floodlights.
 	for _, px in ipairs({ -1, 1 }) do
 		for _, pz in ipairs({ -1, 1 }) do
 			makePart({
@@ -908,3491 +461,1236 @@ function CourtBuilder.build()
 		end
 	end
 
-	-- Return-to-lobby plate on the court.
-	local returnPad = makePart({
-		name = "ReturnPad",
-		size = Vector3.new(8, 0.3, 8),
-		cframe = CFrame.new(0, COURT_TOP + 0.15, -36),
-		color = Color3.fromRGB(255, 200, 80),
-		material = Enum.Material.Neon,
-		transparency = 0.2,
-		collide = false,
-	}, world)
-	returnPad:SetAttribute("mode", "lobby")
-	addBillboard(world, CFrame.new(0, COURT_TOP + 4, -36), UDim2.fromOffset(260, 50), "RETURN TO LOBBY", Color3.fromRGB(255, 210, 120), 22)
-
-	-- ===== Separate lobby (far behind the arena, beyond the end wall) =====
-	local lobby = Instance.new("Folder")
-	lobby.Name = "Lobby"
-	lobby.Parent = workspace
-
-	makePart({
-		name = "LobbyFloor",
-		size = Vector3.new(72, 0.4, 36),
-		cframe = CFrame.new(0, 0.2, -62),
-		color = Color3.fromRGB(58, 50, 42),
-		material = Enum.Material.WoodPlanks,
-	}, lobby)
-	makePart({
-		name = "LobbyWall",
-		size = Vector3.new(72, 20, 1),
-		cframe = CFrame.new(0, 10, -80),
-		color = Color3.fromRGB(28, 30, 42),
-		material = Enum.Material.Concrete,
-	}, lobby)
-	makePart({
-		name = "LobbyAccent",
-		size = Vector3.new(72, 0.2, 1),
-		cframe = CFrame.new(0, 0.45, -44),
-		color = Color3.fromRGB(96, 240, 210),
-		material = Enum.Material.Neon,
-		collide = false,
-	}, lobby)
-
-	addBillboard(lobby, CFrame.new(0, 15, -79.4), UDim2.fromOffset(900, 130), "VOLLEYBALL LEGENDS", Color3.new(1, 1, 1), 54)
-
-	local lobbyPads = {}
-	local padDefs = {
-		{ x = -24, mode = "practice", label = "PRACTICE", color = Color3.fromRGB(96, 240, 170) },
-		{ x = 0, mode = "casual", label = "CASUAL 2v2", color = Color3.fromRGB(90, 200, 255) },
-		{ x = 24, mode = "ranked", label = "RANKED", color = Color3.fromRGB(255, 110, 160) },
-	}
-	for _, def in ipairs(padDefs) do
-		local pad = makePart({
-			name = "Pad_" .. def.mode,
-			size = Vector3.new(10, 0.4, 10),
-			cframe = CFrame.new(def.x, 0.6, -58),
-			color = def.color,
-			material = Enum.Material.Neon,
-			transparency = 0.2,
-			collide = false,
-		}, lobby)
-		pad:SetAttribute("mode", def.mode)
-		addBillboard(lobby, CFrame.new(def.x, 6, -58), UDim2.fromOffset(300, 80), def.label, def.color, 26)
-		table.insert(lobbyPads, pad)
-	end
-
-	return {
-		folder = world,
-		lobby = lobby,
-		lobbyPads = lobbyPads,
-		returnPad = returnPad,
-		halfLength = halfLength,
-		halfWidth = halfWidth,
-		netHeight = netHeight,
-		floorTop = COURT_TOP,
-	}
+	return { folder = world }
 end
 
 return CourtBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
-        <Properties>
-          <string name="Name">DataService</string>
-          <string name="Source"><![CDATA[--!nolint
--- Player save data: DataStore with an in-memory Studio fallback.
-
-local DataStoreService = game:GetService("DataStoreService")
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
-local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
-local Util = require(ReplicatedStorage.Config.Util)
-
-local DataService = {}
-
-local cache = {}
-local store = nil
-local storeReady = false
-
-local function dataKey(player)
-	return "player_" .. player.UserId
-end
-
-local function num(value, fallback, maxValue)
-	local n = tonumber(value)
-	if not n or n ~= n then
-		return fallback
-	end
-	if n < 0 then
-		n = 0
-	end
-	if maxValue and n > maxValue then
-		n = maxValue
-	end
-	return n
-end
-
-function DataService.defaultData()
-	local owned = { hinto = true }
-	local abilitiesOwned = { supersprint = true }
-	return {
-		yen = 250,
-		gems = 0,
-		level = 1,
-		xp = 0,
-		owned = owned,
-		equipped = "hinto",
-		abilitiesOwned = abilitiesOwned,
-		equippedAbility = "Super Sprint",
-		wins = 0,
-		losses = 0,
-		rp = 0,
-		bestRp = 0,
-		mvps = 0,
-		codes = {},
-		pityNormal = 0,
-		pitySecret = 0,
-		pityUltra = 0,
-		created = os.time(),
-	}
-end
-
-function DataService.sanitize(raw)
-	local data = DataService.defaultData()
-	if type(raw) ~= "table" then
-		return data
-	end
-
-	data.yen = num(raw.yen, 250)
-	data.gems = num(raw.gems, 0)
-	data.level = math.max(1, math.floor(num(raw.level, 1, 1000)))
-	data.xp = num(raw.xp, 0)
-	data.wins = num(raw.wins, 0)
-	data.losses = num(raw.losses, 0)
-	data.rp = num(raw.rp, 0)
-	data.bestRp = num(raw.bestRp, 0)
-	data.mvps = num(raw.mvps, 0)
-	data.pityNormal = math.floor(num(raw.pityNormal, 0, 1000))
-	data.pitySecret = math.floor(num(raw.pitySecret, 0, 1000))
-	data.pityUltra = math.floor(num(raw.pityUltra, 0, 1000))
-	data.created = num(raw.created, os.time())
-
-	data.owned = {}
-	data.owned.hinto = true
-	if type(raw.owned) == "table" then
-		for _, style in ipairs(StylesConfig.Styles) do
-			if raw.owned[style.id] == true then
-				data.owned[style.id] = true
-			end
-		end
-	end
-
-	data.equipped = "hinto"
-	if type(raw.equipped) == "string" and data.owned[raw.equipped] then
-		data.equipped = raw.equipped
-	end
-
-	data.abilitiesOwned = {}
-	data.abilitiesOwned.supersprint = true
-	if type(raw.abilitiesOwned) == "table" then
-		for _, ability in ipairs(AbilitiesConfig.Abilities) do
-			if raw.abilitiesOwned[ability.id] == true then
-				data.abilitiesOwned[ability.id] = true
-			end
-		end
-	end
-
-	data.equippedAbility = "Super Sprint"
-	if type(raw.equippedAbility) == "string" and AbilitiesConfig.getAbilityByName(raw.equippedAbility) then
-		data.equippedAbility = raw.equippedAbility
-	end
-
-	data.codes = {}
-	if type(raw.codes) == "table" then
-		for code, redeemed in pairs(raw.codes) do
-			if type(code) == "string" and redeemed == true and Shared.Codes[code] ~= nil then
-				data.codes[code] = true
-			end
-		end
-	end
-
-	return data
-end
-
-function DataService.init()
-	local ok, result = pcall(function()
-		return DataStoreService:GetDataStore(Shared.DataStoreName)
-	end)
-	if ok and result then
-		store = result
-		storeReady = true
-	else
-		warn("[VolleyballLegends] DataStore unavailable, using in-memory saves.")
-	end
-
-	task.spawn(function()
-		while true do
-			task.wait(60)
-			DataService.saveAll()
-		end
-	end)
-
-	game:BindToClose(function()
-		DataService.saveAll()
-		if not RunService:IsStudio() then
-			task.wait(2)
-		end
-	end)
-end
-
-function DataService.load(player)
-	local data = nil
-	if storeReady and store then
-		local ok, result = pcall(function()
-			return store:GetAsync(dataKey(player))
-		end)
-		if ok and type(result) == "table" then
-			data = result
-		end
-	end
-	data = DataService.sanitize(data)
-	cache[player] = data
-	return data
-end
-
-function DataService.get(player)
-	return cache[player]
-end
-
-function DataService.save(player)
-	local data = cache[player]
-	if not data or not storeReady or not store then
-		return
-	end
-	pcall(function()
-		store:SetAsync(dataKey(player), {
-			yen = data.yen,
-			gems = data.gems,
-			level = data.level,
-			xp = data.xp,
-			owned = data.owned,
-			equipped = data.equipped,
-			abilitiesOwned = data.abilitiesOwned,
-			equippedAbility = data.equippedAbility,
-			wins = data.wins,
-			losses = data.losses,
-			rp = data.rp,
-			bestRp = data.bestRp,
-			mvps = data.mvps,
-			codes = data.codes,
-			pityNormal = data.pityNormal,
-			pitySecret = data.pitySecret,
-			pityUltra = data.pityUltra,
-			created = data.created,
-		})
-	end)
-end
-
-function DataService.saveAll()
-	for _, player in ipairs(Players:GetPlayers()) do
-		DataService.save(player)
-	end
-end
-
-function DataService.release(player)
-	cache[player] = nil
-end
-
-function DataService.attachLeaderstats(player, data)
-	local existing = player:FindFirstChild("leaderstats")
-	if existing then
-		existing:Destroy()
-	end
-
-	local folder = Instance.new("Folder")
-	folder.Name = "leaderstats"
-
-	local yen = Instance.new("NumberValue")
-	yen.Name = "Yen"
-	yen.Value = Util.round(data.yen)
-	yen.Parent = folder
-
-	local wins = Instance.new("IntValue")
-	wins.Name = "Wins"
-	wins.Value = data.wins
-	wins.Parent = folder
-
-	local rp = Instance.new("IntValue")
-	rp.Name = "RP"
-	rp.Value = data.rp
-	rp.Parent = folder
-
-	folder.Parent = player
-	return folder
-end
-
-function DataService.syncLeaderstats(player, data)
-	local folder = player:FindFirstChild("leaderstats")
-	if not folder then
-		return
-	end
-	local yen = folder:FindFirstChild("Yen")
-	if yen then
-		yen.Value = Util.round(data.yen)
-	end
-	local wins = folder:FindFirstChild("Wins")
-	if wins then
-		wins.Value = data.wins
-	end
-	local rp = folder:FindFirstChild("RP")
-	if rp then
-		rp.Value = data.rp
-	end
-end
-
-return DataService
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="Script" referent="13">
+      <Item class="Script" referent="10">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
           <string name="Source"><![CDATA[--!nolint
--- Server bootstrap: remotes, data, meta, the arena/lobby and mode transitions.
+-- Phase 1 server bootstrap: build the court. No scoring/AI/lobby yet.
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local DataService = require(script.Parent.DataService)
-local MetaService = require(script.Parent.MetaService)
-local PracticeService = require(script.Parent.PracticeService)
-local MatchStateMachine = require(script.Parent.MatchStateMachine)
 local CourtBuilder = require(script.Parent.CourtBuilder)
 
-local remotesFolder = Instance.new("Folder")
-remotesFolder.Name = "Remotes"
+CourtBuilder.build()
 
-local function makeRemote(className, name)
-	local remote = Instance.new(className)
-	remote.Name = name
-	remote.Parent = remotesFolder
-	return remote
-end
-
-local remotes = {
-	MetaState = makeRemote("RemoteEvent", "MetaState"),
-	MatchState = makeRemote("RemoteEvent", "MatchState"),
-	Notify = makeRemote("RemoteEvent", "Notify"),
-	Hit = makeRemote("RemoteEvent", "Hit"),
-	Serve = makeRemote("RemoteEvent", "Serve"),
-	Special = makeRemote("RemoteEvent", "Special"),
-	Dive = makeRemote("RemoteEvent", "Dive"),
-	Practice = makeRemote("RemoteEvent", "Practice"),
-	Match2v2 = makeRemote("RemoteEvent", "Match2v2"),
-	LeaveMatch = makeRemote("RemoteEvent", "LeaveMatch"),
-	Shake = makeRemote("RemoteEvent", "Shake"),
-	Spin = makeRemote("RemoteFunction", "Spin"),
-	EquipStyle = makeRemote("RemoteFunction", "EquipStyle"),
-	EquipAbility = makeRemote("RemoteFunction", "EquipAbility"),
-	RedeemCode = makeRemote("RemoteFunction", "RedeemCode"),
-}
-
-remotesFolder.Parent = ReplicatedStorage
-
-local court = CourtBuilder.build()
-DataService.init()
-MetaService.init(remotes)
-PracticeService.init(remotes)
-MatchStateMachine.init(remotes)
-
-local LOBBY_SPAWN = CFrame.new(0, 1.5, -62)
-local COURT_SPAWN = CFrame.new(-6, Shared.CourtTop + 3, -16)
-
-local function teleport(player, cf)
-	local char = player.Character
-	if char then
-		pcall(function()
-			char:PivotTo(cf)
-		end)
-	end
-end
-
-local function sendToCourt(player, mode)
-	PracticeService.endSession(player)
-	MatchStateMachine.endMatch(player)
-	teleport(player, COURT_SPAWN)
-	if mode == "practice" then
-		PracticeService.startSession(player)
-	else
-		MatchStateMachine.startMatch(player)
-	end
-end
-
-local function sendToLobby(player)
-	MatchStateMachine.endMatch(player)
-	PracticeService.endSession(player)
-	teleport(player, LOBBY_SPAWN)
-end
-
--- Teleport plates (lobby -> court, court -> lobby).
-local padCooldown = {}
-local function bindPad(pad)
-	pad.Touched:Connect(function(hit)
-		local parent = hit.Parent
-		local player = Players:GetPlayerFromCharacter(parent)
-		if not player and parent and parent.Parent then
-			player = Players:GetPlayerFromCharacter(parent.Parent)
-		end
-		if not player then
-			return
-		end
-		local now = os.clock()
-		if padCooldown[player] and now - padCooldown[player] < 2 then
-			return
-		end
-		padCooldown[player] = now
-
-		local mode = pad:GetAttribute("mode")
-		if mode == "lobby" then
-			sendToLobby(player)
-		else
-			sendToCourt(player, mode)
-		end
-	end)
-end
-
-for _, pad in ipairs(court.lobbyPads or {}) do
-	bindPad(pad)
-end
-if court.returnPad then
-	bindPad(court.returnPad)
-end
-
-remotes.Match2v2.OnServerEvent:Connect(function(player)
-	sendToCourt(player, "casual")
-end)
-
-remotes.LeaveMatch.OnServerEvent:Connect(function(player)
-	sendToLobby(player)
-end)
-
-local function onPlayerAdded(player)
-	task.spawn(function()
-		local data = DataService.load(player)
-		DataService.attachLeaderstats(player, data)
-		MetaService.pushMetaState(player)
-	end)
-end
-
-local function onPlayerRemoving(player)
-	DataService.save(player)
-	MatchStateMachine.endMatch(player)
-	PracticeService.endSession(player)
-	padCooldown[player] = nil
-	DataService.release(player)
-end
-
-Players.PlayerAdded:Connect(onPlayerAdded)
-Players.PlayerRemoving:Connect(onPlayerRemoving)
-
-for _, player in ipairs(Players:GetPlayers()) do
-	onPlayerAdded(player)
-end
-
-print("[VolleyballLegends] Server ready.")
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="14">
-        <Properties>
-          <string name="Name">MatchStateMachine</string>
-          <string name="Source"><![CDATA[--!nolint
--- 2v2 match: you + an AI teammate (real Roblox avatars) vs two AI opponents.
--- The ball is driven by BallPhysics — identical trajectory code as practice.
-
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
-local Util = require(ReplicatedStorage.Config.Util)
-local BallPhysics = require(script.Parent.BallPhysics)
-local DataService = require(script.Parent.DataService)
-local MetaService = require(script.Parent.MetaService)
-
-local MatchStateMachine = {}
-
-local remotes
-local matches = {}
-local stateTimer = 0
-
-local SIDE_SIGN = { A = -1, B = 1 }
-
-local SPECIAL_EFFECTS = {
-	["Blink Dash"] = "blink",
-	["Stretch"] = "reach",
-	["Ghost Arms"] = "reach",
-	["Rage"] = "power",
-	["Super Spike"] = "power",
-	["Rift Spike"] = "power",
-	["Rolling Thunder"] = "power",
-	["Divine Strength"] = "power",
-	["Shield Breaker"] = "power",
-	["Jetpack"] = "jump",
-	["Boom Jump"] = "jump",
-	["Super Jump"] = "jump",
-	["Super Set"] = "set",
-	["Zero Gravity Set"] = "set",
-	["Moonball"] = "set",
-	["Clone Toss"] = "set",
-	["Float Serve"] = "float",
-	["Rainbow Serve"] = "curve",
-	["Curve Break"] = "curve",
-	["Parry"] = "receive",
-	["Magnetic Pull"] = "receive",
-	["Vine Wall"] = "block",
-	["Steel Block"] = "block",
-	["REBOUND"] = "block",
-	["Mode Switch"] = "all",
-	["Mode Shift"] = "all",
-	["Timeskip"] = "speed",
-	["Super Sprint"] = "speed",
-	["Extra Touch"] = "extra",
-	["Form Switch"] = "all",
-	["Tilt"] = "curve",
-	["Curve"] = "curve",
-	["Super Tilt"] = "curve",
-	["Front Row"] = "power",
-	["Charged Dive"] = "receive",
-	["Moonball Bump"] = "set",
-	["Dump Set"] = "set",
-	["Captain"] = "all",
-	["Agility"] = "speed",
-	["Rocket"] = "power",
-	["Precision"] = "set",
-	["Dash"] = "blink",
-	["Clone"] = "set",
-	["Mastery"] = "power",
-}
-
-local function otherSide(side)
-	return side == "A" and "B" or "A"
-end
-
-local function sideSign(side)
-	return SIDE_SIGN[side] or 1
-end
-
-local function reachOf(hitter)
-	local reach = Shared.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
-	if hitter.buff and hitter.buff.reachMul then
-		reach = reach * hitter.buff.reachMul
-	end
-	return reach
-end
-
-local function powerOf(hitter)
-	local power = 1 + (hitter.style.spike or 65) / 200
-	if hitter.buff and hitter.buff.powerMul then
-		power = power * hitter.buff.powerMul
-	end
-	return power
-end
-
--- Create an AI using a real Roblox avatar (recolored for team identity).
-local function createAvatar(color, name)
-	local desc = Instance.new("HumanoidDescription")
-	desc.HeadColor = color
-	desc.TorsoColor = color
-	desc.LeftArmColor = color
-	desc.RightArmColor = color
-	desc.LeftLegColor = color
-	desc.RightLegColor = color
-
-	local model
-	local ok = pcall(function()
-		model = Players:CreateHumanoidModelFromDescription(desc)
-	end)
-	if not ok or not model then
-		return nil
-	end
-	model.Name = name
-	model.Parent = workspace
-
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.DisplayName = name
-		humanoid.WalkSpeed = 20
-		humanoid.AutoRotate = false
-	end
-	return model
-end
-
-local function buildAiHitter(style, side, role, homePos, color)
-	local model = createAvatar(color, style.name)
-	local humanoid = model and model:FindFirstChildOfClass("Humanoid")
-	local root = model and model:FindFirstChild("HumanoidRootPart")
-
-	if not humanoid or not root then
-		if model then
-			model:Destroy()
-		end
-		return nil
-	end
-
-	root.CFrame = CFrame.new(homePos + Vector3.new(0, 3, 0))
-
-	return {
-		kind = "ai",
-		side = side,
-		role = role,
-		style = style,
-		stats = style,
-		model = model,
-		humanoid = humanoid,
-		root = root,
-		pos = homePos,
-		homePos = homePos,
-		buff = {},
-		cooldown = 0,
-		blocking = false,
-		moveTimer = 0,
-	}
-end
-
-local function moveAi(ai, targetPos, dt)
-	ai.pos = Vector3.new(ai.root.Position.X, 0, ai.root.Position.Z)
-	local desired = Vector3.new(Util.clamp(targetPos.X, -14, 14), 0, targetPos.Z)
-
-	ai.moveTimer = (ai.moveTimer or 0) + dt
-	if ai.moveTimer >= 0.2 then
-		ai.moveTimer = 0
-		if (desired - ai.pos).Magnitude > 2 then
-			pcall(function()
-				ai.humanoid:MoveTo(desired)
-			end)
-		end
-	end
-end
-
-local function teamOf(m, side)
-	return side == "A" and m.teamA or m.teamB
-end
-
-local function getSetter(team)
-	for _, hitter in ipairs(team.hitters) do
-		if hitter.role == "setter" then
-			return hitter
-		end
-	end
-	return team.hitters[2]
-end
-
-local function getSpiker(team)
-	for _, hitter in ipairs(team.hitters) do
-		if hitter.role ~= "setter" then
-			return hitter
-		end
-	end
-	return team.hitters[1]
-end
-
-local function spikeTarget(ai, side)
-	local opp = otherSide(side)
-	local s = sideSign(opp)
-	local tx = Util.clamp(ai.pos.X + (math.random() - 0.5) * 12, -12, 12)
-	local tz = s * (4 + math.random() * 11)
-	return Vector3.new(tx, 0.6, tz)
-end
-
-local function setFeed(m, text)
-	m.feed = text
-	m.feedUntil = os.clock() + 2
-end
-
-local function notify(player, text)
-	if remotes and player and player.Parent then
-		remotes.Notify:FireClient(player, text, "info")
-	end
-end
-
-local function doHit(m, hitter, target, time, opts)
-	local ball = m.ball
-	local side = hitter.side
-	local team = teamOf(m, side)
-
-	if ball.lastTouchedBy == side and team.touches >= 3 then
-		if not (hitter.buff and hitter.buff.extraTouch) then
-			pointAgainst(m, side)
-			return
-		end
-	end
-
-	if ball.lastTouchedBy == side then
-		team.touches = team.touches + 1
-	else
-		team.touches = 1
-	end
-	ball.lastTouchedBy = side
-	ball.lastHitBy = hitter
-	ball.served = false
-	BallPhysics.launch(ball, ball.pos, target, time, opts or {})
-end
-
-local function doBlock(m, hitter, target)
-	local ball = m.ball
-	BallPhysics.launch(ball, ball.pos, target, 0.4, { extraDown = 18 })
-	ball.lastTouchedBy = hitter.side
-	ball.lastHitBy = hitter
-	teamOf(m, hitter.side).touches = 0
-end
-
-local function pointFor(m, side)
-	m.score[side] = m.score[side] + 1
-	m.teamA.touches = 0
-	m.teamB.touches = 0
-	m.ball.inPlay = false
-
-	local won = m.score[side] >= Shared.TargetScore and (m.score[side] - m.score[otherSide(side)]) >= Shared.WinBy
-	if won then
-		finishMatch(m, side)
-		return
-	end
-
-	m.servingSide = side
-	m.serveIndex[side] = (m.serveIndex[side] % #teamOf(m, side).hitters) + 1
-	beginServe(m, side)
-end
-
-local function pointAgainst(m, side)
-	pointFor(m, otherSide(side))
-end
-
-local function beginServe(m, side)
-	m.servePhase = true
-	m.ball.inPlay = false
-	m.ball.tossed = false
-	m.serveCharge = 0
-	m.serveCharging = true
-	m.serveDir = 1
-
-	local team = teamOf(m, side)
-	local hitter = team.hitters[m.serveIndex[side]]
-	m.serveHitter = hitter
-
-	m.ball.pos = Vector3.new(hitter.pos.X, Shared.CourtTop + Shared.BallRadius, sideSign(side) * (Shared.CourtLength / 2 - 3))
-	m.ball.vel = Vector3.new(0, 0, 0)
-	m.ball.part.CFrame = CFrame.new(m.ball.pos)
-
-	if hitter.kind == "ai" then
-		task.delay(1.4, function()
-			if m.servePhase and m.serveHitter == hitter then
-				serveBall(m, hitter, 0.6 + math.random() * 0.4)
-			end
-		end)
-	else
-		notify(m.player, "Your serve — click to toss, click again to serve.")
-		setFeed(m, "YOUR SERVE")
-	end
-end
-
-local function serveBall(m, hitter, power)
-	if not m.servePhase then
-		return
-	end
-	m.servePhase = false
-	m.serveCharging = false
-	m.ball.inPlay = true
-	m.ball.tossed = false
-
-	local side = hitter.side
-	local opp = otherSide(side)
-	local s = sideSign(opp)
-	local charge = Util.clamp(power or m.serveCharge, 0, 1)
-	local buff = hitter.buff or {}
-
-	local tx = Util.clamp(hitter.pos.X + (math.random() - 0.5) * 8, -12, 12)
-	local tz = s * (6 + charge * 18)
-	local target = Vector3.new(tx, 0.6, tz)
-	local time = 1.0 - charge * 0.4
-
-	BallPhysics.launch(m.ball, m.ball.pos, target, time, {
-		extraDown = buff.float and 0 or 10,
-		curve = buff.curve or 0,
-		float = buff.float and 22 or 0,
-	})
-	m.ball.lastTouchedBy = side
-	m.ball.lastHitBy = hitter
-	m.ball.served = true
-	m.teamA.touches = 0
-	m.teamB.touches = 0
-
-	setFeed(m, hitter.kind == "ai" and (hitter.style.name .. " serves") or "You serve")
-end
-
-local function tossBall(m, hitter)
-	m.ball.pos = Vector3.new(hitter.pos.X, Shared.CourtTop + 3.5, hitter.pos.Z)
-	m.ball.vel = Vector3.new(0, 13, 0)
-	m.ball.extraDown = 0
-	m.ball.curve = 0
-	m.ball.float = 0
-	m.ball.tossed = true
-	m.ball.part.CFrame = CFrame.new(m.ball.pos)
-end
-
-local function finishMatch(m, winningSide)
-	m.over = true
-	m.active = false
-	m.ball.inPlay = false
-	m.servePhase = false
-
-	local won = (winningSide == "A")
-	local result = {
-		won = won,
-		pointsFor = m.score.A,
-		pointsAgainst = m.score.B,
-		scoreA = m.score.A,
-		scoreB = m.score.B,
-	}
-
-	local rewards = MetaService.grantMatchRewards(m.player, result)
-	m.result = result
-	m.rewards = rewards
-
-	setFeed(m, won and "VICTORY!" or "DEFEAT")
-	notify(m.player, won and ("You won " .. m.score.A .. "-" .. m.score.B .. "!") or ("You lost " .. m.score.A .. "-" .. m.score.B .. "."))
-
-	cleanup(m)
-end
-
-local function cleanup(m)
-	for _, team in ipairs({ m.teamA, m.teamB }) do
-		for _, hitter in ipairs(team.hitters) do
-			if hitter.kind == "ai" and hitter.model then
-				hitter.model:Destroy()
-			end
-		end
-	end
-	m.folder:Destroy()
-	matches[m.player] = nil
-
-	local char = m.player.Character
-	if char then
-		pcall(function()
-			char:PivotTo(CFrame.new(0, Shared.CourtTop + 3, -24))
-		end)
-	end
-end
-
-local function ballOnSide(pos, side)
-	return (pos.Z < 0 and side == "A") or (pos.Z >= 0 and side == "B")
-end
-
-local function doAiHit(m, ai, side)
-	local team = teamOf(m, side)
-	local touches = team.touches
-	local target
-	local time
-	local opts = {}
-
-	if touches == 0 then
-		local setter = getSetter(team)
-		target = setter.pos + Vector3.new(0, 5, 0)
-		time = 0.85
-	elseif touches == 1 then
-		local spiker = getSpiker(team)
-		target = spiker.pos + Vector3.new(0, 10, -sideSign(side) * 3)
-		time = 0.85
-	else
-		target = spikeTarget(ai, side)
-		time = 0.35
-		opts.extraDown = 32
-	end
-
-	if touches >= 2 and ai.humanoid then
-		pcall(function()
-			ai.humanoid.Jump = true
-		end)
-	end
-
-	doHit(m, ai, target, time, opts)
-	ai.cooldown = 0.4
-end
-
-local function updateAi(m, dt)
-	for _, team in ipairs({ m.teamA, m.teamB }) do
-		for _, ai in ipairs(team.hitters) do
-			if ai.kind == "ai" and ai.root then
-				ai.cooldown = ai.cooldown - dt
-				ai.pos = Vector3.new(ai.root.Position.X, 0, ai.root.Position.Z)
-			end
-		end
-	end
-
-	for _, side in ipairs({ "A", "B" }) do
-		local team = teamOf(m, side)
-		if m.ball.inPlay and not m.servePhase and ballOnSide(m.ball.pos, side) and team.touches < 3 then
-			local best = nil
-			for _, ai in ipairs(team.hitters) do
-				if ai.kind == "ai" and ai.cooldown <= 0 and ai.root then
-					if best == nil or (ai.pos - m.ball.pos).Magnitude < (best.pos - m.ball.pos).Magnitude then
-						best = ai
-					end
-				end
-			end
-
-			if best then
-				-- Move toward where the ball will land (receiver), not where it is.
-				local landing = BallPhysics.predictLanding(m.ball)
-				local targetPos = Vector3.new(landing.X, 0, landing.Z - sideSign(side) * 2)
-				moveAi(best, targetPos, dt)
-
-				if (best.pos - m.ball.pos).Magnitude < reachOf(best) then
-					doAiHit(m, best, side)
-				end
-			end
-		else
-			for _, ai in ipairs(team.hitters) do
-				if ai.kind == "ai" then
-					moveAi(ai, ai.homePos, dt)
-				end
-			end
-		end
-	end
-end
-
-local function updatePlayerHitter(m)
-	local hitter = m.playerHitter
-	local char = m.player.Character
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		local hrp = char.HumanoidRootPart
-		hitter.pos = Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
-		hitter.jumping = hrp.Position.Y > 3
-	end
-end
-
-local function stepBall(m, dt)
-	local ball = m.ball
-	if not ball.inPlay then
-		if ball.tossed then
-			BallPhysics.step(ball, dt)
-			ball.part.CFrame = CFrame.new(ball.pos)
-		end
-		return
-	end
-
-	BallPhysics.step(ball, dt)
-
-	local prevZ = ball.pos.Z - ball.vel.Z * dt
-	local crossed = (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0)
-	if crossed then
-		if ball.pos.Y < Shared.NetHeight - 0.3 then
-			-- Ball struck the net: bounce it back onto the same side (still playable).
-			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.5)
-			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.4 or 0.4)
-			ball.part.CFrame = CFrame.new(ball.pos)
-			setFeed(m, "NET!")
-			return
-		end
-		local receiving = ball.pos.Z >= 0 and "B" or "A"
-
-		local blocker = nil
-		for _, h in ipairs(teamOf(m, receiving).hitters) do
-			if h.blocking and os.clock() < (h.blockUntil or 0) then
-				local pos = h.pos
-				if math.abs(pos.X - ball.pos.X) < Shared.BlockReachX and math.abs(pos.Z) < Shared.BlockReachZ and ball.pos.Y < Shared.NetHeight + 3 then
-					blocker = h
-				end
-			end
-		end
-		if blocker then
-			local opp = otherSide(receiving)
-			local target = Vector3.new(Util.clamp(ball.pos.X, -12, 12), 0.6, sideSign(opp) * (3 + math.random() * 6))
-			doBlock(m, blocker, target)
-			setFeed(m, "BLOCK!")
-			return
-		end
-
-		teamOf(m, receiving).touches = 0
-	end
-
-	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius then
-		local landedSide = ball.pos.Z < 0 and "A" or "B"
-		if ball.served and ball.lastTouchedBy == otherSide(landedSide) then
-			setFeed(m, "ACE!")
-		end
-		pointFor(m, otherSide(landedSide))
-		return
-	end
-
-	if math.abs(ball.pos.X) > Shared.CourtWidth / 2 + 2 or math.abs(ball.pos.Z) > Shared.CourtLength / 2 + 2 then
-		setFeed(m, "BALL OUT OF BOUNDS!")
-		pointAgainst(m, ball.lastTouchedBy)
-		return
-	end
-
-	ball.part.CFrame = CFrame.new(ball.pos)
-end
-
-local function stepServeCharge(m, dt)
-	if not m.servePhase then
-		return
-	end
-	-- Ping-pong power bar: the player clicks to lock the value.
-	m.serveCharge = m.serveCharge + dt * (m.serveDir or 1) * 1.5
-	if m.serveCharge >= 1 then
-		m.serveCharge = 1
-		m.serveDir = -1
-	elseif m.serveCharge <= 0 then
-		m.serveCharge = 0
-		m.serveDir = 1
-	end
-end
-
-local function stepBuffs(m)
-	local now = os.clock()
-	for _, team in ipairs({ m.teamA, m.teamB }) do
-		for _, hitter in ipairs(team.hitters) do
-			if hitter.buff and hitter.buff.expires and now > hitter.buff.expires then
-				hitter.buff = {}
-				if hitter.kind == "player" then
-					applyJumpPower(hitter, false)
-				end
-			end
-		end
-	end
-end
-
-local function applyJumpPower(hitter, boosted)
-	local char = hitter.player and hitter.player.Character
-	if char and char:FindFirstChild("Humanoid") then
-		char.Humanoid.JumpPower = boosted and (55 * (hitter.buff.jumpMul or 1.6)) or 55
-	end
-end
-
-local function applySpecial(m, hitter)
-	local name = hitter.style.special or hitter.equippedAbility or hitter.style.ability or "power"
-	local effect = SPECIAL_EFFECTS[name] or "power"
-	local now = os.clock()
-
-	if hitter.specialReadyAt and now < hitter.specialReadyAt then
-		return
-	end
-	hitter.specialReadyAt = now + 10
-
-	hitter.buff = { expires = now + 5 }
-
-	if effect == "blink" then
-		local ball = m.ball
-		if ball.pos.Z < 0 then
-			local target = Vector3.new(ball.pos.X, 0, ball.pos.Z + 2)
-			local char = hitter.player and hitter.player.Character
-			if char then
-				pcall(function()
-					char:PivotTo(CFrame.new(target + Vector3.new(0, 3, 0)))
-				end)
-			end
-			hitter.pos = target
-		end
-		hitter.buff.reachMul = 1.3
-	elseif effect == "reach" then
-		hitter.buff.reachMul = 1.6
-	elseif effect == "power" then
-		hitter.buff.powerMul = 1.65
-	elseif effect == "jump" then
-		hitter.buff.jumpMul = 1.7
-		applyJumpPower(hitter, true)
-	elseif effect == "set" then
-		hitter.buff.setPrecise = true
-	elseif effect == "receive" then
-		hitter.buff.receivePrecise = true
-	elseif effect == "block" then
-		hitter.buff.blockMul = 1.6
-	elseif effect == "float" then
-		hitter.buff.float = true
-	elseif effect == "curve" then
-		hitter.buff.curve = 40
-	elseif effect == "speed" then
-		hitter.buff.reachMul = 1.3
-	elseif effect == "all" then
-		hitter.buff.reachMul = 1.25
-		hitter.buff.powerMul = 1.25
-	elseif effect == "extra" then
-		hitter.buff.extraTouch = true
-	end
-
-	notify(m.player, "Special: " .. name)
-	setFeed(m, name:upper())
-end
-
-local function tryPlayerHit(m, action)
-	local ball = m.ball
-	if not m.active or m.over or m.servePhase or not ball.inPlay then
-		return
-	end
-
-	local hitter = m.playerHitter
-	local buff = hitter.buff or {}
-	local char = m.player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then
-		return
-	end
-	local rootPos = hrp.Position
-	local ballPos = ball.pos
-
-	local isBlock = (action == "block")
-	local isSpike = (action == "spike")
-	local isBump = (action == "bump")
-	local isSet = (action == "set" or action == "jumpset")
-
-	local nearNet = math.abs(rootPos.Z) < 4
-	if isBlock or (nearNet and not ballOnSide(ballPos, hitter.side)) then
-		hitter.blocking = true
-		hitter.blockUntil = os.clock() + 0.9
-		return
-	end
-
-	if (ballPos - rootPos).Magnitude > reachOf(hitter) then
-		return
-	end
-
-	local side = hitter.side
-	local team = teamOf(m, side)
-	if not ballOnSide(ballPos, side) then
-		return
-	end
-
-	local target
-	local time
-	local opts = {}
-
-	local hitType
-	if isSpike then
-		hitType = "spike"
-	elseif isSet then
-		hitType = "set"
-	elseif isBump then
-		hitType = "bump"
-	elseif ballPos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
-		hitType = "spike"
-	elseif ballPos.Y > rootPos.Y + 2.5 then
-		hitType = "set"
-	else
-		hitType = "bump"
-	end
-
-	if hitType == "spike" then
-		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
-		local opp = otherSide(side)
-		local s = sideSign(opp)
-		local tx = Util.clamp(ballPos.X + look.X * 12, -12, 12)
-
-		-- Timing window: perfect at apex, weak if the ball has dropped too low.
-		local timing = "normal"
-		if ballPos.Y < 4 then
-			timing = "low"
-		elseif ballPos.Y >= 7 and ballPos.Y <= 10 then
-			timing = "perfect"
-		end
-
-		if timing == "low" then
-			target = Vector3.new(Util.clamp(ballPos.X, -12, 12), 0.6, s * 1.5)
-			time = 0.55
-			opts.extraDown = 10
-			setFeed(m, "TOO LOW!")
-		elseif timing == "perfect" then
-			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
-			time = 0.26 / powerOf(hitter)
-			opts.extraDown = 42
-			opts.curve = buff.curve or 0
-			setFeed(m, "PERFECT!")
-			if remotes and remotes.Shake then
-				remotes.Shake:FireClient(m.player, 0.6)
-			end
-		else
-			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
-			time = 0.32 / powerOf(hitter)
-			opts.extraDown = 32
-			opts.curve = buff.curve or 0
-		end
-	elseif hitType == "set" then
-		local spiker = getSpiker(team)
-		local lift = buff.setPrecise and 12.5 or 10
-		target = spiker.pos + Vector3.new(0, lift, -sideSign(side) * 3)
-		time = buff.setPrecise and 0.9 or 0.8
-	else
-		local setter = getSetter(team)
-		local lift = buff.receivePrecise and 6 or 5
-		target = setter.pos + Vector3.new(0, lift, 0)
-		time = buff.receivePrecise and 0.75 or 0.85
-	end
-
-	doHit(m, hitter, target, time, opts)
-end
-
-local function tryPlayerDive(m)
-	local hitter = m.playerHitter
-	local char = m.player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then
-		return
-	end
-	local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, -1)
-	local dir = Vector3.new(look.X, 0, look.Z)
-	if dir.Magnitude < 0.01 then
-		dir = Vector3.new(0, 0, -1)
-	end
-	dir = dir.Unit
-
-	local target = hrp.Position + dir * 8
-	target = Vector3.new(Util.clamp(target.X, -16, 16), hrp.Position.Y, Util.clamp(target.Z, -34, -2))
-	pcall(function()
-		char:PivotTo(CFrame.new(target))
-	end)
-	hitter.buff = hitter.buff or {}
-	hitter.buff.reachMul = 1.4
-	hitter.buff.expires = os.clock() + 0.6
-end
-
-local function makeBall(parent)
-	local part = Instance.new("Part")
-	part.Name = "Ball"
-	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(Shared.BallRadius * 2, Shared.BallRadius * 2, Shared.BallRadius * 2)
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = Color3.fromRGB(255, 244, 214)
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.CFrame = CFrame.new(0, Shared.CourtTop + Shared.BallRadius, -20)
-	part.Parent = parent
-	return part
-end
-
-local function startMatch(player)
-	local data = DataService.get(player)
-	if not data then
-		return
-	end
-	if matches[player] then
-		return
-	end
-
-	local folder = Instance.new("Folder")
-	folder.Name = "Match_" .. player.Name
-	folder.Parent = workspace
-
-	local ballPart = makeBall(folder)
-
-	local playerStyle = StylesConfig.getStyle(data.equipped or "hinto")
-
-	local playerHitter = {
-		kind = "player",
-		side = "A",
-		role = "receiver",
-		style = playerStyle,
-		stats = playerStyle,
-		player = player,
-		pos = Vector3.new(-6, 0, -16),
-		buff = {},
-		blocking = false,
-		specialReadyAt = 0,
-		equippedAbility = data.equippedAbility,
-	}
-
-	local teamColor = Color3.fromRGB(80, 200, 240)
-	local oppColor = Color3.fromRGB(230, 90, 90)
-
-	local aiTeammate = buildAiHitter(StylesConfig.getStyle("mikage"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
-		or buildAiHitter(StylesConfig.getStyle("hinto"), "A", "setter", Vector3.new(0, 0, -6), teamColor)
-	local aiOpp1 = buildAiHitter(StylesConfig.getStyle("akari"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
-		or buildAiHitter(StylesConfig.getStyle("hinto"), "B", "receiver", Vector3.new(-5, 0, 16), oppColor)
-	local aiOpp2 = buildAiHitter(StylesConfig.getStyle("mikage"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
-		or buildAiHitter(StylesConfig.getStyle("hinto"), "B", "setter", Vector3.new(0, 0, 6), oppColor)
-
-	local m = {
-		player = player,
-		folder = folder,
-		accum = 0,
-		active = true,
-		over = false,
-		playerHitter = playerHitter,
-		teamA = { side = "A", hitters = { playerHitter, aiTeammate }, touches = 0 },
-		teamB = { side = "B", hitters = { aiOpp1, aiOpp2 }, touches = 0 },
-		ball = {
-			part = ballPart,
-			pos = Vector3.new(0, Shared.CourtTop + Shared.BallRadius, -20),
-			vel = Vector3.new(0, 0, 0),
-			extraDown = 0,
-			curve = 0,
-			float = 0,
-			floatPhase = 0,
-			age = 0,
-			lastTouchedBy = "B",
-			lastHitBy = nil,
-			inPlay = false,
-			served = false,
-			tossed = false,
-		},
-		score = { A = 0, B = 0 },
-		servingSide = "A",
-		serveIndex = { A = 1, B = 1 },
-		servePhase = false,
-		serveCharge = 0,
-		serveCharging = false,
-		serveHitter = nil,
-		timeLeft = Shared.MatchDuration,
-		result = nil,
-		rewards = nil,
-		feed = "",
-		feedUntil = 0,
-	}
-
-	matches[player] = m
-
-	local char = player.Character
-	if char then
-		pcall(function()
-			char:PivotTo(CFrame.new(-6, Shared.CourtTop + 3, -16))
-		end)
-	end
-
-	notify(player, "2v2 match started! LMB hit · Q set · Ctrl dive · F special.")
-	beginServe(m, "A")
-end
-
-function MatchStateMachine.init(remoteFolder)
-	remotes = remoteFolder
-
-	remotes.Hit.OnServerEvent:Connect(function(player, action)
-		local m = matches[player]
-		if m then
-			tryPlayerHit(m, action)
-		end
-	end)
-
-	remotes.Serve.OnServerEvent:Connect(function(player)
-		local m = matches[player]
-		if m and m.servePhase and m.serveHitter == m.playerHitter then
-			if not m.ball.tossed then
-				tossBall(m, m.playerHitter)
-				setFeed(m, "TOSS — click to serve")
-			else
-				local power = m.serveCharge
-				serveBall(m, m.playerHitter, power)
-			end
-		end
-	end)
-
-	remotes.Special.OnServerEvent:Connect(function(player)
-		local m = matches[player]
-		if m then
-			applySpecial(m, m.playerHitter)
-		end
-	end)
-
-	remotes.Dive.OnServerEvent:Connect(function(player)
-		local m = matches[player]
-		if m then
-			tryPlayerDive(m)
-		end
-	end)
-
-	RunService.Heartbeat:Connect(function(dt)
-		dt = math.min(dt, 0.1)
-		local now = os.clock()
-
-		for player, m in pairs(matches) do
-			updatePlayerHitter(m)
-			stepBuffs(m)
-			stepServeCharge(m, dt)
-			updateAi(m, dt)
-
-			m.accum = m.accum + dt
-			while m.accum >= BallPhysics.FIXED_DT do
-				m.accum = m.accum - BallPhysics.FIXED_DT
-				stepBall(m, BallPhysics.FIXED_DT)
-			end
-
-			if m.active and not m.over then
-				m.timeLeft = m.timeLeft - dt
-				if m.timeLeft <= 0 then
-					local leader = m.score.A >= m.score.B and "A" or "B"
-					finishMatch(m, leader)
-				end
-			end
-
-			if m.feed and now > m.feedUntil then
-				m.feed = ""
-			end
-		end
-
-		stateTimer = stateTimer + dt
-		if stateTimer >= 0.1 then
-			stateTimer = 0
-			for player, m in pairs(matches) do
-				broadcastState(player, m)
-			end
-		end
-	end)
-end
-
-function broadcastState(player, m)
-	if not remotes then
-		return
-	end
-	local hitter = m.playerHitter
-	local now = os.clock()
-	remotes.MatchState:FireClient(player, {
-		mode = "2v2",
-		active = m.active,
-		over = m.over,
-		scoreA = m.score.A,
-		scoreB = m.score.B,
-		timeLeft = math.max(0, math.floor(m.timeLeft)),
-		servingSide = m.servingSide,
-		servePhase = m.servePhase,
-		yourServe = m.servePhase and m.serveHitter == m.playerHitter,
-		tossed = m.ball.tossed,
-		feed = (m.feed and now < m.feedUntil) and m.feed or "",
-		specialReady = not hitter.specialReadyAt or now >= hitter.specialReadyAt,
-		equippedAbility = hitter.style.special or hitter.equippedAbility or hitter.style.ability or "—",
-		result = m.result,
-		rewards = m.rewards,
-	})
-end
-
-function MatchStateMachine.endMatch(player)
-	local m = matches[player]
-	if m then
-		matches[player] = nil
-		cleanup(m)
-	end
-end
-
-MatchStateMachine.startMatch = startMatch
-
-return MatchStateMachine
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="15">
-        <Properties>
-          <string name="Name">MetaService</string>
-          <string name="Source"><![CDATA[--!nolint
--- Meta layer: gacha spins (styles + abilities), equipping, levels and rewards.
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
-local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
-local Gacha = require(ReplicatedStorage.Config.GachaTables)
-local Util = require(ReplicatedStorage.Config.Util)
-local DataService = require(script.Parent.DataService)
-
-local MetaService = {}
-
-local remotes
-
-local function rollRarity(table)
-	local total = 0
-	for _, entry in ipairs(table) do
-		total = total + entry.weight
-	end
-	local roll = math.random() * total
-	local cumulative = 0
-	for _, entry in ipairs(table) do
-		cumulative = cumulative + entry.weight
-		if roll <= cumulative then
-			return entry.rarity
-		end
-	end
-	return table[1].rarity
-end
-
-local function pickStyleOfRarity(rarity)
-	local styles = StylesConfig.stylesOfRarity(rarity)
-	if #styles == 0 then
-		styles = StylesConfig.Styles
-	end
-	return styles[math.random(#styles)]
-end
-
-local function pickAbilityOfRarity(rarity)
-	local list = {}
-	for _, ability in ipairs(AbilitiesConfig.Abilities) do
-		if ability.rarity == rarity then
-			table.insert(list, ability)
-		end
-	end
-	if #list == 0 then
-		list = AbilitiesConfig.Abilities
-	end
-	return list[math.random(#list)]
-end
-
-local function isHighRarity(rarity)
-	return rarity == "Legendary" or rarity == "Godly" or rarity == "Secret" or rarity == "Ultra" or rarity == "Evo"
-end
-
-local function addXp(data, amount)
-	data.xp = data.xp + amount
-	local needed = Shared.Level.xpForLevel(data.level)
-	while data.xp >= needed do
-		data.xp = data.xp - needed
-		data.level = data.level + 1
-		needed = Shared.Level.xpForLevel(data.level)
-	end
-end
-
-function MetaService.init(remoteFolder)
-	remotes = remoteFolder
-
-	remotes.Spin.OnServerInvoke = function(player, kind)
-		local data = DataService.get(player)
-		if not data then
-			return { ok = false, msg = "Your save is still loading." }
-		end
-
-		if kind == "ability" then
-			return MetaService.spinAbility(player, data)
-		end
-
-		local isLucky = (kind == "lucky")
-		if isLucky and data.level < Shared.Level15Gate then
-			return { ok = false, msg = "Reach Level " .. Shared.Level15Gate .. " to unlock Lucky Spins." }
-		end
-
-		local cost = isLucky and Gacha.Costs.lucky or Gacha.Costs.styleNormal
-		local currency = isLucky and "gems" or "yen"
-		if data[currency] < cost then
-			return { ok = false, msg = "Not enough " .. currency .. "." }
-		end
-		data[currency] = data[currency] - cost
-
-		local rarity
-		if isLucky then
-			data.pitySecret = data.pitySecret + 1
-			data.pityUltra = data.pityUltra + 1
-			if data.pityUltra >= Gacha.Pity.ultra then
-				rarity = "Ultra"
-				data.pityUltra = 0
-				data.pitySecret = 0
-			elseif data.pitySecret >= Gacha.Pity.secret then
-				rarity = "Secret"
-				data.pitySecret = 0
-			else
-				rarity = rollRarity(Gacha.StyleLuckyOdds)
-				if rarity == "Ultra" or rarity == "Evo" then
-					data.pityUltra = 0
-				end
-				if rarity == "Secret" then
-					data.pitySecret = 0
-				end
-			end
-		else
-			data.pityNormal = data.pityNormal + 1
-			if data.pityNormal >= Gacha.Pity.normal then
-				rarity = (math.random() < 0.95) and "Legendary" or "Godly"
-				data.pityNormal = 0
-			else
-				rarity = rollRarity(Gacha.StyleNormalOdds)
-				if isHighRarity(rarity) then
-					data.pityNormal = 0
-				end
-			end
-		end
-
-		local style = pickStyleOfRarity(rarity)
-		local isNew = data.owned[style.id] ~= true
-		local xpGained = 0
-		if isNew then
-			data.owned[style.id] = true
-		else
-			xpGained = Gacha.XpByRarity[rarity] or 10
-			addXp(data, xpGained)
-		end
-
-		DataService.syncLeaderstats(player, data)
-		MetaService.pushMetaState(player)
-
-		return {
-			ok = true,
-			styleId = style.id,
-			name = style.name,
-			rarity = rarity,
-			isNew = isNew,
-			xpGained = xpGained,
-			pity = isLucky and data.pitySecret or data.pityNormal,
-		}
-	end
-
-	remotes.EquipStyle.OnServerInvoke = function(player, styleId)
-		local data = DataService.get(player)
-		if not data then
-			return { ok = false, msg = "Save is loading." }
-		end
-		if type(styleId) ~= "string" or not data.owned[styleId] then
-			return { ok = false, msg = "You do not own that style." }
-		end
-		data.equipped = styleId
-		MetaService.pushMetaState(player)
-		return { ok = true, msg = "Equipped " .. StylesConfig.getStyle(styleId).name .. "." }
-	end
-
-	remotes.EquipAbility.OnServerInvoke = function(player, abilityName)
-		local data = DataService.get(player)
-		if not data then
-			return { ok = false, msg = "Save is loading." }
-		end
-		local ability = AbilitiesConfig.getAbilityByName(abilityName)
-		if not ability or not data.abilitiesOwned[ability.id] then
-			return { ok = false, msg = "You do not own that ability." }
-		end
-		data.equippedAbility = ability.name
-		MetaService.pushMetaState(player)
-		return { ok = true, msg = "Equipped " .. ability.name .. "." }
-	end
-
-	remotes.RedeemCode.OnServerInvoke = function(player, code)
-		return MetaService.redeemCode(player, code)
-	end
-end
-
-function MetaService.spinAbility(player, data)
-	if data.level < Shared.Level15Gate then
-		return { ok = false, msg = "Reach Level " .. Shared.Level15Gate .. " to unlock Ability Spins." }
-	end
-	if data.yen < Gacha.Costs.abilityNormal then
-		return { ok = false, msg = "Not enough yen." }
-	end
-	data.yen = data.yen - Gacha.Costs.abilityNormal
-
-	local rarity = rollRarity(Gacha.AbilityOdds)
-	local ability = pickAbilityOfRarity(rarity)
-	local isNew = data.abilitiesOwned[ability.id] ~= true
-	local xpGained = 0
-	if isNew then
-		data.abilitiesOwned[ability.id] = true
-	else
-		xpGained = Gacha.XpByRarity[rarity] or 10
-		addXp(data, xpGained)
-	end
-
-	DataService.syncLeaderstats(player, data)
-	MetaService.pushMetaState(player)
-	return { ok = true, isAbility = true, name = ability.name, rarity = rarity, isNew = isNew, xpGained = xpGained }
-end
-
-function MetaService.redeemCode(player, rawCode)
-	local data = DataService.get(player)
-	if not data then
-		return "Your save is still loading."
-	end
-	if data.level < Shared.Level15Gate then
-		return "Codes unlock at Level " .. Shared.Level15Gate .. "."
-	end
-	if type(rawCode) ~= "string" or #rawCode > 32 then
-		return "Invalid code."
-	end
-
-	local code = string.upper((string.gsub(rawCode, "%s", "")))
-	local reward = Shared.Codes[code]
-	if not reward then
-		return "That code is not valid."
-	end
-	if data.codes[code] then
-		return "You already redeemed " .. code .. "."
-	end
-
-	data.codes[code] = true
-	data.yen = data.yen + reward
-	DataService.syncLeaderstats(player, data)
-	MetaService.pushMetaState(player)
-	return "Redeemed " .. code .. " for " .. Util.formatCash(reward) .. "!"
-end
-
-function MetaService.grantMatchRewards(player, result)
-	local data = DataService.get(player)
-	if not data then
-		return
-	end
-
-	local yenGained = result.won and Shared.MatchReward.winYen or Shared.MatchReward.loseYen
-	local xpGained = result.pointsFor * Shared.MatchReward.xpPerPoint
-	if result.won then
-		data.wins = data.wins + 1
-	else
-		data.losses = data.losses + 1
-	end
-	if result.mvp then
-		yenGained = yenGained + Shared.MatchReward.mvpYen
-		data.mvps = data.mvps + 1
-	end
-
-	local rpChange = result.won and Shared.MatchReward.rpWin or -Shared.MatchReward.rpLoss
-	data.rp = math.max(0, data.rp + rpChange)
-	if data.rp > data.bestRp then
-		data.bestRp = data.rp
-	end
-
-	data.yen = data.yen + yenGained
-	addXp(data, xpGained)
-	DataService.syncLeaderstats(player, data)
-	MetaService.pushMetaState(player)
-
-	return { yen = yenGained, xp = xpGained, rp = rpChange }
-end
-
-function MetaService.getMetaState(player)
-	local data = DataService.get(player)
-	if not data then
-		return nil
-	end
-	return {
-		yen = data.yen,
-		gems = data.gems,
-		level = data.level,
-		xp = data.xp,
-		xpNeeded = Shared.Level.xpForLevel(data.level),
-		owned = data.owned,
-		equipped = data.equipped,
-		abilitiesOwned = data.abilitiesOwned,
-		equippedAbility = data.equippedAbility,
-		wins = data.wins,
-		losses = data.losses,
-		rp = data.rp,
-		mvps = data.mvps,
-		rankName = Shared.getRank(data.rp).name,
-		pity = data.pityNormal,
-		pitySecret = data.pitySecret,
-	}
-end
-
-function MetaService.pushMetaState(player)
-	if remotes and player and player.Parent then
-		local state = MetaService.getMetaState(player)
-		if state then
-			remotes.MetaState:FireClient(player, state)
-		end
-	end
-end
-
-return MetaService
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="16">
-        <Properties>
-          <string name="Name">PracticeService</string>
-          <string name="Source"><![CDATA[--!nolint
--- Solo practice court: no opponents. Ball behaviour is driven entirely by
--- BallPhysics, so every hit (bump/set/spike/serve) and every special uses the
--- same trajectory code path as the 2v2 match.
-
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
-local Util = require(ReplicatedStorage.Config.Util)
-local BallPhysics = require(script.Parent.BallPhysics)
-local CourtBuilder = require(script.Parent.CourtBuilder)
-local DataService = require(script.Parent.DataService)
-
-local PracticeService = {}
-
-local remotes
-local sessions = {}
-local stateTimer = 0
-
--- Special -> trajectory effect.
-local SPECIAL_EFFECTS = {
-	["Blink Dash"] = "blink",
-	["Stretch"] = "reach",
-	["Ghost Arms"] = "reach",
-	["Rage"] = "power",
-	["Rolling Thunder"] = "power",
-	["Divine Strength"] = "power",
-	["Shield Breaker"] = "power",
-	["Super Spike"] = "power",
-	["Rift Spike"] = "power",
-	["Jetpack"] = "jump",
-	["Boom Jump"] = "jump",
-	["Super Jump"] = "jump",
-	["Super Set"] = "set",
-	["Zero Gravity Set"] = "set",
-	["Moonball"] = "set",
-	["Clone Toss"] = "set",
-	["Float Serve"] = "float",
-	["Rainbow Serve"] = "curve",
-	["Curve Break"] = "curve",
-	["Parry"] = "receive",
-	["Magnetic Pull"] = "receive",
-	["Vine Wall"] = "block",
-	["Steel Block"] = "block",
-	["REBOUND"] = "block",
-	["Mode Switch"] = "all",
-	["Mode Shift"] = "all",
-	["Timeskip"] = "speed",
-	["Super Sprint"] = "speed",
-	["Extra Touch"] = "extra",
-	["Form Switch"] = "all",
-	["Tilt"] = "curve",
-	["Curve"] = "curve",
-	["Super Tilt"] = "curve",
-	["Front Row"] = "power",
-	["Charged Dive"] = "receive",
-	["Moonball Bump"] = "set",
-	["Dump Set"] = "set",
-	["Captain"] = "all",
-	["Agility"] = "speed",
-	["Rocket"] = "power",
-	["Precision"] = "set",
-	["Dash"] = "blink",
-	["Clone"] = "set",
-	["Mastery"] = "power",
-}
-
-local function makePart(props, parent)
-	local part = Instance.new("Part")
-	part.Name = props.name or "Part"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = props.shadow ~= false
-	part.Size = props.size or Vector3.new(1, 1, 1)
-	part.CFrame = props.cframe or CFrame.new()
-	part.Color = props.color or Color3.fromRGB(240, 240, 240)
-	part.Material = props.material or Enum.Material.SmoothPlastic
-	part.Transparency = props.transparency or 0
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	if props.shape then
-		part.Shape = props.shape
-	end
-	part.Parent = parent
-	return part
-end
-
-local function reachOf(hitter)
-	local reach = Shared.HitReach * (0.85 + (hitter.style.speed or 65) / 150)
-	if hitter.buff and hitter.buff.reachMul then
-		reach = reach * hitter.buff.reachMul
-	end
-	return reach
-end
-
-local function powerOf(hitter)
-	local power = 1 + (hitter.style.spike or 65) / 200
-	if hitter.buff and hitter.buff.powerMul then
-		power = power * hitter.buff.powerMul
-	end
-	return power
-end
-
-local function resetBall(p)
-	p.ball.state = "idle"
-	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.CourtTop + Shared.BallRadius, -22))
-	p.ball.part.CFrame = CFrame.new(p.ball.pos)
-end
-
-local function spawnBall(p)
-	p.ball.state = "inPlay"
-	BallPhysics.park(p.ball, Vector3.new(p.hitter.pos.X, Shared.CourtTop + 8, -4))
-	p.ball.part.CFrame = CFrame.new(p.ball.pos)
-end
-
-local function tossBall(p)
-	p.ball.state = "tossed"
-	p.ball.pos = Vector3.new(p.hitter.pos.X, Shared.CourtTop + 3.5, p.hitter.pos.Z)
-	p.ball.vel = Vector3.new(0, 13, 0)
-	p.ball.extraDown = 0
-	p.ball.curve = 0
-	p.ball.float = 0
-	p.ball.part.CFrame = CFrame.new(p.ball.pos)
-end
-
-local function serveHit(p)
-	if p.ball.state ~= "tossed" then
-		return
-	end
-	local height = p.ball.pos.Y
-	local power = Util.clamp((height - 3) / 5, 0.35, 1)
-	local buff = p.hitter.buff or {}
-
-	local tx = Util.clamp(p.hitter.pos.X + (math.random() - 0.5) * 8, -12, 12)
-	local target = Vector3.new(tx, 0.6, 6 + power * 18)
-	local time = 0.95 - power * 0.35
-
-	p.ball.state = "inPlay"
-	BallPhysics.launch(p.ball, p.ball.pos, target, time, {
-		extraDown = buff.float and 0 or 10,
-		curve = buff.curve or 0,
-		float = buff.float and 22 or 0,
-	})
-	setFeed(p, buff.float and "FLOAT SERVE" or (buff.curve and "CURVE SERVE" or "SERVE"))
-end
-
-local function setFeed(p, text)
-	p.feed = text
-	p.feedUntil = os.clock() + 2
-end
-
-local function notify(player, text)
-	if remotes and player and player.Parent then
-		remotes.Notify:FireClient(player, text, "info")
-	end
-end
-
-local function tryHit(p, action)
-	local ball = p.ball
-	if ball.state == "idle" then
-		return
-	end
-
-	local hitter = p.hitter
-	local buff = hitter.buff or {}
-	local char = p.player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then
-		return
-	end
-	local rootPos = hrp.Position
-
-	local isBlock = (action == "block")
-	local isSpike = (action == "spike")
-	local isBump = (action == "bump")
-	local isSet = (action == "set" or action == "jumpset")
-
-	-- Block: near the net while the ball is on the far side.
-	if isBlock or (math.abs(rootPos.Z) < 4 and ball.pos.Z > 0) then
-		hitter.blocking = true
-		hitter.blockUntil = os.clock() + 0.9
-		return
-	end
-
-	if (ball.pos - rootPos).Magnitude > reachOf(hitter) then
-		return
-	end
-
-	local target
-	local time
-	local opts = {}
-
-	local hitType
-	if isSpike then
-		hitType = "spike"
-	elseif isSet then
-		hitType = "set"
-	elseif isBump then
-		hitType = "bump"
-	elseif ball.pos.Y > rootPos.Y + 4.5 and math.abs(rootPos.Z) < 12 then
-		hitType = "spike"
-	elseif ball.pos.Y > rootPos.Y + 2.5 then
-		hitType = "set"
-	else
-		hitType = "bump"
-	end
-
-	if hitType == "spike" then
-		-- Spike: fast, with topspin drop and optional curve.
-		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
-		local tx = Util.clamp(ball.pos.X + look.X * 12, -12, 12)
-		local spikeTargetZ = 4 + math.abs(ball.pos.Z) * 0.5
-
-		local timing = "normal"
-		if ball.pos.Y < 4 then
-			timing = "low"
-		elseif ball.pos.Y >= 7 and ball.pos.Y <= 10 then
-			timing = "perfect"
-		end
-
-		if timing == "low" then
-			target = Vector3.new(Util.clamp(ball.pos.X, -12, 12), 0.6, 1.5)
-			time = 0.55
-			opts.extraDown = 10
-			setFeed(p, "TOO LOW!")
-		elseif timing == "perfect" then
-			target = Vector3.new(tx, 0.6, spikeTargetZ)
-			time = 0.26 / powerOf(hitter)
-			opts.extraDown = 42
-			setFeed(p, "PERFECT!")
-			if remotes and remotes.Shake then
-				remotes.Shake:FireClient(p.player, 0.6)
-			end
-		else
-			target = Vector3.new(tx, 0.6, spikeTargetZ)
-			time = 0.32 / powerOf(hitter)
-			opts.extraDown = 32
-		end
-		opts.curve = buff.curve or 0
-	elseif hitType == "set" then
-		-- Set: pop it up in front so you can spike.
-		local lift = buff.setPrecise and 12.5 or 10.5
-		target = Vector3.new(ball.pos.X, lift, Util.clamp(rootPos.Z + 2, -14, -2))
-		time = buff.setPrecise and 0.9 or 0.8
-	else
-		-- Bump: forward and up.
-		local lift = buff.receivePrecise and 8 or 7
-		target = Vector3.new(ball.pos.X, lift, Util.clamp(rootPos.Z + 4, -14, -2))
-		time = buff.receivePrecise and 0.75 or 0.7
-	end
-
-	BallPhysics.launch(ball, ball.pos, target, time, opts)
-	ball.state = "inPlay"
-end
-
-local function tryDive(p)
-	local char = p.player.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then
-		return
-	end
-	local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, -1)
-	local dir = Vector3.new(look.X, 0, look.Z)
-	if dir.Magnitude < 0.01 then
-		dir = Vector3.new(0, 0, -1)
-	end
-	dir = dir.Unit
-
-	local target = hrp.Position + dir * 8
-	target = Vector3.new(Util.clamp(target.X, -16, 16), hrp.Position.Y, Util.clamp(target.Z, -34, 34))
-	pcall(function()
-		char:PivotTo(CFrame.new(target))
-	end)
-	p.hitter.buff = p.hitter.buff or {}
-	p.hitter.buff.reachMul = 1.4
-	p.hitter.buff.expires = os.clock() + 0.6
-end
-
-local function applySpecial(p)
-	local hitter = p.hitter
-	local name = hitter.style.special or hitter.equippedAbility or hitter.style.ability or "power"
-	local effect = SPECIAL_EFFECTS[name] or "power"
-	local now = os.clock()
-
-	if hitter.specialReadyAt and now < hitter.specialReadyAt then
-		return
-	end
-	hitter.specialReadyAt = now + 10
-
-	hitter.buff = { expires = now + 5 }
-
-	if effect == "blink" then
-		local target = Vector3.new(p.ball.pos.X, 0, p.ball.pos.Z + 2)
-		local char = p.player.Character
-		if char then
-			pcall(function()
-				char:PivotTo(CFrame.new(target + Vector3.new(0, 3, 0)))
-			end)
-		end
-		hitter.pos = target
-		hitter.buff.reachMul = 1.3
-	elseif effect == "reach" then
-		hitter.buff.reachMul = 1.6
-	elseif effect == "power" then
-		hitter.buff.powerMul = 1.65
-	elseif effect == "jump" then
-		hitter.buff.jumpMul = 1.7
-		local char = p.player.Character
-		if char and char:FindFirstChild("Humanoid") then
-			char.Humanoid.JumpPower = 55 * 1.7
-		end
-	elseif effect == "set" then
-		hitter.buff.setPrecise = true
-	elseif effect == "receive" then
-		hitter.buff.receivePrecise = true
-	elseif effect == "block" then
-		hitter.buff.blockMul = 1.6
-	elseif effect == "float" then
-		hitter.buff.float = true
-	elseif effect == "curve" then
-		hitter.buff.curve = 40
-	elseif effect == "speed" then
-		hitter.buff.reachMul = 1.3
-	elseif effect == "all" then
-		hitter.buff.reachMul = 1.25
-		hitter.buff.powerMul = 1.25
-	elseif effect == "extra" then
-		hitter.buff.extraTouch = true
-	end
-
-	notify(p.player, "Special: " .. name)
-	setFeed(p, name:upper())
-end
-
-local function stepBall(p, dt)
-	local ball = p.ball
-	if ball.state ~= "inPlay" and ball.state ~= "tossed" then
-		return
-	end
-
-	BallPhysics.step(ball, dt)
-
-	-- Net collision: reflect if crossing below the net band.
-	local prevZ = ball.pos.Z - ball.vel.Z * dt
-	if (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0) then
-		if ball.pos.Y < Shared.NetHeight - 0.2 then
-			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.6)
-			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.3 or 0.3)
-		end
-	end
-
-	-- Floor bounce.
-	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius and ball.vel.Y < 0 then
-		ball.pos = Vector3.new(ball.pos.X, Shared.CourtTop + Shared.BallRadius, ball.pos.Z)
-		ball.vel = Vector3.new(ball.vel.X * 0.85, -ball.vel.Y * 0.55, ball.vel.Z * 0.85)
-		ball.extraDown = 0
-		ball.curve = 0
-		ball.float = 0
-		if math.abs(ball.vel.Y) < 3 then
-			ball.vel = Vector3.new(ball.vel.X, 0, ball.vel.Z)
-		end
-	end
-
-	-- Settled on the floor -> reset to a clean serve state.
-	if ball.pos.Y <= Shared.CourtTop + Shared.BallRadius + 0.2 and ball.vel.Magnitude < 1.5 and ball.state ~= "tossed" then
-		resetBall(p)
-		return
-	end
-
-	-- Out of bounds -> reset.
-	if math.abs(ball.pos.X) > Shared.CourtWidth / 2 + 4 or math.abs(ball.pos.Z) > Shared.CourtLength / 2 + 10 then
-		resetBall(p)
-		return
-	end
-
-	ball.part.CFrame = CFrame.new(ball.pos)
-end
-
-local function stepBuffs(p)
-	local hitter = p.hitter
-	if hitter.buff and hitter.buff.expires and os.clock() > hitter.buff.expires then
-		hitter.buff = {}
-		local char = p.player.Character
-		if char and char:FindFirstChild("Humanoid") then
-			char.Humanoid.JumpPower = 55
-		end
-	end
-end
-
-local function updateHitter(p)
-	local hitter = p.hitter
-	local char = p.player.Character
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		local hrp = char.HumanoidRootPart
-		hitter.pos = Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
-	end
-end
-
-local function broadcast(p)
-	if not remotes then
-		return
-	end
-	local hitter = p.hitter
-	local now = os.clock()
-	remotes.MatchState:FireClient(p.player, {
-		mode = "practice",
-		ballState = p.ball.state,
-		machine = p.machine,
-		setTarget = p.setTarget,
-		specialReady = not hitter.specialReadyAt or now >= hitter.specialReadyAt,
-		feed = (p.feed and now < p.feedUntil) and p.feed or "",
-	})
-end
-
-local function startSession(player)
-	if sessions[player] then
-		return
-	end
-
-	local data = DataService.get(player)
-	local style = data and StylesConfig.getStyle(data.equipped) or StylesConfig.getStyle("hinto")
-
-	local folder = Instance.new("Folder")
-	folder.Name = "Practice_" .. player.Name
-	folder.Parent = workspace
-
-	local ballPart = makePart({
-		name = "Ball",
-		size = Vector3.new(Shared.BallRadius * 2, Shared.BallRadius * 2, Shared.BallRadius * 2),
-		cframe = CFrame.new(0, Shared.CourtTop + Shared.BallRadius, -22),
-		color = Color3.fromRGB(255, 244, 214),
-		material = Enum.Material.SmoothPlastic,
-		shape = Enum.PartType.Ball,
-	}, folder)
-
-	local session = {
-		player = player,
-		folder = folder,
-		accum = 0,
-		hitter = {
-			kind = "player",
-			style = style,
-			stats = style,
-			player = player,
-			pos = Vector3.new(0, 0, -16),
-			buff = {},
-			blocking = false,
-			specialReadyAt = 0,
-			equippedAbility = data and data.equippedAbility or nil,
-		},
-		ball = {
-			part = ballPart,
-			pos = Vector3.new(0, Shared.CourtTop + Shared.BallRadius, -22),
-			vel = Vector3.new(0, 0, 0),
-			extraDown = 0,
-			curve = 0,
-			float = 0,
-			floatPhase = 0,
-			age = 0,
-			state = "idle",
-		},
-		machine = false,
-		machineTimer = 0,
-		setTarget = false,
-		feed = "",
-		feedUntil = 0,
-	}
-
-	sessions[player] = session
-
-	broadcast(session)
-	notify(player, "Practice: LMB bump/spike · Q set · Ctrl dive · F special.")
-end
-
-function PracticeService.init(remoteFolder)
-	remotes = remoteFolder
-
-	remotes.Hit.OnServerEvent:Connect(function(player, action)
-		local p = sessions[player]
-		if p then
-			tryHit(p, action)
-		end
-	end)
-
-	remotes.Serve.OnServerEvent:Connect(function(player)
-		local p = sessions[player]
-		if not p then
-			return
-		end
-		if p.ball.state == "idle" then
-			tossBall(p)
-			setFeed(p, "TOSS — click to serve")
-		elseif p.ball.state == "tossed" then
-			serveHit(p)
-		end
-	end)
-
-	remotes.Special.OnServerEvent:Connect(function(player)
-		local p = sessions[player]
-		if p then
-			applySpecial(p)
-		end
-	end)
-
-	remotes.Dive.OnServerEvent:Connect(function(player)
-		local p = sessions[player]
-		if p then
-			tryDive(p)
-		end
-	end)
-
-	remotes.Practice.OnServerEvent:Connect(function(player, action)
-		local p = sessions[player]
-		if not p then
-			return
-		end
-		if action == "spawn" then
-			spawnBall(p)
-		elseif action == "machine" then
-			p.machine = not p.machine
-			notify(player, p.machine and "Ball machine ON" or "Ball machine OFF")
-		elseif action == "setTarget" then
-			p.setTarget = not p.setTarget
-			notify(player, p.setTarget and "Set target ON" or "Set target OFF")
-		elseif action == "reset" then
-			resetBall(p)
-		end
-	end)
-
-	RunService.Heartbeat:Connect(function(dt)
-		dt = math.min(dt, 0.1)
-
-		for player, p in pairs(sessions) do
-			updateHitter(p)
-			stepBuffs(p)
-
-			-- Fixed-timestep ball physics for consistent, smooth motion.
-			p.accum = p.accum + dt
-			while p.accum >= BallPhysics.FIXED_DT do
-				p.accum = p.accum - BallPhysics.FIXED_DT
-				stepBall(p, BallPhysics.FIXED_DT)
-			end
-
-			if p.machine then
-				p.machineTimer = p.machineTimer + dt
-				if p.machineTimer >= 3.5 then
-					p.machineTimer = 0
-					spawnBall(p)
-				end
-			end
-		end
-
-		stateTimer = stateTimer + dt
-		if stateTimer >= 0.2 then
-			stateTimer = 0
-			for player, p in pairs(sessions) do
-				broadcast(p)
-			end
-		end
-	end)
-
-	Players.PlayerAdded:Connect(function(player)
-		-- Sessions start when the player steps on a lobby pad.
-	end)
-end
-
-function PracticeService.endSession(player)
-	local p = sessions[player]
-	if p then
-		sessions[player] = nil
-		p.folder:Destroy()
-	end
-end
-
-PracticeService.startSession = startSession
-
-return PracticeService
+print("[Phase1] Court built.")
 ]]></string>
         </Properties>
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="17">
+  <Item class="SoundService" referent="11">
     <Properties>
       <string name="Name">SoundService</string>
       <bool name="RespectFilteringEnabled">true</bool>
     </Properties>
   </Item>
-  <Item class="StarterPlayer" referent="18">
+  <Item class="StarterPlayer" referent="12">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <bool name="AutoJumpEnabled">false</bool>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">4</float>
-      <float name="CharacterJumpPower">55</float>
-      <float name="CharacterWalkSpeed">18</float>
-      <bool name="EnableMouseLockOption">false</bool>
+      <float name="CharacterJumpPower">50</float>
+      <float name="CharacterWalkSpeed">16</float>
+      <bool name="EnableMouseLockOption">true</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="19">
+    <Item class="StarterPlayerScripts" referent="13">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="20">
+      <Item class="Folder" referent="14">
         <Properties>
-          <string name="Name">UI</string>
+          <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="15">
           <Properties>
-            <string name="Name">HUD</string>
+            <string name="Name">BallController</string>
             <string name="Source"><![CDATA[--!nolint
--- Client HUD: lobby (bottom menu, yen/level, daily tasks, season badge, panels)
--- plus the practice hotbar and the 2v2 match overlay.
+-- Client-side ball simulation for Phase 1 solo practice.
+-- Owns the ball model, the landing ring, fixed-timestep physics and collisions.
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = require(ReplicatedStorage.Config.Shared)
-local StylesConfig = require(ReplicatedStorage.Config.StylesConfig)
-local AbilitiesConfig = require(ReplicatedStorage.Config.AbilitiesConfig)
-local Gacha = require(ReplicatedStorage.Config.GachaTables)
-local Util = require(ReplicatedStorage.Config.Util)
-
-local Hud = {}
-Hud.__index = Hud
-
-local PANEL_BG = Color3.fromRGB(15, 17, 27)
-local PANEL_BG2 = Color3.fromRGB(24, 27, 40)
-local ACCENT = Color3.fromRGB(96, 240, 205)
-local CASH_COLOR = Color3.fromRGB(120, 240, 170)
-local GEM_COLOR = Color3.fromRGB(120, 190, 255)
-local TEXT = Color3.new(1, 1, 1)
-local MUTED = Color3.fromRGB(168, 176, 198)
-
-local function create(className, props)
-	local instance = Instance.new(className)
-	for key, value in pairs(props or {}) do
-		instance[key] = value
-	end
-	return instance
-end
-
-local function corner(parent, radius)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = parent
-	return c
-end
-
-local function stroke(parent, color, thickness)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thickness
-	s.Parent = parent
-	return s
-end
-
-local function addLabel(parent, props)
-	local label = create("TextLabel", {
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
-		TextSize = 14,
-		TextColor3 = TEXT,
-		Parent = parent,
-	})
-	for key, value in pairs(props or {}) do
-		label[key] = value
-	end
-	return label
-end
-
-function Hud.new()
-	local self = setmetatable({}, Hud)
-	local player = Players.LocalPlayer
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "VolleyballHUD"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = player:WaitForChild("PlayerGui")
-	self.gui = gui
-
-	-- ---- Top-left: yen + level ----
-	local topLeft = create("Frame", {
-		Position = UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(220, 58),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.16,
-		BorderSizePixel = 0,
-		Parent = gui,
-	})
-	corner(topLeft, 10)
-	stroke(topLeft, Color3.fromRGB(70, 80, 110), 1.2)
-
-	self.yenLabel = addLabel(topLeft, {
-		Position = UDim2.fromOffset(12, 6),
-		Size = UDim2.fromOffset(196, 26),
-		Text = "Yen: $0",
-		TextSize = 21,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = CASH_COLOR,
-	})
-	self.levelLabel = addLabel(topLeft, {
-		Position = UDim2.fromOffset(12, 34),
-		Size = UDim2.fromOffset(196, 18),
-		Text = "LVL 1",
-		TextSize = 13,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = MUTED,
-	})
-
-	-- ---- Top-right: daily tasks ----
-	local daily = create("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 16),
-		Size = UDim2.fromOffset(230, 116),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.16,
-		BorderSizePixel = 0,
-		Parent = gui,
-	})
-	corner(daily, 10)
-	stroke(daily, Color3.fromRGB(70, 80, 110), 1.2)
-
-	addLabel(daily, {
-		Position = UDim2.fromOffset(12, 6),
-		Size = UDim2.fromOffset(200, 18),
-		Text = "DAILY TASKS",
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = ACCENT,
-	})
-	self.dailyTasks = addLabel(daily, {
-		Position = UDim2.fromOffset(12, 26),
-		Size = UDim2.fromOffset(206, 60),
-		Text = "• Play 5 games\n• Land 10 spikes\n• Redeem a code",
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = MUTED,
-	})
-	self.dailyReset = addLabel(daily, {
-		Position = UDim2.fromOffset(12, 90),
-		Size = UDim2.fromOffset(206, 18),
-		Text = "Resets in --",
-		TextSize = 11,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = MUTED,
-	})
-
-	-- ---- Bottom menu bar ----
-	local menu = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -12),
-		Size = UDim2.fromOffset(612, 48),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.12,
-		BorderSizePixel = 0,
-		Parent = gui,
-	})
-	corner(menu, 12)
-	stroke(menu, Color3.fromRGB(70, 80, 110), 1.2)
-
-	local menuNames = { "PLAY", "ABILITIES", "STYLES", "INVENTORY", "SHOP", "CAREER", "SETTINGS" }
-	self.menuButtons = {}
-	for i, name in ipairs(menuNames) do
-		local btn = create("TextButton", {
-			Position = UDim2.fromOffset(8 + (i - 1) * 86, 6),
-			Size = UDim2.fromOffset(78, 36),
-			BackgroundColor3 = Color3.fromRGB(28, 32, 48),
-			BorderSizePixel = 0,
-			Text = name,
-			Font = Enum.Font.GothamBlack,
-			TextSize = 13,
-			TextColor3 = TEXT,
-			Parent = menu,
-		})
-		corner(btn, 8)
-		self.menuButtons[name] = btn
-	end
-
-	-- ---- Bottom-right: season badge ----
-	local season = create("Frame", {
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -16, 1, -12),
-		Size = UDim2.fromOffset(176, 44),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.12,
-		BorderSizePixel = 0,
-		Parent = gui,
-	})
-	corner(season, 10)
-	stroke(season, Color3.fromRGB(255, 190, 80), 1.2)
-	addLabel(season, { Position = UDim2.fromOffset(0, 5), Size = UDim2.new(1, 0, 0, 20), Text = "SEASON 24", TextSize = 14, TextColor3 = Color3.fromRGB(255, 200, 100) })
-	addLabel(season, { Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 16), Text = "Ends soon", TextSize = 11, TextColor3 = MUTED })
-
-	-- ---- Update banner (top center) ----
-	local banner = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.fromOffset(430, 40),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.16,
-		BorderSizePixel = 0,
-		Parent = gui,
-	})
-	corner(banner, 10)
-	stroke(banner, Color3.fromRGB(255, 190, 80), 1.4)
-	addLabel(banner, { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 4), Text = "CURRENT UPDATE  ·  NEW SECRET: KORUTO", TextSize = 14, TextColor3 = Color3.fromRGB(255, 210, 130) })
-	addLabel(banner, { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 24), Text = "AVAILABLE NOW", TextSize = 11, TextColor3 = MUTED })
-
-	-- ---- Popup panel ----
-	local panel = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 0),
-		Size = UDim2.fromOffset(760, 470),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.05,
-		BorderSizePixel = 0,
-		Visible = false,
-		Parent = gui,
-	})
-	corner(panel, 16)
-	stroke(panel, ACCENT, 1.5)
-	self.panel = panel
-
-	local panelTitle = addLabel(panel, {
-		Position = UDim2.fromOffset(20, 12),
-		Size = UDim2.fromOffset(400, 26),
-		Text = "",
-		TextSize = 20,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	})
-	self.panelTitle = panelTitle
-
-	local closeBtn = create("TextButton", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 12),
-		Size = UDim2.fromOffset(30, 30),
-		BackgroundColor3 = Color3.fromRGB(40, 44, 62),
-		BorderSizePixel = 0,
-		Text = "✕",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 16,
-		TextColor3 = TEXT,
-		Parent = panel,
-	})
-	corner(closeBtn, 8)
-
-	-- Left content area + right info column (spins).
-	local leftArea = create("Frame", {
-		Position = UDim2.fromOffset(20, 50),
-		Size = UDim2.new(1, -290, 1, -66),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = panel,
-	})
-	self.leftArea = leftArea
-
-	local rightArea = create("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 50),
-		Size = UDim2.fromOffset(244, 400),
-		BackgroundColor3 = PANEL_BG2,
-		BackgroundTransparency = 0.1,
-		BorderSizePixel = 0,
-		Parent = panel,
-	})
-	corner(rightArea, 12)
-	stroke(rightArea, Color3.fromRGB(70, 80, 110), 1.2)
-	self.rightArea = rightArea
-
-	-- Right column: spins info (shared across panels).
-	addLabel(rightArea, { Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -24, 0, 22), Text = "LUCKY SPINS", TextSize = 14, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	self.luckySpinCount = addLabel(rightArea, { Position = UDim2.fromOffset(12, 34), Size = UDim2.new(1, -24, 0, 20), Text = "Lucky Spins: 0", TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-	local spinBtn = create("TextButton", { Position = UDim2.fromOffset(12, 58), Size = UDim2.new(1, -24, 0, 44), BackgroundColor3 = Color3.fromRGB(40, 46, 66), BorderSizePixel = 0, Text = "SPIN", Font = Enum.Font.GothamBlack, TextSize = 15, TextColor3 = TEXT, Parent = rightArea })
-	corner(spinBtn, 9)
-	stroke(spinBtn, GEM_COLOR, 1.3)
-	self.rightSpinResult = addLabel(rightArea, { Position = UDim2.fromOffset(12, 110), Size = UDim2.new(1, -24, 0, 40), Text = "", TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true })
-	addLabel(rightArea, { Position = UDim2.fromOffset(12, 150), Size = UDim2.new(1, -24, 0, 20), Text = "ODDS", TextSize = 12, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	self.oddsLabel = addLabel(rightArea, { Position = UDim2.fromOffset(12, 170), Size = UDim2.new(1, -24, 0, 80), Text = "COMMON 62.49%\nRARE 35%\nLEGENDARY 2%\nGODLY 0.49%", TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-	self.pityLabel = addLabel(rightArea, { Position = UDim2.fromOffset(12, 260), Size = UDim2.new(1, -24, 0, 40), Text = "Pity 0/50\nSecret Pity 0/100", TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-
-	spinBtn.MouseButton1Click:Connect(function()
-		self:spin("lucky")
-	end)
-
-	-- ---- Panel builders ----
-	local function header(parent, text)
-		return addLabel(parent, { Size = UDim2.new(1, 0, 0, 24), Text = text, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = ACCENT })
-	end
-
-	-- PLAY panel.
-	local playPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Parent = leftArea })
-	addLabel(playPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "PRACTICE COURT", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	addLabel(playPanel, { Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 20), Text = "Solo — test bump, set, spike, serve and dive.", TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-
-	local practiceButtons = {
-		{ "SPAWN BALL", "spawn", ACCENT },
-		{ "SERVE", "serve", CASH_COLOR },
-		{ "MACHINE: OFF", "machine", Color3.fromRGB(255, 190, 80) },
-		{ "SET TARGET: OFF", "setTarget", GEM_COLOR },
-	}
-	self.practiceBtns = {}
-	for i, def in ipairs(practiceButtons) do
-		local btn = create("TextButton", {
-			Position = UDim2.fromOffset(((i - 1) % 2) * 180, 56 + math.floor((i - 1) / 2) * 52),
-			Size = UDim2.fromOffset(172, 44),
-			BackgroundColor3 = PANEL_BG2,
-			BorderSizePixel = 0,
-			Text = def[1],
-			Font = Enum.Font.GothamBlack,
-			TextSize = 13,
-			TextColor3 = TEXT,
-			Parent = playPanel,
-		})
-		corner(btn, 9)
-		stroke(btn, def[3], 1.3)
-		btn.MouseButton1Click:Connect(function()
-			if def[2] == "serve" then
-				self.remotes.Serve:FireServer()
-			else
-				self.remotes.Practice:FireServer(def[2])
-			end
-		end)
-		self.practiceBtns[def[2]] = btn
-	end
-
-	local matchBtn = create("TextButton", {
-		Position = UDim2.fromOffset(0, 164),
-		Size = UDim2.fromOffset(352, 54),
-		BackgroundColor3 = Color3.fromRGB(34, 42, 62),
-		BorderSizePixel = 0,
-		Text = "PLAY 2v2 MATCH\n(you + AI teammate vs 2 AI)",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 14,
-		TextColor3 = TEXT,
-		Parent = playPanel,
-	})
-	corner(matchBtn, 10)
-	stroke(matchBtn, ACCENT, 1.6)
-	matchBtn.MouseButton1Click:Connect(function()
-		self.remotes.Match2v2:FireServer()
-		self.setPanel(nil)
-	end)
-
-	local leaveBtn = create("TextButton", {
-		Position = UDim2.fromOffset(0, 226),
-		Size = UDim2.fromOffset(352, 40),
-		BackgroundColor3 = Color3.fromRGB(50, 26, 30),
-		BorderSizePixel = 0,
-		Text = "LEAVE MATCH",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(255, 120, 120),
-		Parent = playPanel,
-	})
-	corner(leaveBtn, 8)
-	stroke(leaveBtn, Color3.fromRGB(255, 110, 110), 1.4)
-	leaveBtn.MouseButton1Click:Connect(function()
-		self.remotes.LeaveMatch:FireServer()
-	end)
-
-	addLabel(playPanel, { Position = UDim2.fromOffset(0, 280), Size = UDim2.new(1, 0, 0, 20), Text = "CONTROLS", TextSize = 13, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	addLabel(playPanel, { Position = UDim2.fromOffset(0, 300), Size = UDim2.new(1, 0, 0, 90), Text = "LMB  bump / spike\nQ    set / block\nCtrl dive\nF    special\nClick twice to serve", TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-
-	-- ABILITIES panel.
-	local abilitiesPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(abilitiesPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "ABILITIES", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	addLabel(abilitiesPanel, { Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 20), Text = "Equip one ability to boost your game.", TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left })
-
-	self.abilityRows = {}
-	local lockedAbilities = { ["Divine Strength"] = "LVL 10", ["Extra Touch"] = "LVL 20" }
-	for i, ability in ipairs(AbilitiesConfig.Abilities) do
-		local row = create("TextButton", {
-			Position = UDim2.fromOffset(0, 56 + (i - 1) * 36),
-			Size = UDim2.new(1, 0, 0, 32),
-			BackgroundColor3 = PANEL_BG2,
-			BorderSizePixel = 0,
-			Text = "",
-			Parent = abilitiesPanel,
-		})
-		corner(row, 7)
-		addLabel(row, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.6, 0, 1, 0), Text = ability.name, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left })
-		local status = addLabel(row, { Size = UDim2.new(1, -12, 1, 0), Text = "UNEQUIPPED", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = MUTED })
-		local locked = lockedAbilities[ability.name]
-		row.MouseButton1Click:Connect(function()
-			if not locked then
-				self:equipAbility(ability.name)
-			else
-				self:notify("Locked — requires " .. locked, "bad")
-			end
-		end)
-		self.abilityRows[ability.name] = { row = row, status = status, locked = locked }
-	end
-
-	-- STYLES panel.
-	local stylesPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(stylesPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "STYLES", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-
-	-- Current style card.
-	local card = create("Frame", { Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Parent = stylesPanel })
-	corner(card, 10)
-	stroke(card, ACCENT, 1.4)
-	self.currentStyleName = addLabel(card, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 26), Text = "Hinto", TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT })
-	self.currentStyleRarity = addLabel(card, { Position = UDim2.fromOffset(12, 34), Size = UDim2.new(1, -24, 0, 18), Text = "Common · All-Rounder", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = MUTED })
-	self.currentStyleSpecial = addLabel(card, { Position = UDim2.fromOffset(12, 54), Size = UDim2.new(1, -24, 0, 40), Text = "SPECIAL: —", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 210, 130), TextWrapped = true })
-	self.currentStyleStats = addLabel(card, { Position = UDim2.fromOffset(12, 96), Size = UDim2.new(1, -24, 0, 48), Text = "", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = MUTED, TextWrapped = true })
-	local upgradeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -10), Size = UDim2.fromOffset(150, 34), BackgroundColor3 = Color3.fromRGB(40, 46, 66), BorderSizePixel = 0, Text = "VIEW UPGRADE", Font = Enum.Font.GothamBlack, TextSize = 12, TextColor3 = TEXT, Parent = card })
-	corner(upgradeBtn, 8)
-	stroke(upgradeBtn, Color3.fromRGB(255, 190, 80), 1.3)
-
-	-- Style list (scroll).
-	local styleScroll = create("ScrollingFrame", { Position = UDim2.fromOffset(0, 188), Size = UDim2.new(1, 0, 1, -192), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = Color3.fromRGB(120, 130, 160), AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.fromScale(0, 0), Parent = stylesPanel })
-	create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = styleScroll })
-	self.styleScroll = styleScroll
-	self.styleRows = {}
-
-	for _, style in ipairs(StylesConfig.Styles) do
-		local row = create("TextButton", { Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Text = "", Parent = styleScroll })
-		corner(row, 6)
-		local nameLabel = addLabel(row, { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(0.66, 0, 1, 0), Text = style.name, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Shared.rarityColor(style.rarity) })
-		local statusLabel = addLabel(row, { Size = UDim2.new(1, -10, 1, 0), Text = "LOCKED", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = MUTED })
-		row.MouseButton1Click:Connect(function()
-			self:equipStyle(style.id)
-		end)
-		self.styleRows[style.id] = { nameLabel = nameLabel, statusLabel = statusLabel }
-	end
-
-	-- INVENTORY panel.
-	local invPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(invPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "INVENTORY", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	local invTabs = { "BALLS", "CARDS", "EMOTES", "TITLES", "BUBBLES", "MISC" }
-	self.invTabs = {}
-	for i, name in ipairs(invTabs) do
-		local btn = create("TextButton", { Position = UDim2.fromOffset((i - 1) * 72, 34), Size = UDim2.fromOffset(68, 30), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = TEXT, Parent = invPanel })
-		corner(btn, 7)
-		self.invTabs[name] = btn
-	end
-	self.invContent = addLabel(invPanel, { Position = UDim2.fromOffset(0, 74), Size = UDim2.new(1, 0, 0, 300), Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = MUTED, TextWrapped = true })
-	local invItems = {
-		BALLS = "• Pixel Ball (Rare)\n• Neon Ball (Legendary)\n• Sunset Ball (Epic)\n\nObtained by opening Ball Packs.",
-		CARDS = "• Hinto Card\n• Akuto Card\n• Kazana Card\n\nTradable player cards.",
-		EMOTES = "• Wave\n• Thumbs Up\n• Point\n\nEquip emotes from the wheel.",
-		TITLES = "• S12 Rank Title\n• S13 Rank Title\n• Champion\n\nShow off your title.",
-		BUBBLES = "• Chat Bubble: Classic\n• Chat Bubble: Neon\n\nChange your chat style.",
-		MISC = "• AFK Servers\n• Season 24 Badge\n\nMiscellaneous items.",
-	}
-	for name, btn in pairs(self.invTabs) do
-		btn.MouseButton1Click:Connect(function()
-			self.invContent.Text = invItems[name] or ""
-			for key, b in pairs(self.invTabs) do
-				b.BackgroundColor3 = (key == name) and Color3.fromRGB(50, 60, 90) or PANEL_BG2
-			end
-		end)
-	end
-	self.invContent.Text = invItems.BALLS
-
-	-- SHOP panel.
-	local shopPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(shopPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "SHOP", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	local shopSections = { "BUNDLES", "SEASONAL BUNDLES", "PASSES", "LIMITED" }
-	for i, name in ipairs(shopSections) do
-		local section = create("Frame", { Position = UDim2.fromOffset(0, 34 + (i - 1) * 86), Size = UDim2.new(1, 0, 0, 80), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Parent = shopPanel })
-		corner(section, 10)
-		addLabel(section, { Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 18), Text = name, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 200, 100) })
-		addLabel(section, { Position = UDim2.fromOffset(12, 28), Size = UDim2.new(1, -24, 0, 44), Text = "x15 Lucky Spins · Yen · Balls", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = MUTED, TextWrapped = true })
-		local buy = create("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 40), Size = UDim2.fromOffset(90, 30), BackgroundColor3 = Color3.fromRGB(40, 46, 66), BorderSizePixel = 0, Text = "5,000", Font = Enum.Font.GothamBlack, TextSize = 12, TextColor3 = TEXT, Parent = section })
-		corner(buy, 7)
-	end
-
-	-- CAREER panel.
-	local careerPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(careerPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "CAREER", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	local careerCards = { "CAREER STATS", "RANKED MODE", "EDIT PROFILE" }
-	for i, name in ipairs(careerCards) do
-		local c = create("Frame", { Position = UDim2.fromOffset(((i - 1) % 3) * 156, 34 + math.floor((i - 1) / 3) * 70), Size = UDim2.fromOffset(148, 62), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Parent = careerPanel })
-		corner(c, 10)
-		addLabel(c, { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 8), Text = name, TextSize = 12, TextColor3 = ACCENT })
-		addLabel(c, { Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 30), Text = "View", TextSize = 12, TextColor3 = MUTED })
-	end
-	self.careerStats = addLabel(careerPanel, { Position = UDim2.fromOffset(0, 120), Size = UDim2.new(1, 0, 0, 220), Text = "", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = MUTED, TextWrapped = true })
-
-	-- SETTINGS panel.
-	local settingsPanel = create("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = leftArea })
-	addLabel(settingsPanel, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 28), Text = "SETTINGS", TextSize = 17, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
-	local settingsRows = { "Ultra Fast Mode", "Advanced Moves", "Spin Confirmations", "Receive Invites", "Replay Vote Button" }
-	for i, name in ipairs(settingsRows) do
-		local row = create("Frame", { Position = UDim2.fromOffset(0, 34 + (i - 1) * 40), Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = PANEL_BG2, BorderSizePixel = 0, Parent = settingsPanel })
-		corner(row, 8)
-		addLabel(row, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.7, 0, 1, 0), Text = name, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left })
-		addLabel(row, { Size = UDim2.new(1, -12, 1, 0), Text = "ON", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = ACCENT })
-	end
-	addLabel(settingsPanel, { Position = UDim2.fromOffset(0, 250), Size = UDim2.new(1, 0, 0, 20), Text = "Volleyball Legends — v93.0.0", TextSize = 11, TextColor3 = MUTED })
-
-	-- ---- Panel switching ----
-	local panelFrames = {
-		PLAY = playPanel,
-		ABILITIES = abilitiesPanel,
-		STYLES = stylesPanel,
-		INVENTORY = invPanel,
-		SHOP = shopPanel,
-		CAREER = careerPanel,
-		SETTINGS = settingsPanel,
-	}
-
-	local activeMenu = nil
-	local function setPanel(name)
-		activeMenu = name
-		panel.Visible = (name ~= nil)
-		if name then
-			self.panelTitle.Text = name
-		end
-		for key, frame in pairs(panelFrames) do
-			frame.Visible = (key == name)
-		end
-		for key, btn in pairs(self.menuButtons) do
-			btn.BackgroundColor3 = (key == name) and Color3.fromRGB(50, 60, 90) or Color3.fromRGB(28, 32, 48)
-		end
-	end
-	self.setPanel = setPanel
-
-	closeBtn.MouseButton1Click:Connect(function()
-		setPanel(nil)
-	end)
-	for name, btn in pairs(self.menuButtons) do
-		btn.MouseButton1Click:Connect(function()
-			setPanel(activeMenu == name and nil or name)
-		end)
-	end
-
-	-- ---- Match overlay (2v2) ----
-	self.matchOverlay = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = gui })
-
-	local scoreboard = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.fromOffset(360, 60),
-		BackgroundColor3 = PANEL_BG,
-		BackgroundTransparency = 0.16,
-		BorderSizePixel = 0,
-		Parent = self.matchOverlay,
-	})
-	corner(scoreboard, 10)
-	stroke(scoreboard, Color3.fromRGB(70, 80, 110), 1.4)
-	self.scoreLabel = addLabel(scoreboard, { Position = UDim2.fromOffset(0, 2), Size = UDim2.new(1, 0, 0, 30), Text = "HOME 0 — 0 AWAY", TextSize = 26, TextColor3 = TEXT })
-	self.timerLabel = addLabel(scoreboard, { Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 0, 20), Text = "3:00", TextSize = 14, TextColor3 = MUTED })
-
-	self.matchFeed = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.4, 0), Size = UDim2.fromOffset(500, 56), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 30, TextColor3 = ACCENT, TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
-	self.matchServe = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.32, 0), Size = UDim2.fromOffset(500, 40), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = Color3.fromRGB(120, 240, 170), TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
-
-	-- Serve power bar (ping-pong; click to lock).
-	local serveBarBg = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.32, 30),
-		Size = UDim2.fromOffset(320, 16),
-		BackgroundColor3 = Color3.fromRGB(25, 28, 40),
-		BorderSizePixel = 0,
-		Visible = false,
-		Parent = self.matchOverlay,
-	})
-	corner(serveBarBg, 6)
-	self.serveBarBg = serveBarBg
-	self.serveBarFill = create("Frame", {
-		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = ACCENT,
-		BorderSizePixel = 0,
-		Parent = serveBarBg,
-	})
-	corner(self.serveBarFill, 6)
-	self.matchAbility = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -64), Size = UDim2.fromOffset(300, 26), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(180, 120, 255), Parent = self.matchOverlay })
-	self.replayLabel = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -40), Size = UDim2.fromOffset(300, 24), BackgroundTransparency = 1, Text = "WATCH REPLAY? 0/3", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = MUTED, Parent = self.matchOverlay })
-	self.specialBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16), Size = UDim2.fromOffset(120, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BorderSizePixel = 0, Text = "SPECIAL [F]", Font = Enum.Font.GothamBlack, TextSize = 13, TextColor3 = TEXT, Parent = self.matchOverlay })
-	corner(self.specialBtn, 10)
-	stroke(self.specialBtn, Color3.fromRGB(180, 120, 255), 1.5)
-
-	-- Result overlay.
-	self.resultOverlay = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0, Visible = false, Parent = gui })
-	local resultPanel = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(320, 220), BackgroundColor3 = PANEL_BG, BorderSizePixel = 0, Parent = self.resultOverlay })
-	corner(resultPanel, 14)
-	stroke(resultPanel, ACCENT, 1.5)
-	self.resultTitle = addLabel(resultPanel, { Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 40), Text = "VICTORY", TextSize = 32, TextColor3 = ACCENT })
-	self.resultScore = addLabel(resultPanel, { Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 0, 30), Text = "15 - 12", TextSize = 22, TextColor3 = TEXT })
-	self.resultRewards = addLabel(resultPanel, { Position = UDim2.fromOffset(0, 96), Size = UDim2.new(1, 0, 0, 40), Text = "", TextSize = 15, TextColor3 = CASH_COLOR, TextWrapped = true })
-	local closeResult = create("TextButton", { Position = UDim2.fromOffset(80, 156), Size = UDim2.fromOffset(160, 40), BackgroundColor3 = ACCENT, BorderSizePixel = 0, Text = "BACK TO LOBBY", Font = Enum.Font.GothamBlack, TextSize = 14, TextColor3 = Color3.fromRGB(8, 14, 14), Parent = resultPanel })
-	corner(closeResult, 8)
-	closeResult.MouseButton1Click:Connect(function()
-		self.resultOverlay.Visible = false
-		self.remotes.LeaveMatch:FireServer()
-	end)
-
-	-- ---- Toast container ----
-	self.toastContainer = create("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -70), Size = UDim2.fromOffset(360, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Parent = gui })
-	create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Bottom, Parent = self.toastContainer })
-	self._toastCount = 0
-
-	-- ---- Remotes ----
-	self.remotes = ReplicatedStorage:WaitForChild("Remotes", 30) or {}
-	self.meta = nil
-	self.state = { mode = "practice" }
-
-	local function safeConnect(remote, fn)
-		if remote and fn then
-			remote.OnClientEvent:Connect(fn)
-		end
-	end
-	safeConnect(self.remotes.MetaState, function(state)
-		self:updateMeta(state)
-	end)
-	safeConnect(self.remotes.MatchState, function(state)
-		self:updateState(state)
-	end)
-	safeConnect(self.remotes.Notify, function(text, kind)
-		self:notify(text, kind)
-	end)
-
-	-- Reset timer to midnight.
-	local now = os.time()
-	local t = os.date("*t", now)
-	local midnight = os.time({ year = t.year, month = t.month, day = t.day }) + 86400
-	self.dailyReset.Text = "Resets in " .. math.floor((midnight - now) / 3600) .. "h"
-
-	return self
-end
-
-local function fmtTime(seconds)
-	local m = math.floor(seconds / 60)
-	local s = math.floor(seconds % 60)
-	return string.format("%d:%02d", m, s)
-end
-
-function Hud:equipStyle(styleId)
-	local result = self.remotes.EquipStyle:InvokeServer(styleId)
-	if result and type(result) == "table" then
-		self:notify(result.msg or "Equipped.", result.ok and "good" or "bad")
-	end
-end
-
-function Hud:equipAbility(ability)
-	local result = self.remotes.EquipAbility:InvokeServer(ability)
-	if result and type(result) == "table" then
-		self:notify(result.msg or "Equipped.", result.ok and "good" or "bad")
-	end
-end
-
-function Hud:spin(kind)
-	local result = self.remotes.Spin:InvokeServer(kind)
-	if not result then
-		return
-	end
-	if not result.ok then
-		self:notify(result.msg or "Spin failed.", "bad")
-		return
-	end
-	local text = result.name .. " (" .. result.rarity .. ")"
-	if result.isNew then
-		text = "NEW! " .. text
-	else
-		text = text .. " → +" .. (result.xpGained or 0) .. " XP"
-	end
-	self.rightSpinResult.Text = text
-	self.rightSpinResult.TextColor3 = Shared.rarityColor(result.rarity)
-	self:notify(text, result.isNew and "good" or "info")
-end
-
-function Hud:updateMeta(state)
-	self.meta = state
-	if not state then
-		return
-	end
-	self.yenLabel.Text = "Yen: " .. Util.formatCash(state.yen)
-	self.levelLabel.Text = "LVL " .. state.level
-	self.luckySpinCount.Text = "Lucky Spins: " .. Util.formatNumber(state.gems)
-	self.pityLabel.Text = "Pity " .. state.pity .. "/" .. Gacha.Pity.normal
-		.. "\nSecret Pity " .. state.pitySecret .. "/" .. Gacha.Pity.secret
-
-	self.careerStats.Text = "MVPs  " .. Util.formatNumber(state.wins * 20)
-		.. "\nGames  " .. (state.wins + state.losses)
-		.. "\nWins  " .. state.wins
-		.. "\nPoints  " .. Util.formatNumber(state.wins * 42)
-		.. "\nSpikes  " .. Util.formatNumber(state.wins * 18)
-		.. "\n\nRank  " .. state.rankName .. " · " .. Util.formatNumber(state.rp) .. " RP"
-
-	-- Ability states.
-	for ability, row in pairs(self.abilityRows) do
-		if state.equippedAbility == ability then
-			row.status.Text = "EQUIPPED"
-			row.status.TextColor3 = ACCENT
-		elseif row.locked then
-			row.status.Text = "LOCKED"
-			row.status.TextColor3 = Color3.fromRGB(200, 100, 100)
-		else
-			row.status.Text = "UNEQUIPPED"
-			row.status.TextColor3 = MUTED
-		end
-	end
-
-	-- Current style card.
-	local style = StylesConfig.getStyle(state.equipped)
-	if style then
-		self.currentStyleName.Text = style.name
-		self.currentStyleName.TextColor3 = Shared.rarityColor(style.rarity)
-		self.currentStyleRarity.Text = style.rarity .. " · " .. style.role
-		self.currentStyleSpecial.Text = style.special and ("SPECIAL: " .. style.special) or ("ABILITY: " .. (state.equippedAbility or "—"))
-		self.currentStyleStats.Text = string.format("Spike %d%%  Block %d%%  Bump %d%%\nDive %d%%  Jump %d%%  Serve %d%%\nSet %d%%  Speed %d%%  Tilt %d%%",
-			style.spike, style.block, style.bump, style.dive, style.jump, style.serve, style.set, style.speed, style.tilt)
-	end
-
-	-- Style rows.
-	for id, row in pairs(self.styleRows) do
-		local owned = state.owned and state.owned[id] == true
-		if state.equipped == id then
-			row.statusLabel.Text = "EQUIPPED"
-			row.statusLabel.TextColor3 = ACCENT
-		elseif owned then
-			row.statusLabel.Text = "OWNED"
-			row.statusLabel.TextColor3 = CASH_COLOR
-		else
-			row.statusLabel.Text = "LOCKED"
-			row.statusLabel.TextColor3 = MUTED
-		end
-	end
-end
-
-function Hud:updateState(state)
-	if not state then
-		return
-	end
-	self.state = state
-
-	if state.mode == "2v2" then
-		self.matchOverlay.Visible = state.active or state.over
-
-		if state.active then
-			self.scoreLabel.Text = "HOME " .. tostring(state.scoreA) .. " — " .. tostring(state.scoreB) .. " AWAY"
-			self.timerLabel.Text = fmtTime(state.timeLeft or 0)
-			self.matchFeed.Text = state.feed or ""
-			self.matchAbility.Text = state.equippedAbility or ""
-			self.specialBtn.Text = state.specialReady and "SPECIAL [F]" or "SPECIAL..."
-
-			if state.yourServe then
-				self.matchServe.Text = state.tossed and "Click to SERVE!" or "Click to toss"
-				self.matchServe.Visible = true
-				self.serveBarBg.Visible = true
-				self.serveBarFill.Size = UDim2.fromScale(math.clamp(state.serveCharge or 0, 0, 1), 1)
-			else
-				self.matchServe.Visible = false
-				self.serveBarBg.Visible = false
-			end
-		elseif state.over and state.result then
-			local r = state.result
-			self.resultOverlay.Visible = true
-			self.resultTitle.Text = r.won and "VICTORY" or "DEFEAT"
-			self.resultTitle.TextColor3 = r.won and Color3.fromRGB(120, 240, 170) or Color3.fromRGB(255, 110, 110)
-			self.resultScore.Text = tostring(r.scoreA) .. " — " .. tostring(r.scoreB)
-			if state.rewards then
-				self.resultRewards.Text = "+" .. Util.formatCash(state.rewards.yen) .. " yen · +" .. Util.formatNumber(state.rewards.xp) .. " XP · " .. (state.rewards.rp >= 0 and "+" or "") .. tostring(state.rewards.rp) .. " RP"
-			else
-				self.resultRewards.Text = ""
-			end
-		end
-	else
-		-- Practice mode.
-		self.matchOverlay.Visible = false
-		self.resultOverlay.Visible = false
-		if self.practiceBtns then
-			self.practiceBtns.machine.Text = state.machine and "MACHINE: ON" or "MACHINE: OFF"
-			self.practiceBtns.setTarget.Text = state.setTarget and "SET TARGET: ON" or "SET TARGET: OFF"
-		end
-	end
-end
-
-function Hud:notify(text, kind)
-	if not self.toastContainer then
-		return
-	end
-	local colors = { good = Color3.fromRGB(96, 240, 170), bad = Color3.fromRGB(255, 110, 110), info = Color3.fromRGB(160, 190, 255) }
-	local color = colors[kind] or colors.info
-
-	self._toastCount = self._toastCount + 1
-	local toast = create("Frame", {
-		Size = UDim2.fromOffset(0, 34),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Color3.fromRGB(14, 16, 26),
-		BackgroundTransparency = 0.12,
-		BorderSizePixel = 0,
-		LayoutOrder = self._toastCount,
-		Parent = self.toastContainer,
-	})
-	corner(toast, 8)
-	stroke(toast, color, 1.5)
-	addLabel(toast, { Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, Text = "  " .. text .. "  ", TextSize = 15, TextColor3 = color })
-
-	task.delay(3, function()
-		if toast and toast.Parent then
-			toast:Destroy()
-		end
-	end)
-end
-
-return Hud
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="22">
-          <Properties>
-            <string name="Name">InputController</string>
-            <string name="Source"><![CDATA[--!nolint
--- Context-sensitive input: ground vs air changes what each key does.
---   Ground:  LMB = bump,  Q = set,   Ctrl = dive
---   Air:     LMB = spike, Q = block (near net), E = jump-set
---   Always:  F = ability, WASD = move (Roblox default), Space = jump.
-
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
-
-local InputController = {}
-InputController.__index = InputController
-
-local AIR_THRESHOLD = 3.2 -- HRP height that counts as "airborne"
-
-function InputController.new()
-	local self = setmetatable({}, InputController)
-	local player = Players.LocalPlayer
-	self.player = player
-	self.remotes = ReplicatedStorage:WaitForChild("Remotes", 30) or {}
-	self.state = { mode = "practice", ballState = "idle", servePhase = false, yourServe = false }
-	self.shiftLock = false
-
-	if self.remotes.MatchState then
-		self.remotes.MatchState.OnClientEvent:Connect(function(s)
-			self.state = s or self.state
-		end)
-	end
-
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		self:onInput(input, gameProcessed)
-	end)
-
-	return self
-end
-
-function InputController:fire(name, ...)
-	local remote = self.remotes[name]
-	if remote then
-		remote:FireServer(...)
-	end
-end
-
-function InputController:isAirborne()
-	local char = self.player.Character
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		return char.HumanoidRootPart.Position.Y > AIR_THRESHOLD
-	end
-	return false
-end
-
-function InputController:onInput(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		self:onClick()
-	elseif input.UserInputType == Enum.UserInputType.Keyboard then
-		if UserInputService:GetFocusedTextBox() then
-			return
-		end
-		local key = input.KeyCode
-		if key == Enum.KeyCode.Q then
-			self:onSetBlock()
-		elseif key == Enum.KeyCode.E then
-			self:fire("Hit", "jumpset")
-		elseif key == Enum.KeyCode.F then
-			self:fire("Special")
-		elseif key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.RightControl then
-			self:fire("Dive")
-		elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift then
-			self.shiftLock = not self.shiftLock
-		end
-	end
-end
-
-function InputController:onClick()
-	local s = self.state
-
-	if s.mode == "2v2" then
-		if s.servePhase and s.yourServe then
-			self:fire("Serve")
-		elseif s.active then
-			if self:isAirborne() then
-				self:fire("Hit", "spike")
-			else
-				self:fire("Hit", "bump")
-			end
-		end
-	else
-		if s.ballState == "idle" or s.ballState == "tossed" then
-			self:fire("Serve")
-		elseif self:isAirborne() then
-			self:fire("Hit", "spike")
-		else
-			self:fire("Hit", "bump")
-		end
-	end
-end
-
-function InputController:onSetBlock()
-	if self:isAirborne() then
-		self:fire("Hit", "block")
-	else
-		self:fire("Hit", "set")
-	end
-end
-
-return InputController
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="LocalScript" referent="23">
-          <Properties>
-            <string name="Name">Main</string>
-            <string name="Source"><![CDATA[--!nolint
--- Client bootstrap: camera, landing shadow, set-target aim line and input.
-
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local HUD = require(script.Parent.HUD)
-local InputController = require(script.Parent.InputController)
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
+local BallPhysics = require(ReplicatedStorage.Core.BallPhysics)
+
+local C = PhysicsConfig.Court
+local RADIUS = PhysicsConfig.BallRadius
+local HALF_W = C.Width / 2
+local HALF_L = C.Length / 2
+local NET_TOP = C.FloorY + C.NetHeight
+local TAPE_BOTTOM = NET_TOP - C.TapeHeight
+local REST_Y = C.FloorY + RADIUS
+
+local BallController = {}
+BallController.__index = BallController
+
+local function newPart(props, parent)
+	local p = Instance.new("Part")
+	p.Name = props.name or "Part"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Size = props.size or Vector3.new(1, 1, 1)
+	p.Color = props.color or Color3.new(1, 1, 1)
+	p.Material = props.material or Enum.Material.SmoothPlastic
+	p.Transparency = props.transparency or 0
+	p.Shape = props.shape or Enum.PartType.Block
+	p.CFrame = CFrame.new(0, -100, 0)
+	p.Parent = parent
+	return p
+end
+
+local function createBallModel()
+	local model = Instance.new("Model")
+	model.Name = "Phase1Ball"
+
+	local root = newPart({
+		name = "Root",
+		size = Vector3.new(RADIUS * 2, RADIUS * 2, RADIUS * 2),
+		color = Color3.fromRGB(250, 250, 250),
+		shape = Enum.PartType.Ball,
+	}, model)
+
+	newPart({
+		name = "Band1",
+		size = Vector3.new(RADIUS * 2 + 0.08, 0.28, 0.28),
+		color = Color3.fromRGB(60, 150, 240),
+	}, model)
+	newPart({
+		name = "Band2",
+		size = Vector3.new(0.28, RADIUS * 2 + 0.08, 0.28),
+		color = Color3.fromRGB(255, 140, 70),
+	}, model)
+
+	model.PrimaryPart = root
+	model.Parent = workspace
+	return model
+end
+
+local function createMarker()
+	local model = Instance.new("Model")
+	model.Name = "LandingMarker"
+
+	local ring = newPart({
+		name = "Ring",
+		size = Vector3.new(0.08, 1, 1),
+		color = Color3.fromRGB(120, 240, 220),
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Cylinder,
+	}, model)
+
+	local dot = newPart({
+		name = "Dot",
+		size = Vector3.new(0.6, 0.15, 0.6),
+		color = Color3.fromRGB(255, 255, 255),
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Cylinder,
+	}, model)
+
+	model.PrimaryPart = ring
+	model.Parent = workspace
+	return { model = model, ring = ring, dot = dot }
+end
+
+function BallController.new()
+	local self = setmetatable({}, BallController)
+	self.state = BallPhysics.newState(Vector3.new(0, -100, 0))
+	self.active = false
+	self.acc = 0
+	self.rotation = CFrame.new()
+	self.model = createBallModel()
+	self.marker = createMarker()
+	self.model:PivotTo(CFrame.new(0, -100, 0))
+	self.marker.model.Parent = workspace
+
+	RunService.RenderStepped:Connect(function(dt)
+		self:update(dt)
+	end)
+	return self
+end
+
+function BallController:spawn(pos, vel, spin, gravityScale)
+	self.state = BallPhysics.newState(pos)
+	self.state.vel = vel or Vector3.new()
+	self.state.spin = spin or Vector3.new()
+	self.state.gravityScale = gravityScale or 1
+	self.active = true
+	self.rotation = CFrame.new()
+	self.model:PivotTo(CFrame.new(pos))
+	self.marker.model.Visible = true
+end
+
+function BallController:park(pos)
+	self.state = BallPhysics.newState(pos)
+	self.active = false
+	self.model:PivotTo(CFrame.new(pos))
+	self.marker.model.Visible = false
+end
+
+function BallController:getPos()
+	return self.state.pos
+end
+
+function BallController:getVel()
+	return self.state.vel
+end
+
+function BallController:getHeight()
+	return self.state.pos.Y - REST_Y
+end
+
+function BallController:isActive()
+	return self.active
+end
+
+function BallController:applyHit(vel, spin, gravityScale)
+	self.state.vel = vel
+	self.state.spin = spin or Vector3.new()
+	self.state.gravityScale = gravityScale or 1
+	self.state.grounded = false
+end
+
+-- Handle the ball touching the net plane at z = 0 (swept between oldPos/newPos).
+function BallController:resolveNet(oldPos)
+	local s = self.state
+	if (oldPos.Z < 0) == (s.pos.Z < 0) then
+		return
+	end
+	local denom = s.pos.Z - oldPos.Z
+	local t = denom ~= 0 and (-oldPos.Z / denom) or 0
+	local cross = oldPos + (s.pos - oldPos) * t
+
+	if math.abs(cross.X) > HALF_W + 0.5 then
+		return
+	end
+	if cross.Y > NET_TOP then
+		return -- clears the tape
+	end
+	if cross.Y < C.FloorY - 0.5 then
+		return -- under the net (shouldn't normally happen)
+	end
+
+	if cross.Y >= TAPE_BOTTOM then
+		-- Tape graze: slow down and pop up (net-cord roll).
+		s.pos = Vector3.new(cross.X, NET_TOP + 0.15, cross.Z)
+		s.vel = Vector3.new(s.vel.X * 0.5, math.abs(s.vel.Y) * 0.4 + 5, s.vel.Z * 0.3)
+	else
+		-- Mesh hit: deaden horizontal, drop on the hitter's side.
+		local sign = oldPos.Z < 0 and -1 or 1
+		s.pos = Vector3.new(cross.X, math.max(cross.Y, REST_Y), sign * (C.NetHalfThickness + RADIUS + 0.05))
+		s.vel = Vector3.new(s.vel.X * 0.15, -2, sign * 2)
+	end
+end
+
+function BallController:step(dt)
+	if not self.active then
+		return
+	end
+	local s = self.state
+	local oldPos = s.pos
+	BallPhysics.step(s, dt)
+
+	-- Net.
+	self:resolveNet(oldPos)
+
+	-- Floor.
+	if s.pos.Y <= REST_Y and s.vel.Y < 0 then
+		s.pos = Vector3.new(s.pos.X, REST_Y, s.pos.Z)
+		local e = PhysicsConfig.Restitution
+		local f = PhysicsConfig.Friction
+		s.vel = Vector3.new(s.vel.X * f, -s.vel.Y * e, s.vel.Z * f)
+		s.spin = s.spin * 0.6
+		if math.abs(s.vel.Y) < 2.5 then
+			s.vel = Vector3.new(s.vel.X, 0, s.vel.Z)
+		end
+		if s.vel.Magnitude < 1 then
+			s.vel = Vector3.new()
+			s.grounded = true
+		end
+	end
+
+	-- Stadium walls.
+	local wallX = 23.5
+	local wallZ = 39.5
+	if math.abs(s.pos.X) > wallX then
+		s.pos = Vector3.new(math.sign(s.pos.X) * wallX, s.pos.Y, s.pos.Z)
+		s.vel = Vector3.new(-s.vel.X * 0.45, s.vel.Y, s.vel.Z)
+	end
+	if math.abs(s.pos.Z) > wallZ then
+		s.pos = Vector3.new(s.pos.X, s.pos.Y, math.sign(s.pos.Z) * wallZ)
+		s.vel = Vector3.new(s.vel.X, s.vel.Y, -s.vel.Z * 0.45)
+	end
+end
+
+function BallController:update(dt)
+	dt = math.min(dt, 0.1)
+
+	if self.active then
+		self.acc = self.acc + dt
+		local steps = 0
+		while self.acc >= PhysicsConfig.FixedDt and steps < 5 do
+			self.acc = self.acc - PhysicsConfig.FixedDt
+			self:step(PhysicsConfig.FixedDt)
+			steps = steps + 1
+		end
+
+		-- Visual spin.
+		local s = self.state
+		local spin = s.spin
+		if spin.Magnitude > 0.05 then
+			self.rotation = self.rotation * CFrame.Angles(spin.X * dt, spin.Y * dt, spin.Z * dt)
+		end
+		self.model:PivotTo(CFrame.new(s.pos) * self.rotation)
+	end
+
+	self:updateMarker()
+end
+
+function BallController:updateMarker()
+	local marker = self.marker
+	if not self.active then
+		marker.model.Visible = false
+		return
+	end
+	marker.model.Visible = true
+
+	local landing = BallPhysics.predictLanding(self.state, C.FloorY)
+	local height = math.max(0, self.state.pos.Y - REST_Y)
+
+	local diameter = 1.2 + math.clamp(height, 0, 30) * 0.12
+	local alpha = math.clamp(0.15 + height * 0.02, 0.12, 0.82)
+
+	local inBounds = math.abs(landing.X) <= HALF_W and math.abs(landing.Z) <= HALF_L
+	local color = inBounds and Color3.fromRGB(120, 240, 220) or Color3.fromRGB(255, 90, 90)
+
+	marker.ring.Size = Vector3.new(0.08, diameter, diameter)
+	marker.ring.CFrame = CFrame.new(landing.X, C.FloorY + 0.04, landing.Z) * CFrame.Angles(0, 0, math.rad(90))
+	marker.ring.Transparency = alpha
+	marker.ring.Color = color
+
+	marker.dot.CFrame = CFrame.new(landing.X, C.FloorY + 0.06, landing.Z) * CFrame.Angles(0, 0, math.rad(90))
+	marker.dot.Transparency = math.clamp(alpha * 0.5, 0.05, 0.6)
+	marker.dot.Color = color
+end
+
+return BallController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="Folder" referent="16">
+          <Properties>
+            <string name="Name">Debug</string>
+          </Properties>
+          <Item class="ModuleScript" referent="17">
+            <Properties>
+              <string name="Name">BallDispenser</string>
+              <string name="Source"><![CDATA[--!nolint
+-- Phase 1 solo test harness bound to 1 / 2 / 3 / R.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
+local BallPhysics = require(ReplicatedStorage.Core.BallPhysics)
+
+local C = PhysicsConfig.Court
+
+local BallDispenser = {}
+BallDispenser.__index = BallDispenser
+
+function BallDispenser.new(ball, charCtrl, hud)
+	local self = setmetatable({}, BallDispenser)
+	self.ball = ball
+	self.char = charCtrl
+	self.hud = hud
+	return self
+end
+
+function BallDispenser:forward()
+	local hrp = self.char.hrp
+	if not hrp then
+		return Vector3.new(0, 0, 1)
+	end
+	local look = hrp.CFrame.LookVector
+	local f = Vector3.new(look.X, 0, look.Z)
+	if f.Magnitude < 0.01 then
+		return Vector3.new(0, 0, 1)
+	end
+	return f.Unit
+end
+
+function BallDispenser:spawn(kind)
+	local hrp = self.char.hrp
+	if not hrp then
+		return
+	end
+	local forward = self:forward()
+	local side = (hrp.Position.Z < 0) and 1 or -1 -- direction toward the opponent
+
+	if kind == 1 then
+		-- Soft high ball in front for Jump + Spike + Tilt practice.
+		local pos = hrp.Position + forward * 3 + Vector3.new(0, 7, 0)
+		self.ball:spawn(pos, Vector3.new(0, 5, 0), Vector3.new(), 0.9)
+		self.hud:feedback("HIGH SET TOSS")
+	elseif kind == 2 then
+		-- Fast incoming spike from over the net toward the player.
+		local from = Vector3.new(0, C.FloorY + 11, side * 15)
+		local target = Vector3.new(hrp.Position.X, C.FloorY, hrp.Position.Z)
+		local vel = BallPhysics.arcVelocity(from, target, 0.65, 1.2)
+		self.ball:spawn(from, vel, Vector3.new(10 * -side, 0, 0), 1.2)
+		self.hud:feedback("INCOMING SPIKE")
+	elseif kind == 3 then
+		-- Gentle self toss in front for ground set / jump set practice.
+		local pos = hrp.Position + forward * 2 + Vector3.new(0, 3, 0)
+		self.ball:spawn(pos, Vector3.new(0, 18, 0), Vector3.new(), 1)
+		self.hud:feedback("SELF TOSS")
+	end
+end
+
+function BallDispenser:reset()
+	local hrp = self.char.hrp
+	if not hrp then
+		return
+	end
+	local forward = self:forward()
+	local pos = hrp.Position + forward * 2
+	pos = Vector3.new(pos.X, C.FloorY + PhysicsConfig.BallRadius, pos.Z)
+	self.ball:spawn(pos, Vector3.new(), Vector3.new(), 1)
+	self.hud:feedback("BALL RESET")
+end
+
+return BallDispenser
+]]></string>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="LocalScript" referent="18">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[--!nolint
+-- Phase 1 client bootstrap: wires HUD, ball, character, actions and the
+-- 1/2/3/R ball dispenser.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local DefaultStats = require(ReplicatedStorage.Config.DefaultStats)
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
+
+local Phase1HUD = require(script.Parent.UI.Phase1HUD)
+local BallController = require(script.Parent.BallController)
+local CharacterController = require(script.Parent.Player.CharacterController)
+local ActionController = require(script.Parent.Player.ActionController)
+local BallDispenser = require(script.Parent.Debug.BallDispenser)
 
 local player = Players.LocalPlayer
-local hud = HUD.new()
-local input = InputController.new()
+local stats = DefaultStats.new()
 
-local remotes = ReplicatedStorage:WaitForChild("Remotes", 30) or {}
-local state = { mode = "practice", ballState = "idle", servePhase = false, yourServe = false }
+local hud = Phase1HUD.new()
+local charCtrl = CharacterController.new(stats)
+local ball = BallController.new()
+local action = ActionController.new(charCtrl, ball, hud)
+local dispenser = BallDispenser.new(ball, charCtrl, hud)
 
-if remotes.MatchState then
-	remotes.MatchState.OnClientEvent:Connect(function(s)
-		state = s or state
-	end)
-end
+local shiftLock = false
 
--- Camera: default freely-movable third-person camera (mouse to rotate).
--- We only nudge Humanoid.CameraOffset for the perfect-spike screen shake.
-local shakeUntil = 0
-local shakeIntensity = 0
-if remotes.Shake then
-	remotes.Shake.OnClientEvent:Connect(function(intensity)
-		shakeUntil = os.clock() + 0.35
-		shakeIntensity = intensity or 0.5
-	end)
-end
-
-RunService.RenderStepped:Connect(function()
-	local char = player.Character
-	if not char then
+-- Initial ball resting in front of the player.
+task.spawn(function()
+	local char = player.Character or player.CharacterAdded:Wait()
+	local hrp = char:WaitForChild("HumanoidRootPart", 10)
+	if not hrp then
 		return
 	end
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
+	task.wait(0.5)
+	local look = hrp.CFrame.LookVector
+	local f = Vector3.new(look.X, 0, look.Z)
+	if f.Magnitude < 0.01 then
+		f = Vector3.new(0, 0, 1)
+	end
+	f = f.Unit
+	local pos = hrp.Position + f * 2
+	pos = Vector3.new(pos.X, PhysicsConfig.Court.FloorY + PhysicsConfig.BallRadius, pos.Z)
+	ball:spawn(pos, Vector3.new(), Vector3.new(), 1)
+	hud:feedback("Press 1 / 2 / 3 to spawn a ball")
+end)
+
+-- Input.
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
 		return
 	end
-	local now = os.clock()
-	if now < shakeUntil then
-		local k = (shakeUntil - now) / 0.35
-		local amp = shakeIntensity * k * 0.8
-		humanoid.CameraOffset = Vector3.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
-	elseif humanoid.CameraOffset.Magnitude > 0.001 then
-		humanoid.CameraOffset = Vector3.new(0, 0, 0)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		action:onLMBDown()
+	elseif input.UserInputType == Enum.UserInputType.Keyboard then
+		local k = input.KeyCode
+		if k == Enum.KeyCode.Q then
+			action:onQ()
+		elseif k == Enum.KeyCode.E then
+			action:onE()
+		elseif k == Enum.KeyCode.LeftControl or k == Enum.KeyCode.RightControl then
+			action:onCtrl()
+		elseif k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
+			shiftLock = charCtrl:toggleShiftLock()
+			hud:setShiftLock(shiftLock)
+		elseif k == Enum.KeyCode.One then
+			dispenser:spawn(1)
+		elseif k == Enum.KeyCode.Two then
+			dispenser:spawn(2)
+		elseif k == Enum.KeyCode.Three then
+			dispenser:spawn(3)
+		elseif k == Enum.KeyCode.R then
+			dispenser:reset()
+		elseif k == Enum.KeyCode.F3 then
+			hud:toggleDebug()
+		end
 	end
 end)
 
--- Find the active ball (practice or match).
-local function findBall()
-	for _, folder in ipairs(workspace:GetChildren()) do
-		if folder:IsA("Folder") and (folder.Name:find("Practice_") == 1 or folder.Name:find("Match_") == 1) then
-			local ball = folder:FindFirstChild("Ball")
-			if ball then
-				return ball
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		action:onLMBUp()
+	end
+end)
+
+-- Update loop.
+RunService.Heartbeat:Connect(function(dt)
+	charCtrl:update(dt)
+	action:update(dt)
+
+	if hud.debugVisible then
+		local state = charCtrl:isGrounded() and "Grounded" or "Airborne"
+		if os.clock() < action.divingUntil then
+			state = "Diving"
+		end
+		local tilt = ""
+		if action.keys.W then
+			tilt = tilt .. "W"
+		end
+		if action.keys.A then
+			tilt = tilt .. "A"
+		end
+		if action.keys.S then
+			tilt = tilt .. "S"
+		end
+		if action.keys.D then
+			tilt = tilt .. "D"
+		end
+		hud:setDebugText(string.format(
+			"State: %s\nBall speed: %.1f\nBall height: %.2f\nTilt: %s\nShiftLock: %s\nBall active: %s",
+			state,
+			ball:getVel().Magnitude,
+			ball:getHeight(),
+			tilt ~= "" and tilt or "-",
+			tostring(shiftLock),
+			tostring(ball:isActive())
+		))
+	end
+end)
+
+print("[Phase1] Client ready.")
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="Folder" referent="19">
+          <Properties>
+            <string name="Name">Player</string>
+          </Properties>
+          <Item class="ModuleScript" referent="20">
+            <Properties>
+              <string name="Name">ActionController</string>
+              <string name="Source"><![CDATA[--!nolint
+-- Phase 1 context-sensitive action state machine with input buffering,
+-- hitbox checks, tilt spikes and TOO LOW / PERFECT timing evaluation.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local PhysicsConfig = require(ReplicatedStorage.Config.PhysicsConfig)
+local BallPhysics = require(ReplicatedStorage.Core.BallPhysics)
+
+local C = PhysicsConfig.Court
+local HIT = PhysicsConfig.Hitbox
+local NET_TOP = C.FloorY + C.NetHeight
+local REST_Y = C.FloorY + PhysicsConfig.BallRadius
+
+local ActionController = {}
+ActionController.__index = ActionController
+
+function ActionController.new(charCtrl, ball, hud)
+	local self = setmetatable({}, ActionController)
+	self.char = charCtrl
+	self.ball = ball
+	self.hud = hud
+
+	self.charging = false
+	self.power = 0
+	self.chargeDir = 1
+	self.buffered = nil
+	self.divingUntil = 0
+	self.blockUntil = 0
+	self.keys = { W = false, A = false, S = false, D = false }
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		local k = input.KeyCode
+		if k == Enum.KeyCode.W then
+			self.keys.W = true
+		elseif k == Enum.KeyCode.A then
+			self.keys.A = true
+		elseif k == Enum.KeyCode.S then
+			self.keys.S = true
+		elseif k == Enum.KeyCode.D then
+			self.keys.D = true
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local k = input.KeyCode
+		if k == Enum.KeyCode.W then
+			self.keys.W = false
+		elseif k == Enum.KeyCode.A then
+			self.keys.A = false
+		elseif k == Enum.KeyCode.S then
+			self.keys.S = false
+		elseif k == Enum.KeyCode.D then
+			self.keys.D = false
+		end
+	end)
+
+	return self
+end
+
+function ActionController:aimFlat()
+	local cam = workspace.CurrentCamera
+	if cam then
+		local look = cam.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	if self.char.hrp then
+		local look = self.char.hrp.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	return Vector3.new(0, 0, 1)
+end
+
+function ActionController:ballInRange(radius, yOffset)
+	if not self.ball:isActive() or not self.char.hrp then
+		return false
+	end
+	local point = self.char.hrp.Position + Vector3.new(0, yOffset or 2, 0)
+	return (self.ball:getPos() - point).Magnitude <= radius
+end
+
+function ActionController:buffer(kind, power)
+	self.buffered = { kind = kind, power = power, time = os.clock() }
+end
+
+-- ===== Actions =====
+
+function ActionController:tryBump(power, allowBuffer)
+	if not self:ballInRange(HIT.Bump, 1.5) then
+		if allowBuffer then
+			self:buffer("bump", power)
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local horiz = aim * (power * 22)
+	self.ball:applyHit(Vector3.new(horiz.X, 26, horiz.Z), Vector3.new(), 0.9)
+	self.hud:feedback(power < 0.18 and "SOFT POP" or "NICE RECEIVE")
+	return true
+end
+
+function ActionController:trySet(allowBuffer)
+	if not self:ballInRange(HIT.Set, 1.5) then
+		if allowBuffer then
+			self:buffer("set")
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local bp = self.ball:getPos()
+	local target = Vector3.new(bp.X + aim.X * 6, C.FloorY + 13, bp.Z + aim.Z * 6)
+	local vel = BallPhysics.arcVelocity(bp, target, 0.9, 0.8)
+	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self.hud:feedback("NICE SET")
+	return true
+end
+
+function ActionController:tryJumpSet(allowBuffer)
+	if not self:ballInRange(HIT.JumpSet, 2.5) then
+		if allowBuffer then
+			self:buffer("jumpset")
+		end
+		return false
+	end
+	local aim = self:aimFlat()
+	local bp = self.ball:getPos()
+	local target = Vector3.new(bp.X + aim.X * 8, C.FloorY + 12, bp.Z + aim.Z * 8)
+	local vel = BallPhysics.arcVelocity(bp, target, 0.85, 0.8)
+	self.ball:applyHit(vel, Vector3.new(), 0.8)
+	self.hud:feedback("SIDESET")
+	return true
+end
+
+function ActionController:trySpike(allowBuffer)
+	if not self:ballInRange(HIT.Spike, 2.5) then
+		if allowBuffer then
+			self:buffer("spike")
+		end
+		return false
+	end
+
+	local hrp = self.char.hrp
+	local bp = self.ball:getPos()
+	local side = (hrp.Position.Z < 0) and 1 or -1 -- direction toward the opponent
+
+	local tiltX = (self.keys.D and 1 or 0) - (self.keys.A and 1 or 0)
+	local tiltZ = (self.keys.S and 1 or 0) - (self.keys.W and 1 or 0) -- S deeper, W steeper
+
+	local heightAbove = bp.Y - REST_Y
+	local perfect = self.char.apexReached and heightAbove >= C.NetHeight - 2
+	local tooLow = heightAbove < 3.5 or (tiltZ < 0 and math.abs(hrp.Position.Z) > 10)
+
+	if tooLow then
+		self.ball:applyHit(Vector3.new(tiltX * 3, 2, side * 4), Vector3.new(), 1)
+		self.hud:feedback("TOO LOW")
+		return true
+	end
+
+	local depth = 8 + tiltZ * 4
+	local target = Vector3.new(bp.X + tiltX * 10, C.FloorY, side * depth)
+	local time = perfect and 0.26 or 0.30
+	local gs = 1.25
+	local vel = BallPhysics.arcVelocity(bp, target, time, gs)
+	self.ball:applyHit(vel, Vector3.new(12 * side, 0, 0), gs)
+
+	if perfect then
+		self.char:shake(1.2)
+		self.hud:feedback("PERFECT")
+	else
+		self.hud:feedback("SPIKE")
+	end
+	return true
+end
+
+function ActionController:doBlock()
+	if self.char:isGrounded() then
+		return
+	end
+	local hrp = self.char.hrp
+	if math.abs(hrp.Position.Z) > 3.5 then
+		return
+	end
+	self.blockUntil = os.clock() + 0.6
+	self.hud:feedback("BLOCK READY")
+end
+
+function ActionController:doDive()
+	local dir = self:aimFlat()
+	local humanoid = self.char.humanoid
+	if humanoid and humanoid.MoveDirection.Magnitude > 0.1 then
+		local m = humanoid.MoveDirection
+		dir = Vector3.new(m.X, 0, m.Z).Unit
+	end
+	if self.char:dive(dir) then
+		self.divingUntil = os.clock() + 0.35
+		self.hud:feedback("DIVE")
+	end
+end
+
+-- ===== Input entry points =====
+
+function ActionController:onLMBDown()
+	if self.char:isGrounded() then
+		self.charging = true
+		self.power = 0
+		self.chargeDir = 1
+	else
+		self:trySpike(true)
+	end
+end
+
+function ActionController:onLMBUp()
+	if self.charging then
+		self.charging = false
+		local power = self.power
+		self.power = 0
+		self:tryBump(power, true)
+	end
+end
+
+function ActionController:onQ()
+	if self.char:isGrounded() then
+		self:trySet(true)
+	else
+		self:doBlock()
+	end
+end
+
+function ActionController:onE()
+	self:tryJumpSet(true)
+end
+
+function ActionController:onCtrl()
+	if self.char:isGrounded() then
+		self:doDive()
+	end
+end
+
+-- ===== Per-frame =====
+
+function ActionController:updateBuffered()
+	local b = self.buffered
+	if not b then
+		return
+	end
+	if os.clock() - b.time > PhysicsConfig.InputBuffer then
+		self.buffered = nil
+		return
+	end
+	local ok = false
+	if b.kind == "spike" then
+		ok = self:trySpike(false)
+	elseif b.kind == "set" then
+		ok = self:trySet(false)
+	elseif b.kind == "jumpset" then
+		ok = self:tryJumpSet(false)
+	elseif b.kind == "bump" then
+		ok = self:tryBump(b.power, false)
+	end
+	if ok then
+		self.buffered = nil
+	end
+end
+
+function ActionController:updateBlock()
+	if os.clock() >= self.blockUntil or not self.char.hrp then
+		return
+	end
+	local bp = self.ball:getPos()
+	local vel = self.ball:getVel()
+	local p = self.char.hrp.Position
+	local playerSide = (p.Z < 0) and -1 or 1
+	local incoming = (playerSide == -1 and vel.Z < 0) or (playerSide == 1 and vel.Z > 0)
+
+	if incoming
+		and math.abs(bp.Z) < 2.5
+		and math.abs(bp.X - p.X) < HIT.BlockX
+		and bp.Y > NET_TOP - 1.5
+		and bp.Y < NET_TOP + 6
+	then
+		self.ball:applyHit(Vector3.new(0, -7, playerSide * -12), Vector3.new(), 1.1)
+		self.char:shake(0.8)
+		self.hud:feedback("BLOCK!")
+		self.blockUntil = 0
+	end
+end
+
+function ActionController:updateDive()
+	if os.clock() >= self.divingUntil or not self.char.hrp then
+		return
+	end
+	local bp = self.ball:getPos()
+	local p = self.char.hrp.Position
+	if (bp - p).Magnitude <= HIT.Dive and bp.Y < C.FloorY + 4 then
+		local netSign = (p.Z < 0) and 1 or -1
+		self.ball:applyHit(Vector3.new(0, 30, -netSign * 6), Vector3.new(), 1)
+		self.divingUntil = 0
+		self.hud:feedback("NICE SAVE")
+	end
+end
+
+function ActionController:update(dt)
+	if self.charging then
+		self.power = self.power + PhysicsConfig.ChargeSpeed * dt * self.chargeDir
+		if self.power >= 1 then
+			self.power = 1
+			self.chargeDir = -1
+		elseif self.power <= 0 then
+			self.power = 0
+			self.chargeDir = 1
+		end
+		self.hud:setPower(self.power, true)
+	else
+		self.hud:setPower(0, false)
+	end
+
+	self:updateBuffered()
+	self:updateBlock()
+	self:updateDive()
+end
+
+return ActionController
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="21">
+            <Properties>
+              <string name="Name">CharacterController</string>
+              <string name="Source"><![CDATA[--!nolint
+-- Phase 1 character controller: movement feel, air drift, dive, jump-apex
+-- tracking, Shift Lock facing and screen shake.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local DefaultStats = require(ReplicatedStorage.Config.DefaultStats)
+
+local CharacterController = {}
+CharacterController.__index = CharacterController
+
+function CharacterController.new(stats)
+	local self = setmetatable({}, CharacterController)
+	self.stats = stats
+	self.player = Players.LocalPlayer
+	self.shiftLock = false
+	self.diving = false
+	self.recoverUntil = 0
+	self.apexReached = false
+	self.wasAirborne = false
+	self.shakeUntil = 0
+	self.shakeAmp = 0
+
+	self:bindCharacter()
+	self.player.CharacterAdded:Connect(function()
+		self:bindCharacter()
+	end)
+	return self
+end
+
+function CharacterController:bindCharacter()
+	local char = self.player.Character or self.player.CharacterAdded:Wait()
+	self.character = char
+	self.humanoid = char:WaitForChild("Humanoid", 10)
+	self.hrp = char:WaitForChild("HumanoidRootPart", 10)
+	if self.humanoid then
+		self.humanoid.UseJumpPower = true
+		self.humanoid.WalkSpeed = DefaultStats.walkSpeed(self.stats)
+		self.humanoid.JumpPower = DefaultStats.jumpPower(self.stats)
+	end
+end
+
+function CharacterController:isGrounded()
+	if not self.humanoid then
+		return false
+	end
+	return self.humanoid.FloorMaterial ~= Enum.Material.Air
+end
+
+function CharacterController:isAirborne()
+	return not self:isGrounded()
+end
+
+function CharacterController:toggleShiftLock()
+	self.shiftLock = not self.shiftLock
+	if self.humanoid and not self.shiftLock then
+		self.humanoid.AutoRotate = true
+	end
+	return self.shiftLock
+end
+
+function CharacterController:shake(intensity)
+	self.shakeUntil = os.clock() + 0.25
+	self.shakeAmp = intensity or 0.5
+end
+
+function CharacterController:dive(dir)
+	if self.diving or not self:isGrounded() or not self.hrp then
+		return false
+	end
+	self.diving = true
+	local bv = Instance.new("BodyVelocity")
+	bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+	bv.Velocity = Vector3.new(dir.X * 34, 0, dir.Z * 34)
+	bv.Parent = self.hrp
+
+	task.delay(0.32, function()
+		if bv then
+			bv:Destroy()
+		end
+		self.diving = false
+		self.recoverUntil = os.clock() + 0.22
+	end)
+	return true
+end
+
+function CharacterController:update(dt)
+	if not self.humanoid or not self.hrp or self.humanoid.Health <= 0 then
+		return
+	end
+
+	local vel = self.hrp.AssemblyLinearVelocity
+	local grounded = self:isGrounded()
+
+	-- Jump apex tracking.
+	if not grounded then
+		if not self.wasAirborne then
+			self.apexReached = false
+		end
+		if vel.Y <= 0 then
+			self.apexReached = true
+		end
+	else
+		self.apexReached = false
+	end
+	self.wasAirborne = not grounded
+
+	-- Speed (slower briefly after a dive).
+	if os.clock() < self.recoverUntil then
+		self.humanoid.WalkSpeed = DefaultStats.walkSpeed(self.stats) * 0.5
+	else
+		self.humanoid.WalkSpeed = DefaultStats.walkSpeed(self.stats)
+	end
+
+	-- Air drift.
+	if not grounded then
+		local move = self.humanoid.MoveDirection
+		if move.Magnitude > 0.1 then
+			local target = move * DefaultStats.walkSpeed(self.stats)
+			local horiz = Vector3.new(vel.X, 0, vel.Z)
+			local alpha = math.clamp(dt * 4, 0, 1)
+			local newHoriz = horiz + (Vector3.new(target.X, 0, target.Z) - horiz) * alpha
+			self.hrp.AssemblyLinearVelocity = Vector3.new(newHoriz.X, vel.Y, newHoriz.Z)
+		end
+	end
+
+	-- Shift Lock: face the camera's horizontal forward.
+	if self.shiftLock then
+		self.humanoid.AutoRotate = false
+		local cam = workspace.CurrentCamera
+		if cam then
+			local look = cam.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude > 0.01 then
+				flat = flat.Unit
+				local p = self.hrp.Position
+				self.hrp.CFrame = CFrame.lookAt(p, p + flat)
 			end
 		end
 	end
-	return nil
-end
 
--- ---- Landing shadow / ring ----
-local shadow = Instance.new("Part")
-shadow.Name = "LandingShadow"
-shadow.Shape = Enum.PartType.Cylinder
-shadow.Anchored = true
-shadow.CanCollide = false
-shadow.CanQuery = false
-shadow.CanTouch = false
-shadow.CastShadow = false
-shadow.Material = Enum.Material.Neon
-shadow.Color = Color3.fromRGB(255, 255, 255)
-shadow.Size = Vector3.new(0.12, 5, 5)
-shadow.Parent = workspace
-
--- ---- Set-target aim line (practice) ----
-local aimLine = nil
-local aimMarker = nil
-
-local function ensureAimParts()
-	if not aimLine then
-		aimLine = Instance.new("Part")
-		aimLine.Name = "AimLine"
-		aimLine.Anchored = true
-		aimLine.CanCollide = false
-		aimLine.CanQuery = false
-		aimLine.CanTouch = false
-		aimLine.CastShadow = false
-		aimLine.Shape = Enum.PartType.Cylinder
-		aimLine.Material = Enum.Material.Neon
-		aimLine.Color = Color3.fromRGB(120, 240, 210)
-		aimLine.Transparency = 0.3
-		aimLine.Parent = workspace
-	end
-	if not aimMarker then
-		aimMarker = Instance.new("Part")
-		aimMarker.Name = "AimMarker"
-		aimMarker.Anchored = true
-		aimMarker.CanCollide = false
-		aimMarker.CanQuery = false
-		aimMarker.CanTouch = false
-		aimMarker.CastShadow = false
-		aimMarker.Shape = Enum.PartType.Ball
-		aimMarker.Size = Vector3.new(0.8, 0.8, 0.8)
-		aimMarker.Material = Enum.Material.Neon
-		aimMarker.Color = Color3.fromRGB(255, 120, 120)
-		aimMarker.Parent = workspace
-
-		local bill = Instance.new("BillboardGui")
-		bill.Size = UDim2.fromOffset(90, 24)
-		bill.StudsOffset = Vector3.new(0, 1.4, 0)
-		bill.AlwaysOnTop = true
-		bill.Parent = aimMarker
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Text = "0.5s"
-		label.Font = Enum.Font.GothamBlack
-		label.TextSize = 18
-		label.TextColor3 = Color3.fromRGB(255, 120, 120)
-		label.Parent = bill
+	-- Screen shake.
+	local now = os.clock()
+	if now < self.shakeUntil then
+		local k = (self.shakeUntil - now) / 0.25
+		local amp = self.shakeAmp * k * 0.7
+		self.humanoid.CameraOffset = Vector3.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
+	elseif self.humanoid.CameraOffset.Magnitude > 0.001 then
+		self.humanoid.CameraOffset = Vector3.new()
 	end
 end
 
-local function clearAimParts()
-	if aimLine then
-		aimLine:Destroy()
-		aimLine = nil
-	end
-	if aimMarker then
-		aimMarker:Destroy()
-		aimMarker = nil
-	end
-end
-
-RunService.RenderStepped:Connect(function()
-	local ball = findBall()
-
-	-- Landing shadow.
-	if ball then
-		local h = math.clamp(ball.Position.Y, 0, 30)
-		local diameter = math.clamp(1.2 + h * 0.12, 1.1, 6)
-		local alpha = math.clamp(0.05 + h * 0.03, 0.05, 0.8)
-		shadow.Size = Vector3.new(0.12, diameter, diameter)
-		shadow.Transparency = alpha
-		shadow.CFrame = CFrame.new(ball.Position.X, 0.28, ball.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-	else
-		shadow.Transparency = 1
-	end
-
-	-- Aim line.
-	if state.mode == "practice" and state.setTarget and ball then
-		ensureAimParts()
-		local from = ball.Position
-		local target = Vector3.new(from.X, 8, 0)
-		local dir = target - from
-		local length = dir.Magnitude
-		if length > 0.05 then
-			local unit = dir.Unit
-			local mid = (from + target) / 2
-			local up = Vector3.new(0, 1, 0)
-			local back = unit:Cross(up)
-			aimLine.Size = Vector3.new(length, 0.14, 0.14)
-			aimLine.CFrame = CFrame.fromMatrix(mid, unit, up, back)
-		end
-		aimMarker.CFrame = CFrame.new(target)
-	else
-		clearAimParts()
-	end
-end)
+return CharacterController
 ]]></string>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Folder" referent="22">
+          <Properties>
+            <string name="Name">UI</string>
           </Properties>
+          <Item class="ModuleScript" referent="23">
+            <Properties>
+              <string name="Name">Phase1HUD</string>
+              <string name="Source"><![CDATA[--!nolint
+-- Phase 1 minimal HUD: power bar, Shift Lock reticle, floating feedback, debug.
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local Phase1HUD = {}
+Phase1HUD.__index = Phase1HUD
+
+local ACCENT = Color3.fromRGB(120, 240, 220)
+local PANEL = Color3.fromRGB(15, 17, 27)
+
+local function create(className, props)
+	local inst = Instance.new(className)
+	for k, v in pairs(props or {}) do
+		inst[k] = v
+	end
+	return inst
+end
+
+function Phase1HUD.new()
+	local self = setmetatable({}, Phase1HUD)
+	local player = Players.LocalPlayer
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Phase1HUD"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+	self.gui = gui
+
+	-- Power bar.
+	local barBg = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -90),
+		Size = UDim2.fromOffset(260, 18),
+		BackgroundColor3 = Color3.fromRGB(25, 28, 40),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = gui,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = barBg
+	self.barBg = barBg
+
+	local fill = create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = ACCENT,
+		BorderSizePixel = 0,
+		Parent = barBg,
+	})
+	local c2 = Instance.new("UICorner")
+	c2.CornerRadius = UDim.new(0, 6)
+	c2.Parent = fill
+	self.barFill = fill
+
+	create("TextLabel", {
+		Position = UDim2.fromOffset(0, -20),
+		Size = UDim2.fromOffset(260, 18),
+		BackgroundTransparency = 1,
+		Text = "POWER  (0% = SOFT POP)",
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(200, 210, 230),
+		Parent = barBg,
+	})
+
+	-- Shift Lock reticle.
+	local reticle = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(24, 24),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = gui,
+	})
+	create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(2, 12),
+		BackgroundColor3 = ACCENT,
+		BorderSizePixel = 0,
+		Parent = reticle,
+	})
+	create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(12, 2),
+		BackgroundColor3 = ACCENT,
+		BorderSizePixel = 0,
+		Parent = reticle,
+	})
+	self.reticle = reticle
+
+	-- Floating feedback container.
+	self.feedbackContainer = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.42, 0),
+		Size = UDim2.fromOffset(400, 200),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+
+	-- Debug overlay.
+	self.debugLabel = create("TextLabel", {
+		Position = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(300, 130),
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Text = "",
+		Font = Enum.Font.Code,
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextColor3 = Color3.fromRGB(180, 240, 220),
+		Visible = false,
+		Parent = gui,
+	})
+	self.debugVisible = false
+
+	return self
+end
+
+function Phase1HUD:setPower(value, visible)
+	self.barBg.Visible = visible
+	if visible then
+		self.barFill.Size = UDim2.fromScale(math.clamp(value, 0, 1), 1)
+		self.barFill.BackgroundColor3 = Color3.fromRGB(120, 240, 160)
+	end
+end
+
+function Phase1HUD:setShiftLock(on)
+	self.reticle.Visible = on
+end
+
+function Phase1HUD:feedback(text)
+	local label = create("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, (math.random() - 0.5) * 80, 0.5, 0),
+		Size = UDim2.fromOffset(300, 40),
+		BackgroundTransparency = 1,
+		Text = text,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 26,
+		TextColor3 = ACCENT,
+		TextStrokeTransparency = 0.2,
+		Parent = self.feedbackContainer,
+	})
+
+	TweenService:Create(label, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = label.Position - UDim2.fromOffset(0, 70),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+
+	task.delay(1, function()
+		if label and label.Parent then
+			label:Destroy()
+		end
+	end)
+end
+
+function Phase1HUD:toggleDebug()
+	self.debugVisible = not self.debugVisible
+	self.debugLabel.Visible = self.debugVisible
+	return self.debugVisible
+end
+
+function Phase1HUD:setDebugText(text)
+	if self.debugVisible then
+		self.debugLabel.Text = text
+	end
+end
+
+return Phase1HUD
+]]></string>
+            </Properties>
+          </Item>
         </Item>
       </Item>
     </Item>
@@ -4437,13 +1735,13 @@ end)
         <bool name="Neutral">true</bool>
         <Vector3 name="Position">
           <X>0</X>
-          <Y>0.9</Y>
-          <Z>-62</Z>
+          <Y>3</Y>
+          <Z>-16</Z>
         </Vector3>
         <Vector3 name="size">
-          <X>8</X>
+          <X>6</X>
           <Y>1</Y>
-          <Z>8</Z>
+          <Z>6</Z>
         </Vector3>
         <token name="TopSurface">0</token>
         <float name="Transparency">0</float>
