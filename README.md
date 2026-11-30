@@ -5,12 +5,11 @@ upgrade a cabin, then wander the pine-covered mountain and the tide line for
 forage, fish, and rare finds.
 
 Saltpine Cove is a **single-player-first, server-authoritative** farming and
-shelter-building game. Progress is persistent, the economy is earned (no
-pay-to-win shortcuts), and the world is designed to be a calm place you return
-to rather than a grind.
+shelter-building game. Progress is persistent, the economy is earned, and the
+world is designed to be a calm place you return to rather than a grind.
 
-> **Status:** Pre-Phase 1 — project scaffold only. Phase 1 (core architecture,
-> persistence, economy, and the first farming loop) is next.
+> **Status:** Phase 1 MVP implemented — core architecture, persistence,
+> inventory, economy, farming loop, and the cozy UI.
 
 ---
 
@@ -25,24 +24,58 @@ to rather than a grind.
 - **Earned progression.** Tools, land, and upgrades come from play, not from a
   shop button.
 
-## Core loop (target)
+## Core loop
 
 ```text
 clear soil → plant seeds → water & wait → harvest
-      → sell at the cove → buy seeds/tools → expand plot & cabin
+      → sell at the cove → buy seeds → expand plot & cabin
       → explore mountain/sea for rarer goods
 ```
 
 ---
 
-## Roadmap
+## Phase 1 — what is in the build
 
-### Phase 1 — Core Architecture & Farming MVP *(current focus)*
-- Rojo project structure, shared config, server/client boundaries
-- Player data persistence with schema versioning, autosave, and safe shutdown
-- Basic economy: coins, transactions, and a sell loop
-- First farming loop: plots, soil states, seeds, growth, watering, harvest
-- Minimal HUD for coins, inventory, and plot interaction
+- **Rojo project** with shared/server/client boundaries and `--!strict` Luau.
+- **Central networking** (`Net.luau`) with one RemoteEvent per channel and a
+  RemoteFunction for the initial snapshot.
+- **Versioned persistence** (`DataService`) with retries, 120s autosave,
+  `PlayerRemoving` saves, `BindToClose`, and an in-memory fallback when Studio
+  API access is disabled.
+- **Unified inventory** (`InventoryService`) and **economy**
+  (`EconomyService`): buy seeds, sell one crop, or sell all crops.
+- **Farming loop** (`FarmingService`): plot discovery, ownership, planting,
+  watering, timestamp-based growth, offline growth, harvesting, and procedural
+  crop visuals.
+- **Auto-generated test layout** when missing: a 2×3 farm grid, Seed Shop, and
+  Selling Stand.
+- **Cozy UI built in Luau**: coin HUD, satchel hotbar, seed shop modal, selling
+  modal, and toast notifications.
+
+### Starting state
+
+```text
+Coins: 100
+Satchel: 3x Coastal Turnip Seeds, 1x Copper Watering Can
+Farm: 6 soil plots
+```
+
+### Crops
+
+| Crop | Grow time | Seed | Sell | Watered growth |
+| --- | --- | --- | --- | --- |
+| Coastal Turnip | 30s | 10c | 18c | 1.5× |
+| Mountain Mint | 60s | 25c | 46c | 1.5× |
+| Sea Lavender | 120s | 55c | 110c | 1.6× |
+| Golden Tea Leaf | 240s | 120c | 260c | 1.75× |
+
+Watering accelerates the remaining growth time. The server derives stage and
+ready time from `PlantedAt` / `WateredAt` timestamps, so crops also grow while
+the player is offline.
+
+---
+
+## Roadmap
 
 ### Phase 2 — Modular Shelter Building & Cozy Placement
 - Cabin upgrades and modular wall/roof pieces
@@ -65,6 +98,9 @@ clear soil → plant seeds → water & wait → harvest
 - Serenity/rest mechanics
 - Visiting friends' plots
 
+Phase 1 data already reserves `Shelter` and `Journal` so these phases can extend
+the schema without a reset.
+
 ---
 
 ## Tech stack
@@ -72,30 +108,53 @@ clear soil → plant seeds → water & wait → harvest
 | Piece | Choice |
 | --- | --- |
 | Engine | Roblox |
-| Language | Luau |
+| Language | Luau (`--!strict`) |
 | Project sync | [Rojo](https://rojo.space/) |
-| Persistence | `DataStoreService` with session locking and versioned profiles |
-| Architecture | Server-authoritative state; client sends intents, server validates |
+| Persistence | `DataStoreService`, versioned profiles, retry + fallback |
+| Architecture | Server-authoritative state; client sends validated intents |
 
 ## Project structure
 
 ```text
-default.project.json        Rojo project definition
+default.project.json               Rojo project definition
 src/
-  shared/                   ReplicatedStorage.Shared — config, types, utilities
-    Config/                 crops, economy tuning, item definitions
-    Types/                  shared Luau type definitions
-    Util/                   pure helpers
-  server/                   ServerScriptService.Server
-    Services/               data, economy, farming, plot lifecycle
-    Systems/                growth ticks, save scheduling, world setup
-  client/                   StarterPlayerScripts.Client
-    Controllers/            input, HUD, plot interaction
-    UI/                     screens and reusable components
-  assets/                   ReplicatedStorage.Assets — models, sounds, images
+  shared/
+    Types.luau                     PlayerData, PlotState, ItemDef, snapshots
+    Net.luau                       remote plumbing
+    Config/
+      ItemsConfig.luau             master item registry
+      CropsConfig.luau             crop growth / prices / stages
+  server/
+    init.server.luau               bootstrap + snapshot handling
+    Services/
+      DataService.luau             DataStores, migrations, autosave
+      InventoryService.luau        item counts and sync
+      EconomyService.luau          coins, shop, selling stand
+      FarmingService.luau          plots, growth, harvesting, visuals
+  client/
+    init.client.luau               client bootstrap
+    Controllers/
+      UIController.luau            HUD, hotbar, modals, toasts
+      InteractionController.luau   plot ProximityPrompt intents
+  assets/                          future models, sounds, images
 ```
 
-Only folders and the Rojo project exist today; modules land in Phase 1.
+## Data schema (v1)
+
+```lua
+{
+    SchemaVersion = 1,
+    Coins = 100,
+    Inventory = { seed_turnip = 3, tool_watering_can = 1 },
+    Plots = {
+        -- ["plot_1"] = { SeedId = "seed_turnip", PlantedAt = 1760000000, WateredAt = 1760000005 }
+    },
+    Shelter = { Tier = 1, PlacedItems = {} }, -- reserved for Phase 2
+    Journal = {},                             -- reserved for Phase 3
+}
+```
+
+---
 
 ## Getting started
 
@@ -110,7 +169,27 @@ Requirements: Roblox Studio and the [Rojo Studio plugin](https://rojo.space/docs
 ```
 
 Open the built place (or connect the Studio plugin to the running server) and
-press **Play**.
+press **Play**. The server prints `Phase 1 server ready` when the world is live.
+
+For DataStore persistence in Studio, enable **Game Settings → Security → Enable
+Studio Access to API Services**. If it is off, the game runs with in-memory
+profiles for that session and logs a clear warning — the farming loop still
+works.
+
+See [`docs/PHASE1_TESTING.md`](docs/PHASE1_TESTING.md) for the full verification
+checklist.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Move / look | `WASD` / mouse |
+| Jump | `Space` |
+| Tend plot (plant, water, harvest) | `E` near a plot |
+| Open Seed Shop | `E` at the seed stand |
+| Open Selling Stand | `E` at the sell stand |
+| Select seed or watering can | click a hotbar slot |
+| Close modal | `X` or click outside the panel |
 
 ## Conventions
 
@@ -118,7 +197,8 @@ press **Play**.
   actions; the server validates and replicates results.
 - Tunable numbers live in `src/shared/Config`, never hard-coded in systems.
 - Save schemas are versioned and migrated, never silently reset.
-- Build output (`*.rbxlx`) and local tooling (`.tools/`) stay out of git.
+- Build output (`*.rbxlx`), local tooling (`.tools/`), and `sourcemap.json` stay
+  out of git.
 
 ---
 
@@ -126,4 +206,4 @@ press **Play**.
 
 The previous project in this repository (a Volleyball Legends prototype) is
 preserved on the `legacy/volleyball-legends` branch and the
-`legacy-volleyball-legends` tag. `main` starts fresh with Saltpine Cove.
+`legacy-volleyball-legends` tag. `main` is Saltpine Cove.

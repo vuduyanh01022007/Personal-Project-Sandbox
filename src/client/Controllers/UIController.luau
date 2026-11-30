@@ -1,0 +1,961 @@
+--!strict
+-- Cozy minimalist interface, built entirely from Luau (no rbxm required).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
+local Config = Shared:WaitForChild("Config")
+local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local CREAM = Color3.fromRGB(247, 241, 228)
+local PANEL = Color3.fromRGB(255, 252, 245)
+local SAND = Color3.fromRGB(232, 220, 199)
+local SAGE = Color3.fromRGB(121, 150, 112)
+local SAGE_DARK = Color3.fromRGB(82, 107, 76)
+local CHARCOAL = Color3.fromRGB(58, 56, 50)
+local MUTED = Color3.fromRGB(132, 124, 110)
+local GOLD = Color3.fromRGB(195, 158, 72)
+local BRICK = Color3.fromRGB(147, 82, 71)
+local DEEP_SAGE = Color3.fromRGB(74, 102, 71)
+
+type UiRefs = {
+	screenGui: ScreenGui,
+	coinsValue: TextLabel,
+	displayedCoins: NumberValue,
+	slots: Frame,
+	selectedLabel: TextLabel,
+	modal: Frame,
+	shopPanel: Frame,
+	sellPanel: Frame,
+	shopList: ScrollingFrame,
+	sellList: ScrollingFrame,
+	sellAllButton: TextButton,
+	toasts: Frame,
+}
+
+local snapshot: Types.ClientSnapshot = {
+	Coins = 0,
+	Inventory = {},
+	Plots = {},
+}
+
+local refs: UiRefs? = nil
+local selectedItemId: string? = nil
+local modalOpen = false
+local started = false
+
+local UIController = {}
+
+local function apply(instance: Instance, properties: { [string]: any })
+	for key, value in properties do
+		(instance :: any)[key] = value
+	end
+end
+
+local function addCorner(parent: GuiObject, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = parent
+	return corner
+end
+
+local function addStroke(parent: GuiObject, color: Color3, thickness: number): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parent
+	return stroke
+end
+
+local function addPadding(parent: GuiObject, left: number, top: number, right: number, bottom: number)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, left)
+	padding.PaddingTop = UDim.new(0, top)
+	padding.PaddingRight = UDim.new(0, right)
+	padding.PaddingBottom = UDim.new(0, bottom)
+	padding.Parent = parent
+end
+
+local function makeLabel(parent: Instance, properties: { [string]: any }): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.Gotham
+	label.TextColor3 = CHARCOAL
+	label.TextSize = 14
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	apply(label, properties)
+	label.Parent = parent
+	return label
+end
+
+local function makeButton(parent: Instance, properties: { [string]: any }): TextButton
+	local button = Instance.new("TextButton")
+	button.AutoButtonColor = false
+	button.BorderSizePixel = 0
+	button.BackgroundColor3 = SAGE
+	button.Font = Enum.Font.GothamBold
+	button.TextColor3 = CREAM
+	button.TextSize = 14
+	button.Text = ""
+	apply(button, properties)
+	button.Parent = parent
+	return button
+end
+
+local function addHover(button: TextButton, normal: Color3, hover: Color3)
+	button.MouseEnter:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = hover }):Play()
+	end)
+	button.MouseLeave:Connect(function()
+		TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = normal }):Play()
+	end)
+end
+
+local function clearGuiChildren(parent: Instance)
+	for _, child in parent:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+local function formatNumber(value: number): string
+	local reversed = string.reverse(tostring(math.max(0, math.floor(value))))
+	local grouped = string.gsub(reversed, "(%d%d%d)", "%1,")
+	return string.reverse(grouped)
+end
+
+local function formatGrowth(seconds: number): string
+	if seconds < 60 then
+		return `{seconds}s`
+	end
+	local minutes = math.floor(seconds / 60)
+	local rest = seconds % 60
+	if rest == 0 then
+		return `{minutes}m`
+	end
+	return `{minutes}m {rest}s`
+end
+
+local function getRefs(): UiRefs
+	local current = refs
+	if not current then
+		error("[UIController] UI has not started", 2)
+	end
+	return current
+end
+
+local function setCoins(value: number, animate: boolean)
+	local ui = getRefs()
+	local target = math.max(0, math.floor(value))
+	if animate and ui.displayedCoins.Value ~= target then
+		TweenService:Create(
+			ui.displayedCoins,
+			TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Value = target }
+		):Play()
+	else
+		ui.displayedCoins.Value = target
+	end
+end
+
+local function showToast(message: string, tone: Types.ToastTone?)
+	local ui = getRefs()
+
+	local colors: { [Types.ToastTone]: Color3 } = {
+		info = CHARCOAL,
+		success = DEEP_SAGE,
+		error = BRICK,
+	}
+	local resolvedTone: Types.ToastTone = if tone == "success" or tone == "error" then tone else "info"
+
+	local frame = Instance.new("Frame")
+	frame.AutomaticSize = Enum.AutomaticSize.XY
+	frame.BackgroundColor3 = colors[resolvedTone]
+	frame.BackgroundTransparency = 1
+	frame.BorderSizePixel = 0
+	frame.Size = UDim2.fromOffset(0, 0)
+	addCorner(frame, 10)
+	addPadding(frame, 14, 8, 14, 8)
+
+	local label = Instance.new("TextLabel")
+	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.GothamMedium
+	label.Size = UDim2.fromOffset(0, 0)
+	label.Text = message
+	label.TextColor3 = CREAM
+	label.TextSize = 14
+	label.TextTransparency = 1
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.Parent = frame
+
+	frame.Parent = ui.toasts
+
+	local fadeIn = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(frame, fadeIn, { BackgroundTransparency = 0.06 }):Play()
+	TweenService:Create(label, fadeIn, { TextTransparency = 0 }):Play()
+
+	task.delay(2.6, function()
+		if not frame.Parent then
+			return
+		end
+		local fadeOut = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local backgroundTween = TweenService:Create(frame, fadeOut, { BackgroundTransparency = 1 })
+		TweenService:Create(label, fadeOut, { TextTransparency = 1 }):Play()
+		backgroundTween.Completed:Once(function()
+			frame:Destroy()
+		end)
+		backgroundTween:Play()
+	end)
+end
+
+local function itemOwned(itemId: string?): boolean
+	if not itemId then
+		return false
+	end
+	return (snapshot.Inventory[itemId] or 0) > 0
+end
+
+local function isSelectable(item: Types.ItemDef): boolean
+	return item.Category == "Seed" or item.Category == "Tool"
+end
+
+local function ensureSelection()
+	if selectedItemId and itemOwned(selectedItemId) then
+		local current = ItemsConfig.get(selectedItemId)
+		if current and isSelectable(current) then
+			return
+		end
+	end
+
+	selectedItemId = nil
+	for _, item in ItemsConfig.getSorted() do
+		if isSelectable(item) and itemOwned(item.Id) then
+			selectedItemId = item.Id
+			return
+		end
+	end
+end
+
+local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: number, position: UDim2): Frame
+	local bubble = Instance.new("Frame")
+	bubble.Size = UDim2.fromOffset(size, size)
+	bubble.Position = position
+	bubble.BackgroundColor3 = item.AccentColor:Lerp(Color3.new(1, 1, 1), 0.76)
+	bubble.BorderSizePixel = 0
+	addCorner(bubble, math.floor(size / 2))
+	addStroke(bubble, item.AccentColor:Lerp(CREAM, 0.35), 1)
+	bubble.Parent = parent
+
+	local glyph = makeLabel(bubble, {
+		Size = UDim2.fromScale(1, 1),
+		Text = item.Icon,
+		TextColor3 = item.AccentColor:Lerp(CHARCOAL, 0.2),
+		TextSize = math.floor(size * 0.46),
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	glyph.Name = "Glyph"
+	return bubble
+end
+
+local function refreshHotbar()
+	local ui = getRefs()
+	ensureSelection()
+
+	for _, child in ui.slots:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+
+	local owned: { Types.ItemDef } = {}
+	for _, item in ItemsConfig.getSorted() do
+		if itemOwned(item.Id) then
+			table.insert(owned, item)
+		end
+	end
+
+	if #owned == 0 then
+		makeLabel(ui.slots, {
+			Size = UDim2.fromOffset(360, 82),
+			Text = "Your satchel is empty. Visit the Seed Shop.",
+			TextColor3 = MUTED,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+	else
+		for _, item in owned do
+			local capturedItem = item
+			local count = snapshot.Inventory[item.Id] or 0
+			local selected = item.Id == selectedItemId
+
+			local slot = makeButton(ui.slots, {
+				Name = item.Id,
+				Size = UDim2.fromOffset(70, 82),
+				BackgroundColor3 = if selected then Color3.fromRGB(229, 237, 222) else Color3.fromRGB(242, 234, 218),
+				Text = "",
+				AutoButtonColor = false,
+			})
+			slot:SetAttribute("HotbarSlot", true)
+			addCorner(slot, 12)
+			addStroke(slot, if selected then SAGE else SAND, if selected then 2 else 1)
+
+			makeIconBubble(slot, item, 36, UDim2.fromOffset(17, 7))
+
+			makeLabel(slot, {
+				Size = UDim2.new(1, -8, 0, 14),
+				Position = UDim2.fromOffset(4, 48),
+				Text = item.DisplayName,
+				TextColor3 = if selected then SAGE_DARK else CHARCOAL,
+				TextSize = 10,
+				Font = Enum.Font.GothamMedium,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+
+			local badge = Instance.new("Frame")
+			badge.Size = UDim2.fromOffset(24, 18)
+			badge.Position = UDim2.new(1, -6, 0, 6)
+			badge.AnchorPoint = Vector2.new(1, 0)
+			badge.BackgroundColor3 = CHARCOAL
+			badge.BackgroundTransparency = 0.08
+			badge.BorderSizePixel = 0
+			addCorner(badge, 9)
+			badge.Parent = slot
+
+			makeLabel(badge, {
+				Size = UDim2.fromScale(1, 1),
+				Text = tostring(count),
+				TextColor3 = CREAM,
+				TextSize = 11,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+			})
+
+			slot.Activated:Connect(function()
+				if capturedItem.Category == "Crop" then
+					showToast("Take harvested crops to the Selling Stand.", "info")
+					return
+				end
+				selectedItemId = capturedItem.Id
+				refreshHotbar()
+			end)
+		end
+	end
+
+	local selected = if selectedItemId then ItemsConfig.get(selectedItemId) else nil
+	ui.selectedLabel.Text = if selected then `Selected  ·  {selected.DisplayName}` else "Select a seed or tool"
+end
+
+local function makePanel(parent: Frame, title: string, subtitle: string, listHeight: number): (Frame, ScrollingFrame)
+	local panel = Instance.new("Frame")
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromOffset(520, 560)
+	panel.BackgroundColor3 = PANEL
+	panel.BorderSizePixel = 0
+	panel.Visible = false
+	panel.Active = true
+	panel.ZIndex = 2
+	addCorner(panel, 20)
+	addStroke(panel, SAND, 2)
+	panel.Parent = parent
+
+	makeLabel(panel, {
+		Size = UDim2.new(1, -100, 0, 30),
+		Position = UDim2.fromOffset(22, 18),
+		Text = title,
+		Font = Enum.Font.GothamBold,
+		TextSize = 25,
+		TextColor3 = CHARCOAL,
+	})
+
+	makeLabel(panel, {
+		Size = UDim2.new(1, -100, 0, 18),
+		Position = UDim2.fromOffset(24, 50),
+		Text = subtitle,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = MUTED,
+	})
+
+	local close = makeButton(panel, {
+		Size = UDim2.fromOffset(32, 32),
+		Position = UDim2.new(1, -20, 0, 18),
+		AnchorPoint = Vector2.new(1, 0),
+		BackgroundColor3 = SAND,
+		Text = "X",
+		TextColor3 = CHARCOAL,
+		TextSize = 13,
+		ZIndex = 3,
+	})
+	addCorner(close, 16)
+	close.Activated:Connect(function()
+		UIController.closePanel()
+	end)
+
+	local list = Instance.new("ScrollingFrame")
+	list.Position = UDim2.fromOffset(20, 88)
+	list.Size = UDim2.new(1, -40, 0, listHeight)
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.CanvasSize = UDim2.new(0, 0, 0, 0)
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.ScrollBarThickness = 4
+	list.ScrollBarImageColor3 = SAGE
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.Parent = panel
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = list
+
+	return panel, list
+end
+
+local function makeRow(parent: ScrollingFrame, height: number, order: number): Frame
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -8, 0, height)
+	row.BackgroundColor3 = Color3.fromRGB(244, 237, 224)
+	row.BorderSizePixel = 0
+	row.LayoutOrder = order
+	addCorner(row, 12)
+	addStroke(row, Color3.fromRGB(235, 225, 208), 1)
+	row.Parent = parent
+	return row
+end
+
+local function makeSmallButton(parent: Frame, text: string, position: UDim2, size: UDim2): TextButton
+	local button = makeButton(parent, {
+		Position = position,
+		AnchorPoint = Vector2.new(1, 0),
+		Size = size,
+		BackgroundColor3 = SAGE,
+		Text = text,
+		TextColor3 = CREAM,
+		TextSize = 12,
+	})
+	addCorner(button, 9)
+	addHover(button, SAGE, SAGE_DARK)
+	return button
+end
+
+local function refreshShop()
+	local ui = getRefs()
+	clearGuiChildren(ui.shopList)
+
+	local seeds = ItemsConfig.getByCategory("Seed")
+	if #seeds == 0 then
+		makeLabel(ui.shopList, {
+			Size = UDim2.new(1, -12, 0, 60),
+			Text = "The seed shelves are empty today.",
+			TextColor3 = MUTED,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		return
+	end
+
+	for index, seed in seeds do
+		local currentSeed = seed
+		local crop = ItemsConfig.getCropBySeed(seed.Id)
+		if crop then
+			local row = makeRow(ui.shopList, 82, index)
+			makeIconBubble(row, seed, 44, UDim2.fromOffset(12, 19))
+
+			makeLabel(row, {
+				Size = UDim2.new(1, -330, 0, 22),
+				Position = UDim2.fromOffset(68, 8),
+				Text = crop.DisplayName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextColor3 = CHARCOAL,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+
+			makeLabel(row, {
+				Size = UDim2.new(1, -220, 0, 16),
+				Position = UDim2.fromOffset(68, 31),
+				Text = `{formatGrowth(crop.GrowthTimeSeconds)} grow  ·  {crop.WaterSpeedMultiplier}x watered`,
+				TextColor3 = MUTED,
+				TextSize = 11,
+			})
+
+			makeLabel(row, {
+				Size = UDim2.new(1, -220, 0, 16),
+				Position = UDim2.fromOffset(68, 50),
+				Text = `Owned: {snapshot.Inventory[seed.Id] or 0}`,
+				TextColor3 = SAGE_DARK,
+				TextSize = 11,
+				Font = Enum.Font.GothamMedium,
+			})
+
+			local price = seed.BuyPrice or 0
+			makeLabel(row, {
+				Size = UDim2.fromOffset(112, 14),
+				Position = UDim2.new(1, -12, 0, 6),
+				AnchorPoint = Vector2.new(1, 0),
+				Text = `{price}c each`,
+				TextColor3 = GOLD,
+				TextSize = 11,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			})
+
+			local buyOne = makeSmallButton(row, "x1", UDim2.new(1, -70, 0, 42), UDim2.fromOffset(42, 30))
+			buyOne.Activated:Connect(function()
+				Net.fireServer(Net.Events.BuySeed, currentSeed.Id, 1)
+			end)
+
+			local buyFive = makeSmallButton(row, "x5", UDim2.new(1, -12, 0, 42), UDim2.fromOffset(42, 30))
+			buyFive.Activated:Connect(function()
+				Net.fireServer(Net.Events.BuySeed, currentSeed.Id, 5)
+			end)
+		end
+	end
+end
+
+local function getCropSaleSummary(): (number, number)
+	local total = 0
+	local count = 0
+	for _, item in ItemsConfig.getByCategory("Crop") do
+		local owned = snapshot.Inventory[item.Id] or 0
+		if owned > 0 and item.SellPrice then
+			total += item.SellPrice * owned
+			count += owned
+		end
+	end
+	return total, count
+end
+
+local function refreshSell()
+	local ui = getRefs()
+	clearGuiChildren(ui.sellList)
+
+	local crops = ItemsConfig.getByCategory("Crop")
+	local shown = 0
+	for _, cropItem in crops do
+		local currentCrop = cropItem
+		local owned = snapshot.Inventory[cropItem.Id] or 0
+		if owned > 0 then
+			shown += 1
+			local row = makeRow(ui.sellList, 72, shown)
+			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 16))
+
+			makeLabel(row, {
+				Size = UDim2.new(1, -190, 0, 20),
+				Position = UDim2.fromOffset(64, 10),
+				Text = cropItem.DisplayName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextColor3 = CHARCOAL,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+
+			makeLabel(row, {
+				Size = UDim2.new(1, -190, 0, 16),
+				Position = UDim2.fromOffset(64, 33),
+				Text = `Unit value {cropItem.SellPrice or 0}c  ·  You have {owned}`,
+				TextColor3 = MUTED,
+				TextSize = 11,
+			})
+
+			local sellOne = makeSmallButton(row, "Sell 1", UDim2.new(1, -12, 0, 21), UDim2.fromOffset(72, 30))
+			addHover(sellOne, GOLD, Color3.fromRGB(168, 133, 55))
+			sellOne.BackgroundColor3 = GOLD
+			sellOne.Activated:Connect(function()
+				Net.fireServer(Net.Events.SellCrop, currentCrop.Id, 1)
+			end)
+		end
+	end
+
+	if shown == 0 then
+		makeLabel(ui.sellList, {
+			Size = UDim2.new(1, -12, 0, 70),
+			Text = "Your harvest basket is empty.\nPlant something and come back later.",
+			TextColor3 = MUTED,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+		})
+	end
+
+	local total, count = getCropSaleSummary()
+	ui.sellAllButton.Text = if count > 0 then `Sell All Crops  ·  {total}c` else "Sell All Crops"
+	ui.sellAllButton.BackgroundColor3 = if count > 0 then GOLD else Color3.fromRGB(201, 190, 172)
+end
+
+local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
+	local panel = Instance.new("Frame")
+	panel.Name = "Satchel"
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.Position = UDim2.new(0.5, 0, 1, -18)
+	panel.Size = UDim2.new(0, 0, 0, 128)
+	panel.AutomaticSize = Enum.AutomaticSize.X
+	panel.BackgroundColor3 = CREAM
+	panel.BackgroundTransparency = 0.04
+	panel.BorderSizePixel = 0
+	panel.ZIndex = 5
+	addCorner(panel, 16)
+	addStroke(panel, SAND, 1)
+	addPadding(panel, 10, 10, 10, 10)
+	panel.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Parent = panel
+
+	local header = Instance.new("Frame")
+	header.Size = UDim2.fromOffset(390, 18)
+	header.BackgroundTransparency = 1
+	header.BorderSizePixel = 0
+	header.LayoutOrder = 1
+	header.Parent = panel
+
+	makeLabel(header, {
+		Size = UDim2.fromOffset(120, 18),
+		Text = "SATCHEL",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = MUTED,
+	})
+
+	local selectedLabel = makeLabel(header, {
+		Size = UDim2.new(1, -130, 0, 18),
+		Position = UDim2.fromOffset(130, 0),
+		Text = "Select a seed or tool",
+		TextSize = 10,
+		TextColor3 = SAGE_DARK,
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+
+	local slots = Instance.new("Frame")
+	slots.Name = "Slots"
+	slots.Size = UDim2.new(0, 0, 0, 82)
+	slots.AutomaticSize = Enum.AutomaticSize.X
+	slots.BackgroundTransparency = 1
+	slots.BorderSizePixel = 0
+	slots.LayoutOrder = 2
+	slots.Parent = panel
+
+	local slotLayout = Instance.new("UIListLayout")
+	slotLayout.FillDirection = Enum.FillDirection.Horizontal
+	slotLayout.Padding = UDim.new(0, 8)
+	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	slotLayout.Parent = slots
+
+	return panel, slots, selectedLabel
+end
+
+local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue)
+	local hud = Instance.new("Frame")
+	hud.Name = "CoinHud"
+	hud.AnchorPoint = Vector2.new(1, 0)
+	hud.Position = UDim2.new(1, -22, 0, 20)
+	hud.Size = UDim2.fromOffset(176, 60)
+	hud.BackgroundColor3 = CREAM
+	hud.BackgroundTransparency = 0.02
+	hud.BorderSizePixel = 0
+	hud.ZIndex = 5
+	addCorner(hud, 30)
+	addStroke(hud, SAND, 1)
+	hud.Parent = screenGui
+
+	local bubble = Instance.new("Frame")
+	bubble.Size = UDim2.fromOffset(38, 38)
+	bubble.Position = UDim2.fromOffset(11, 11)
+	bubble.BackgroundColor3 = GOLD
+	bubble.BorderSizePixel = 0
+	addCorner(bubble, 19)
+	bubble.Parent = hud
+
+	makeLabel(bubble, {
+		Size = UDim2.fromScale(1, 1),
+		Text = "C",
+		TextColor3 = CREAM,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+
+	makeLabel(hud, {
+		Size = UDim2.fromOffset(100, 12),
+		Position = UDim2.fromOffset(60, 11),
+		Text = "COINS",
+		TextSize = 9,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = MUTED,
+	})
+
+	local valueLabel = makeLabel(hud, {
+		Size = UDim2.new(1, -66, 0, 26),
+		Position = UDim2.fromOffset(60, 24),
+		Text = "0",
+		TextSize = 21,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = CHARCOAL,
+	})
+
+	local displayed = Instance.new("NumberValue")
+	displayed.Name = "DisplayedCoins"
+	displayed.Value = 0
+	displayed.Parent = hud
+	displayed:GetPropertyChangedSignal("Value"):Connect(function()
+		valueLabel.Text = formatNumber(displayed.Value)
+	end)
+
+	return valueLabel, displayed
+end
+
+local function buildToastContainer(screenGui: ScreenGui): Frame
+	local container = Instance.new("Frame")
+	container.Name = "Toasts"
+	container.AnchorPoint = Vector2.new(0.5, 1)
+	container.Position = UDim2.new(0.5, 0, 1, -158)
+	container.Size = UDim2.new(0, 600, 0, 0)
+	container.AutomaticSize = Enum.AutomaticSize.Y
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.ZIndex = 60
+	container.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.Parent = container
+
+	return container
+end
+
+local function buildUi(): UiRefs
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SaltpineCoveUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = false
+	screenGui.DisplayOrder = 20
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = playerGui
+
+	local coinsValue, displayedCoins = buildHud(screenGui)
+	local _, slots, selectedLabel = buildHotbar(screenGui)
+	local toastContainer = buildToastContainer(screenGui)
+
+	local modal = Instance.new("Frame")
+	modal.Name = "ModalLayer"
+	modal.Size = UDim2.fromScale(1, 1)
+	modal.BackgroundTransparency = 1
+	modal.BorderSizePixel = 0
+	modal.Visible = false
+	modal.ZIndex = 40
+	modal.Parent = screenGui
+
+	local backdrop = Instance.new("TextButton")
+	backdrop.Name = "Backdrop"
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(25, 27, 24)
+	backdrop.BackgroundTransparency = 0.45
+	backdrop.BorderSizePixel = 0
+	backdrop.AutoButtonColor = false
+	backdrop.Text = ""
+	backdrop.ZIndex = 1
+	backdrop.Parent = modal
+	backdrop.Activated:Connect(function()
+		UIController.closePanel()
+	end)
+
+	local shopPanel, shopList = makePanel(modal, "Seeds & Starts", "Plant something and let the cove do the rest.", 450)
+	local sellPanel, sellList = makePanel(modal, "Selling Stand", "Fresh harvests, fair prices.", 384)
+
+	local sellAllButton = makeButton(sellPanel, {
+		Position = UDim2.new(0, 20, 1, -72),
+		Size = UDim2.new(1, -40, 0, 50),
+		BackgroundColor3 = GOLD,
+		Text = "Sell All Crops",
+		TextColor3 = CREAM,
+		TextSize = 15,
+		ZIndex = 3,
+	})
+	addCorner(sellAllButton, 12)
+	addHover(sellAllButton, GOLD, Color3.fromRGB(168, 133, 55))
+	sellAllButton.Activated:Connect(function()
+		Net.fireServer(Net.Events.SellAll)
+	end)
+
+	return {
+		screenGui = screenGui,
+		coinsValue = coinsValue,
+		displayedCoins = displayedCoins,
+		slots = slots,
+		selectedLabel = selectedLabel,
+		modal = modal,
+		shopPanel = shopPanel,
+		sellPanel = sellPanel,
+		shopList = shopList,
+		sellList = sellList,
+		sellAllButton = sellAllButton,
+		toasts = toastContainer,
+	}
+end
+
+local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: boolean)
+	snapshot = {
+		Coins = nextSnapshot.Coins or 0,
+		Inventory = nextSnapshot.Inventory or {},
+		Plots = nextSnapshot.Plots or {},
+	}
+	ensureSelection()
+	setCoins(snapshot.Coins, animateCoins)
+	refreshHotbar()
+	if modalOpen then
+		refreshShop()
+		refreshSell()
+	end
+end
+
+function UIController.start()
+	if started then
+		return
+	end
+	started = true
+
+	refs = buildUi()
+	refreshHotbar()
+	refreshShop()
+	refreshSell()
+
+	Net.on(Net.Events.DataSync, function(incoming: any)
+		if typeof(incoming) == "table" then
+			applySnapshot(incoming :: Types.ClientSnapshot, false)
+		end
+	end)
+
+	Net.on(Net.Events.CoinsChanged, function(coins: any)
+		if typeof(coins) ~= "number" then
+			return
+		end
+		snapshot.Coins = coins
+		setCoins(coins, true)
+		if modalOpen then
+			refreshShop()
+			refreshSell()
+		end
+	end)
+
+	Net.on(Net.Events.InventoryChanged, function(inventory: any)
+		if typeof(inventory) ~= "table" then
+			return
+		end
+		snapshot.Inventory = inventory :: Types.Inventory
+		refreshHotbar()
+		if modalOpen then
+			refreshShop()
+			refreshSell()
+		end
+	end)
+
+	Net.on(Net.Events.PlotUpdated, function(plot: any)
+		if typeof(plot) ~= "table" then
+			return
+		end
+		local state = plot :: Types.PlotState
+		if typeof(state.Id) == "string" then
+			snapshot.Plots[state.Id] = state
+		end
+	end)
+
+	Net.on(Net.Events.Toast, function(message: any, tone: any)
+		if typeof(message) ~= "string" then
+			return
+		end
+		local resolved: Types.ToastTone = "info"
+		if tone == "success" or tone == "error" then
+			resolved = tone
+		end
+		showToast(message, resolved)
+	end)
+
+	Net.on(Net.Events.OpenPanel, function(panel: any)
+		if panel == "Shop" then
+			UIController.openPanel("Shop")
+		elseif panel == "Sell" then
+			UIController.openPanel("Sell")
+		end
+	end)
+
+	task.spawn(function()
+		local ok, result = pcall(Net.invokeServer, Net.Functions.GetSnapshot)
+		if ok and typeof(result) == "table" then
+			applySnapshot(result :: Types.ClientSnapshot, false)
+		elseif not ok then
+			warn(`[UIController] Could not fetch the initial snapshot: {tostring(result)}`)
+		end
+	end)
+end
+
+function UIController.openPanel(kind: Types.PanelKind)
+	local ui = getRefs()
+	modalOpen = true
+	ui.modal.Visible = true
+	ui.shopPanel.Visible = kind == "Shop"
+	ui.sellPanel.Visible = kind == "Sell"
+
+	if kind == "Shop" then
+		refreshShop()
+		ui.shopList.CanvasPosition = Vector2.new(0, 0)
+	else
+		refreshSell()
+		ui.sellList.CanvasPosition = Vector2.new(0, 0)
+	end
+end
+
+function UIController.closePanel()
+	local ui = getRefs()
+	modalOpen = false
+	ui.modal.Visible = false
+	ui.shopPanel.Visible = false
+	ui.sellPanel.Visible = false
+end
+
+function UIController.isModalOpen(): boolean
+	return modalOpen
+end
+
+function UIController.getSelectedItemId(): string?
+	return selectedItemId
+end
+
+function UIController.getPlot(plotId: string): Types.PlotState?
+	return snapshot.Plots[plotId]
+end
+
+function UIController.toast(message: string, tone: Types.ToastTone?)
+	showToast(message, tone)
+end
+
+return UIController
