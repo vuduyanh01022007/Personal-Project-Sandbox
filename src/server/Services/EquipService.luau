@@ -260,26 +260,36 @@ end
 
 local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): Tool
 	local tool = newTool(item)
-	local handle = makePart(tool, "Handle", Vector3.new(0.18, 0.78, 0.18), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
+	local handle = makePart(tool, "Handle", Vector3.new(0.18, 0.72, 0.18), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
 
 	addWelded(
 		tool,
 		handle,
 		"HandleWrap",
-		Vector3.new(0.28, 0.11, 0.28),
+		Vector3.new(0.27, 0.1, 0.27),
 		CFrame.new(0, 0.02, 0),
 		TWINE,
 		Enum.Material.Fabric
 	)
 
-	-- Hold the bunch low and out in front of the torso, not up at head height.
-	local base = CFrame.new(0, -0.1, -0.52)
+	-- The tool equip pose raises the hand, so the bunch is offset well below and
+	-- in front of it. This keeps foliage at chest level, clear of the face.
+	local base = CFrame.new(0, -0.82, -0.62)
 	addWelded(
 		tool,
 		handle,
 		"BundleConnector",
-		Vector3.new(0.15, 0.15, 0.48),
-		CFrame.new(0, 0.08, -0.26),
+		Vector3.new(0.14, 0.14, 0.5),
+		CFrame.new(0, -0.34, -0.31),
+		STEM_GREEN,
+		Enum.Material.Grass
+	)
+	addWelded(
+		tool,
+		handle,
+		"BundleHanger",
+		Vector3.new(0.13, 0.45, 0.13),
+		CFrame.new(0, -0.6, -0.58),
 		STEM_GREEN,
 		Enum.Material.Grass
 	)
@@ -287,7 +297,7 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		tool,
 		handle,
 		"BundleTie",
-		Vector3.new(0.42, 0.13, 0.42),
+		Vector3.new(0.4, 0.12, 0.4),
 		base * CFrame.new(0, -0.02, 0),
 		TWINE,
 		Enum.Material.Fabric
@@ -301,12 +311,12 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				handle,
 				base,
 				angle,
-				0.12 + (index % 2) * 0.05,
-				0.22 + (index % 3) * 0.1,
-				0.58 + (index % 3) * 0.07,
-				0.46,
+				0.11 + (index % 2) * 0.04,
+				0.18 + (index % 3) * 0.09,
+				0.5 + (index % 3) * 0.06,
+				0.44,
 				LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), index / 9),
-				12 + index
+				22 + index
 			)
 		end
 	elseif crop and crop.CropId == "crop_mint" then
@@ -316,22 +326,22 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				tool,
 				handle,
 				base,
-				math.cos(angle) * 0.18,
-				math.sin(angle) * 0.18,
-				0.52 + index * 0.09,
-				0.03,
+				math.cos(angle) * 0.16,
+				math.sin(angle) * 0.16,
+				0.42 + index * 0.08,
+				0.028,
 				STEM_GREEN
 			)
 			for leaf = 1, 2 do
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.08, 0.3 + leaf * 0.14, 0.38, 0.24, LEAF_GREEN, 7)
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.08, 0.33 + leaf * 0.14, 0.38, 0.24, LEAF_GREEN, -5)
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.07, 0.24 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, 16)
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.07, 0.27 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, -10)
 			end
 			for bud = 1, 3 do
 				addHeldBloom(
 					tool,
 					handle,
-					top * CFrame.new((bud - 2) * 0.08, 0.05 * bud, (bud % 2) * 0.06),
-					0.14,
+					top * CFrame.new((bud - 2) * 0.07, 0.05 * bud, (bud % 2) * 0.05),
+					0.12,
 					MINT_BLOOM
 				)
 			end
@@ -343,20 +353,20 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				tool,
 				handle,
 				base,
-				math.cos(angle) * 0.18,
-				math.sin(angle) * 0.18,
-				0.78 + index * 0.08,
-				0.024,
+				math.cos(angle) * 0.16,
+				math.sin(angle) * 0.16,
+				0.62 + index * 0.07,
+				0.022,
 				STEM_GREEN
 			)
-			addHeldLeaf(tool, handle, base, angle, 0.11, 0.26, 0.45, 0.16, LEAF_SAGE, 8)
-			addHeldLeaf(tool, handle, base, angle + 2.4, 0.11, 0.38, 0.45, 0.16, LEAF_SAGE, 6)
+			addHeldLeaf(tool, handle, base, angle, 0.1, 0.22, 0.4, 0.15, LEAF_SAGE, 14)
+			addHeldLeaf(tool, handle, base, angle + 2.4, 0.1, 0.32, 0.4, 0.15, LEAF_SAGE, 10)
 			for bloom = 1, 4 do
 				addHeldBloom(
 					tool,
 					handle,
-					top * CFrame.new(0, (bloom - 1) * 0.13, 0),
-					0.2 - bloom * 0.015,
+					top * CFrame.new(0, (bloom - 1) * 0.11, 0),
+					0.18 - bloom * 0.013,
 					crop.AccentColor:Lerp(Color3.fromRGB(196, 184, 230), bloom / 6)
 				)
 			end
@@ -369,12 +379,12 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				handle,
 				base,
 				angle,
-				0.12,
-				0.28 + index * 0.06,
-				0.55,
-				0.38,
+				0.11,
+				0.22 + index * 0.05,
+				0.48,
+				0.36,
 				if index % 2 == 0 then Color3.fromRGB(169, 164, 92) else LEAF_GREEN,
-				11 + index
+				18 + index
 			)
 		end
 		for index = 1, 3 do
@@ -382,15 +392,15 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 			addHeldBloom(
 				tool,
 				handle,
-				base * CFrame.new(math.cos(angle) * 0.26, 0.78 + index * 0.04, math.sin(angle) * 0.26),
-				0.2,
+				base * CFrame.new(math.cos(angle) * 0.22, 0.62 + index * 0.04, math.sin(angle) * 0.22),
+				0.18,
 				crop.AccentColor
 			)
 		end
 	else
 		for index = 1, 6 do
 			local angle = (index / 6) * math.pi * 2
-			addHeldLeaf(tool, handle, base, angle, 0.12, 0.32 + index * 0.05, 0.52, 0.3, LEAF_GREEN, 11)
+			addHeldLeaf(tool, handle, base, angle, 0.11, 0.26 + index * 0.04, 0.46, 0.28, LEAF_GREEN, 18)
 		end
 	end
 
