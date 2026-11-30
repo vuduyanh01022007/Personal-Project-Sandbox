@@ -54,8 +54,12 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
 - Bottom hotbar with **3 Coastal Turnip Seeds** and **1 Copper Watering Can**.
 - Seed slots use packet-shaped icons and a **SEED** tag; harvested crops use
   circular icons, warm backgrounds, and a **HARVEST** tag. Tools show **TOOL**.
-- The Coastal Turnip seed is selected by default.
+- The Coastal Turnip seed is selected by default, and the character holds a
+  **burlap seed pouch**.
 - Number keys **1–9** select the matching hotbar slot (clicking works too).
+- Selecting the watering can holds a **copper watering can** model; selecting a
+  harvested crop holds that crop's plant bundle. The default Roblox backpack bar
+  is hidden so it does not duplicate the satchel.
 
 If the world already has `Workspace.FarmPlots`, the service uses those plots and
 tags them `FarmPlot`. If the folder or stands are missing, it creates them.
@@ -69,7 +73,8 @@ tags them `FarmPlot`. If the folder or stands are missing, it creates them.
    *“Planted Coastal Turnip.”*. The mature turnip is a dense rosette of broad
    green leaves, with no exposed ball or bulb.
 3. Repeat on two more plots. After the third, the hotbar should switch to the
-   watering can automatically.
+   watering can automatically, and the held model should change from the seed
+   pouch to the copper can.
 
 **Pass:** seed count decreases server-side; cannot plant a crop without owning
 the seed; occupied plots reject a second planting.
@@ -92,6 +97,8 @@ watering without the can selected tells you to select it.
 3. Press **E** on the mature plot.
 4. Expect: plot clears, a harvested crop appears in the hotbar, toast
    *“Harvested 1x Coastal Turnip.”*.
+5. Select the harvested crop slot; the character holds a plant bundle. Selecting
+   a seed still plants; holding a crop does not plant it.
 5. Press **E** again before replanting: nothing should be harvested.
 
 **Pass:** no early harvest; soil resets; crop item is server-granted.

@@ -20,6 +20,7 @@ local EVENTS: { [string]: string } = {
 	OpenPanel = "OpenPanel",
 
 	-- Client -> server
+	EquipItem = "EquipItem",
 	PlantRequest = "PlantRequest",
 	WaterRequest = "WaterRequest",
 	HarvestRequest = "HarvestRequest",

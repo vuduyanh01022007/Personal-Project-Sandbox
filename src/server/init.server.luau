@@ -12,11 +12,13 @@ local DataService = require(script.Services.DataService)
 local InventoryService = require(script.Services.InventoryService)
 local EconomyService = require(script.Services.EconomyService)
 local FarmingService = require(script.Services.FarmingService)
+local EquipService = require(script.Services.EquipService)
 
 Net.init()
 DataService.init()
 EconomyService.init()
 FarmingService.init()
+EquipService.init()
 
 local function buildSnapshot(player: Player): Types.ClientSnapshot
 	local data = DataService.getData(player)

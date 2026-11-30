@@ -3,6 +3,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -71,6 +72,7 @@ local snapshot: Types.ClientSnapshot = {
 local refs: UiRefs? = nil
 local selectedItemId: string? = nil
 local hotbarItems: { Types.ItemDef } = {}
+local lastEquippedId: string? = nil
 local modalOpen = false
 local started = false
 
@@ -300,9 +302,11 @@ local function isSelectable(item: Types.ItemDef): boolean
 end
 
 local function ensureSelection()
+	-- Keep any selected item, including held harvested crops. Only fall back to
+	-- a seed/tool when the previous selection was used up or no longer exists.
 	if selectedItemId and itemOwned(selectedItemId) then
 		local current = ItemsConfig.get(selectedItemId)
-		if current and isSelectable(current) then
+		if current then
 			return
 		end
 	end
@@ -314,6 +318,14 @@ local function ensureSelection()
 			return
 		end
 	end
+end
+
+local function syncHeldItem()
+	if selectedItemId == lastEquippedId then
+		return
+	end
+	lastEquippedId = selectedItemId
+	Net.fireServer(Net.Events.EquipItem, selectedItemId)
 end
 
 local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: number, position: UDim2): Frame
@@ -445,10 +457,6 @@ local function refreshHotbar()
 			})
 
 			slot.Activated:Connect(function()
-				if capturedItem.Category == "Crop" then
-					showToast("Take harvested crops to the Selling Stand.", "info")
-					return
-				end
 				selectedItemId = capturedItem.Id
 				refreshHotbar()
 			end)
@@ -456,16 +464,13 @@ local function refreshHotbar()
 	end
 
 	local selected = if selectedItemId then ItemsConfig.get(selectedItemId) else nil
-	ui.selectedLabel.Text = if selected then `Selected  ·  {selected.DisplayName}` else "Select a seed or tool"
+	ui.selectedLabel.Text = if selected then `Selected  ·  {selected.DisplayName}` else "Select an item"
+	syncHeldItem()
 end
 
 local function selectHotbarIndex(index: number)
 	local item = hotbarItems[index]
 	if not item then
-		return
-	end
-	if item.Category == "Crop" then
-		showToast("Take harvested crops to the Selling Stand.", "info")
 		return
 	end
 
@@ -953,6 +958,11 @@ function UIController.start()
 		return
 	end
 	started = true
+
+	-- The game has its own satchel bar; hide Roblox's default tool backpack bar.
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	end)
 
 	refs = buildUi()
 	refreshHotbar()

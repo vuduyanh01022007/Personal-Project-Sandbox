@@ -52,6 +52,8 @@ clear soil → plant seeds → water & wait → harvest
   loaded from public Roblox avatars.
 - **Cozy UI built in Luau**: coin HUD, satchel hotbar, seed shop modal, selling
   modal, and toast notifications.
+- **Holdable items**: seeded burlap pouches, harvested plant bundles, and a
+  copper watering can, equipped as server-owned Roblox Tools.
 
 ### Starting state
 
@@ -132,6 +134,7 @@ src/
       InventoryService.luau        item counts and sync
       EconomyService.luau          coins, shop, selling stand
       FarmingService.luau          plots, growth, harvesting, visuals
+      EquipService.luau            held seed pouches, plant bundles, copper can
   client/
     init.client.luau               client bootstrap
     Controllers/
