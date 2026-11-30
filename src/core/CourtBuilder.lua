@@ -82,21 +82,37 @@ function CourtBuilder.build()
 		material = Enum.Material.SmoothPlastic,
 	}, world)
 
-	-- Playing surface (wood).
+	-- Playing surface: distinct Team A (home, z<0) and Team B (away, z>0) tints.
 	makePart({
-		name = "CourtFloor",
-		size = Vector3.new(30, 0.2, 60),
-		cframe = CFrame.new(0, 0.02, 0),
-		color = Color3.fromRGB(214, 168, 108),
+		name = "CourtHome",
+		size = Vector3.new(30, 0.2, 30),
+		cframe = CFrame.new(0, 0.02, -15),
+		color = Color3.fromRGB(150, 178, 200),
+		material = Enum.Material.WoodPlanks,
+	}, world)
+	makePart({
+		name = "CourtAway",
+		size = Vector3.new(30, 0.2, 30),
+		cframe = CFrame.new(0, 0.02, 15),
+		color = Color3.fromRGB(208, 150, 118),
 		material = Enum.Material.WoodPlanks,
 	}, world)
 
+	-- Serve zones: shaded run-up area behind each endline.
 	makePart({
-		name = "CourtAccent",
-		size = Vector3.new(27, 0.22, 57),
-		cframe = CFrame.new(0, 0.13, 0),
-		color = Color3.fromRGB(226, 184, 126),
-		material = Enum.Material.WoodPlanks,
+		name = "ServeZoneHome",
+		size = Vector3.new(30, 0.16, 6),
+		cframe = CFrame.new(0, 0.06, -halfLength - 3.2),
+		color = Color3.fromRGB(110, 140, 165),
+		material = Enum.Material.SmoothPlastic,
+		collide = false,
+	}, world)
+	makePart({
+		name = "ServeZoneAway",
+		size = Vector3.new(30, 0.16, 6),
+		cframe = CFrame.new(0, 0.06, halfLength + 3.2),
+		color = Color3.fromRGB(180, 120, 100),
+		material = Enum.Material.SmoothPlastic,
 		collide = false,
 	}, world)
 
@@ -122,6 +138,8 @@ function CourtBuilder.build()
 	line("LineCenter", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 0))
 	line("LineAttackHome", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, -9))
 	line("LineAttackAway", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 9))
+	line("LineServeHome", Vector3.new(30, 0.2, 0.2), CFrame.new(0, 0.14, -halfLength - 6))
+	line("LineServeAway", Vector3.new(30, 0.2, 0.2), CFrame.new(0, 0.14, halfLength + 6))
 
 	-- Net.
 	makePart({

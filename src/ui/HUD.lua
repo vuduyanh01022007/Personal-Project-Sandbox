@@ -539,6 +539,26 @@ function Hud.new()
 
 	self.matchFeed = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.4, 0), Size = UDim2.fromOffset(500, 56), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 30, TextColor3 = ACCENT, TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
 	self.matchServe = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.32, 0), Size = UDim2.fromOffset(500, 40), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = Color3.fromRGB(120, 240, 170), TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
+
+	-- Serve power bar (ping-pong; click to lock).
+	local serveBarBg = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.32, 30),
+		Size = UDim2.fromOffset(320, 16),
+		BackgroundColor3 = Color3.fromRGB(25, 28, 40),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = self.matchOverlay,
+	})
+	corner(serveBarBg, 6)
+	self.serveBarBg = serveBarBg
+	self.serveBarFill = create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = ACCENT,
+		BorderSizePixel = 0,
+		Parent = serveBarBg,
+	})
+	corner(self.serveBarFill, 6)
 	self.matchAbility = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -64), Size = UDim2.fromOffset(300, 26), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(180, 120, 255), Parent = self.matchOverlay })
 	self.replayLabel = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -40), Size = UDim2.fromOffset(300, 24), BackgroundTransparency = 1, Text = "WATCH REPLAY? 0/3", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = MUTED, Parent = self.matchOverlay })
 	self.specialBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16), Size = UDim2.fromOffset(120, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BorderSizePixel = 0, Text = "SPECIAL [F]", Font = Enum.Font.GothamBlack, TextSize = 13, TextColor3 = TEXT, Parent = self.matchOverlay })
@@ -710,10 +730,13 @@ function Hud:updateState(state)
 			self.specialBtn.Text = state.specialReady and "SPECIAL [F]" or "SPECIAL..."
 
 			if state.yourServe then
-				self.matchServe.Text = state.tossed and "Click to serve!" or "Your serve — click to toss"
+				self.matchServe.Text = state.tossed and "Click to SERVE!" or "Click to toss"
 				self.matchServe.Visible = true
+				self.serveBarBg.Visible = true
+				self.serveBarFill.Size = UDim2.fromScale(math.clamp(state.serveCharge or 0, 0, 1), 1)
 			else
 				self.matchServe.Visible = false
+				self.serveBarBg.Visible = false
 			end
 		elseif state.over and state.result then
 			local r = state.result

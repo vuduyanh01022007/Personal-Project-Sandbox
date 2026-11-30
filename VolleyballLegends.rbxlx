@@ -736,21 +736,37 @@ function CourtBuilder.build()
 		material = Enum.Material.SmoothPlastic,
 	}, world)
 
-	-- Playing surface (wood).
+	-- Playing surface: distinct Team A (home, z<0) and Team B (away, z>0) tints.
 	makePart({
-		name = "CourtFloor",
-		size = Vector3.new(30, 0.2, 60),
-		cframe = CFrame.new(0, 0.02, 0),
-		color = Color3.fromRGB(214, 168, 108),
+		name = "CourtHome",
+		size = Vector3.new(30, 0.2, 30),
+		cframe = CFrame.new(0, 0.02, -15),
+		color = Color3.fromRGB(150, 178, 200),
+		material = Enum.Material.WoodPlanks,
+	}, world)
+	makePart({
+		name = "CourtAway",
+		size = Vector3.new(30, 0.2, 30),
+		cframe = CFrame.new(0, 0.02, 15),
+		color = Color3.fromRGB(208, 150, 118),
 		material = Enum.Material.WoodPlanks,
 	}, world)
 
+	-- Serve zones: shaded run-up area behind each endline.
 	makePart({
-		name = "CourtAccent",
-		size = Vector3.new(27, 0.22, 57),
-		cframe = CFrame.new(0, 0.13, 0),
-		color = Color3.fromRGB(226, 184, 126),
-		material = Enum.Material.WoodPlanks,
+		name = "ServeZoneHome",
+		size = Vector3.new(30, 0.16, 6),
+		cframe = CFrame.new(0, 0.06, -halfLength - 3.2),
+		color = Color3.fromRGB(110, 140, 165),
+		material = Enum.Material.SmoothPlastic,
+		collide = false,
+	}, world)
+	makePart({
+		name = "ServeZoneAway",
+		size = Vector3.new(30, 0.16, 6),
+		cframe = CFrame.new(0, 0.06, halfLength + 3.2),
+		color = Color3.fromRGB(180, 120, 100),
+		material = Enum.Material.SmoothPlastic,
 		collide = false,
 	}, world)
 
@@ -776,6 +792,8 @@ function CourtBuilder.build()
 	line("LineCenter", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 0))
 	line("LineAttackHome", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, -9))
 	line("LineAttackAway", Vector3.new(30, 0.24, 0.25), CFrame.new(0, 0.14, 9))
+	line("LineServeHome", Vector3.new(30, 0.2, 0.2), CFrame.new(0, 0.14, -halfLength - 6))
+	line("LineServeAway", Vector3.new(30, 0.2, 0.2), CFrame.new(0, 0.14, halfLength + 6))
 
 	-- Net.
 	makePart({
@@ -1158,6 +1176,7 @@ local remotes = {
 	Practice = makeRemote("RemoteEvent", "Practice"),
 	Match2v2 = makeRemote("RemoteEvent", "Match2v2"),
 	LeaveMatch = makeRemote("RemoteEvent", "LeaveMatch"),
+	Shake = makeRemote("RemoteEvent", "Shake"),
 	Spin = makeRemote("RemoteFunction", "Spin"),
 	EquipStyle = makeRemote("RemoteFunction", "EquipStyle"),
 	EquipAbility = makeRemote("RemoteFunction", "EquipAbility"),
@@ -1481,6 +1500,7 @@ local function beginServe(m, side)
 	m.ball.tossed = false
 	m.serveCharge = 0
 	m.serveCharging = true
+	m.serveDir = 1
 
 	local team = teamOf(m, side)
 	local hitter = team.hitters[m.serveIndex[side]]
@@ -1693,7 +1713,11 @@ local function stepBall(m, dt)
 	local crossed = (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0)
 	if crossed then
 		if ball.pos.Y < Shared.NetHeight - 0.3 then
-			pointAgainst(m, ball.lastTouchedBy)
+			-- Ball struck the net: bounce it back onto the same side (still playable).
+			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.5)
+			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.4 or 0.4)
+			ball.part.CFrame = CFrame.new(ball.pos)
+			setFeed(m, "NET!")
 			return
 		end
 		local receiving = ball.pos.Z >= 0 and "B" or "A"
@@ -1737,13 +1761,17 @@ local function stepBall(m, dt)
 end
 
 local function stepServeCharge(m, dt)
-	if not m.servePhase or not m.serveCharging then
+	if not m.servePhase then
 		return
 	end
-	m.serveCharge = m.serveCharge + dt * 1.2
+	-- Ping-pong power bar: the player clicks to lock the value.
+	m.serveCharge = m.serveCharge + dt * (m.serveDir or 1) * 1.5
 	if m.serveCharge >= 1 then
 		m.serveCharge = 1
-		m.serveCharging = false
+		m.serveDir = -1
+	elseif m.serveCharge <= 0 then
+		m.serveCharge = 0
+		m.serveDir = 1
 	end
 end
 
@@ -1885,10 +1913,35 @@ local function tryPlayerHit(m, action)
 		local opp = otherSide(side)
 		local s = sideSign(opp)
 		local tx = Util.clamp(ballPos.X + look.X * 12, -12, 12)
-		target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
-		time = 0.32 / powerOf(hitter)
-		opts.extraDown = 32
-		opts.curve = buff.curve or 0
+
+		-- Timing window: perfect at apex, weak if the ball has dropped too low.
+		local timing = "normal"
+		if ballPos.Y < 4 then
+			timing = "low"
+		elseif ballPos.Y >= 7 and ballPos.Y <= 10 then
+			timing = "perfect"
+		end
+
+		if timing == "low" then
+			target = Vector3.new(Util.clamp(ballPos.X, -12, 12), 0.6, s * 1.5)
+			time = 0.55
+			opts.extraDown = 10
+			setFeed(m, "TOO LOW!")
+		elseif timing == "perfect" then
+			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
+			time = 0.26 / powerOf(hitter)
+			opts.extraDown = 42
+			opts.curve = buff.curve or 0
+			setFeed(m, "PERFECT!")
+			if remotes and remotes.Shake then
+				remotes.Shake:FireClient(m.player, 0.6)
+			end
+		else
+			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
+			time = 0.32 / powerOf(hitter)
+			opts.extraDown = 32
+			opts.curve = buff.curve or 0
+		end
 	elseif hitType == "set" then
 		local spiker = getSpiker(team)
 		local lift = buff.setPrecise and 12.5 or 10
@@ -2054,7 +2107,7 @@ function MatchStateMachine.init(remoteFolder)
 				tossBall(m, m.playerHitter)
 				setFeed(m, "TOSS — click to serve")
 			else
-				local power = Util.clamp((m.ball.pos.Y - 3) / 5, 0.35, 1)
+				local power = m.serveCharge
 				serveBall(m, m.playerHitter, power)
 			end
 		end
@@ -2678,9 +2731,33 @@ local function tryHit(p, action)
 		-- Spike: fast, with topspin drop and optional curve.
 		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
 		local tx = Util.clamp(ball.pos.X + look.X * 12, -12, 12)
-		target = Vector3.new(tx, 0.6, 4 + math.abs(ball.pos.Z) * 0.5)
-		time = 0.32 / powerOf(hitter)
-		opts.extraDown = 32
+		local spikeTargetZ = 4 + math.abs(ball.pos.Z) * 0.5
+
+		local timing = "normal"
+		if ball.pos.Y < 4 then
+			timing = "low"
+		elseif ball.pos.Y >= 7 and ball.pos.Y <= 10 then
+			timing = "perfect"
+		end
+
+		if timing == "low" then
+			target = Vector3.new(Util.clamp(ball.pos.X, -12, 12), 0.6, 1.5)
+			time = 0.55
+			opts.extraDown = 10
+			setFeed(p, "TOO LOW!")
+		elseif timing == "perfect" then
+			target = Vector3.new(tx, 0.6, spikeTargetZ)
+			time = 0.26 / powerOf(hitter)
+			opts.extraDown = 42
+			setFeed(p, "PERFECT!")
+			if remotes and remotes.Shake then
+				remotes.Shake:FireClient(p.player, 0.6)
+			end
+		else
+			target = Vector3.new(tx, 0.6, spikeTargetZ)
+			time = 0.32 / powerOf(hitter)
+			opts.extraDown = 32
+		end
 		opts.curve = buff.curve or 0
 	elseif hitType == "set" then
 		-- Set: pop it up in front so you can spike.
@@ -3601,6 +3678,26 @@ function Hud.new()
 
 	self.matchFeed = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.4, 0), Size = UDim2.fromOffset(500, 56), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 30, TextColor3 = ACCENT, TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
 	self.matchServe = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.32, 0), Size = UDim2.fromOffset(500, 40), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = Color3.fromRGB(120, 240, 170), TextStrokeTransparency = 0.2, Parent = self.matchOverlay })
+
+	-- Serve power bar (ping-pong; click to lock).
+	local serveBarBg = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.32, 30),
+		Size = UDim2.fromOffset(320, 16),
+		BackgroundColor3 = Color3.fromRGB(25, 28, 40),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = self.matchOverlay,
+	})
+	corner(serveBarBg, 6)
+	self.serveBarBg = serveBarBg
+	self.serveBarFill = create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = ACCENT,
+		BorderSizePixel = 0,
+		Parent = serveBarBg,
+	})
+	corner(self.serveBarFill, 6)
 	self.matchAbility = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -64), Size = UDim2.fromOffset(300, 26), BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(180, 120, 255), Parent = self.matchOverlay })
 	self.replayLabel = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -40), Size = UDim2.fromOffset(300, 24), BackgroundTransparency = 1, Text = "WATCH REPLAY? 0/3", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = MUTED, Parent = self.matchOverlay })
 	self.specialBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16), Size = UDim2.fromOffset(120, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BorderSizePixel = 0, Text = "SPECIAL [F]", Font = Enum.Font.GothamBlack, TextSize = 13, TextColor3 = TEXT, Parent = self.matchOverlay })
@@ -3772,10 +3869,13 @@ function Hud:updateState(state)
 			self.specialBtn.Text = state.specialReady and "SPECIAL [F]" or "SPECIAL..."
 
 			if state.yourServe then
-				self.matchServe.Text = state.tossed and "Click to serve!" or "Your serve — click to toss"
+				self.matchServe.Text = state.tossed and "Click to SERVE!" or "Click to toss"
 				self.matchServe.Visible = true
+				self.serveBarBg.Visible = true
+				self.serveBarFill.Size = UDim2.fromScale(math.clamp(state.serveCharge or 0, 0, 1), 1)
 			else
 				self.matchServe.Visible = false
+				self.serveBarBg.Visible = false
 			end
 		elseif state.over and state.result then
 			local r = state.result
@@ -3980,6 +4080,15 @@ if camera then
 	camera.CameraType = Enum.CameraType.Scriptable
 end
 
+local shakeUntil = 0
+local shakeIntensity = 0
+if remotes.Shake then
+	remotes.Shake.OnClientEvent:Connect(function(intensity)
+		shakeUntil = os.clock() + 0.35
+		shakeIntensity = intensity or 0.5
+	end)
+end
+
 RunService.RenderStepped:Connect(function()
 	if not camera then
 		camera = workspace.CurrentCamera
@@ -3994,7 +4103,14 @@ RunService.RenderStepped:Connect(function()
 		x = char.HumanoidRootPart.Position.X * 0.45
 	end
 
-	camera.CFrame = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
+	local camCF = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
+	local now = os.clock()
+	if now < shakeUntil then
+		local k = (shakeUntil - now) / 0.35
+		local amp = shakeIntensity * 1.4 * k
+		camCF = camCF * CFrame.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
+	end
+	camera.CFrame = camCF
 end)
 
 -- Find the active ball (practice or match).

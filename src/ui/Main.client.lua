@@ -27,6 +27,15 @@ if camera then
 	camera.CameraType = Enum.CameraType.Scriptable
 end
 
+local shakeUntil = 0
+local shakeIntensity = 0
+if remotes.Shake then
+	remotes.Shake.OnClientEvent:Connect(function(intensity)
+		shakeUntil = os.clock() + 0.35
+		shakeIntensity = intensity or 0.5
+	end)
+end
+
 RunService.RenderStepped:Connect(function()
 	if not camera then
 		camera = workspace.CurrentCamera
@@ -41,7 +50,14 @@ RunService.RenderStepped:Connect(function()
 		x = char.HumanoidRootPart.Position.X * 0.45
 	end
 
-	camera.CFrame = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
+	local camCF = CFrame.new(Vector3.new(x, 15, -40), Vector3.new(x, 4, 0))
+	local now = os.clock()
+	if now < shakeUntil then
+		local k = (shakeUntil - now) / 0.35
+		local amp = shakeIntensity * 1.4 * k
+		camCF = camCF * CFrame.new((math.random() - 0.5) * amp, (math.random() - 0.5) * amp, 0)
+	end
+	camera.CFrame = camCF
 end)
 
 -- Find the active ball (practice or match).

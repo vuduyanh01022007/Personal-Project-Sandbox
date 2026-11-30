@@ -267,6 +267,7 @@ local function beginServe(m, side)
 	m.ball.tossed = false
 	m.serveCharge = 0
 	m.serveCharging = true
+	m.serveDir = 1
 
 	local team = teamOf(m, side)
 	local hitter = team.hitters[m.serveIndex[side]]
@@ -479,7 +480,11 @@ local function stepBall(m, dt)
 	local crossed = (prevZ < 0 and ball.pos.Z >= 0) or (prevZ >= 0 and ball.pos.Z < 0)
 	if crossed then
 		if ball.pos.Y < Shared.NetHeight - 0.3 then
-			pointAgainst(m, ball.lastTouchedBy)
+			-- Ball struck the net: bounce it back onto the same side (still playable).
+			ball.vel = Vector3.new(ball.vel.X, ball.vel.Y, -ball.vel.Z * 0.5)
+			ball.pos = Vector3.new(ball.pos.X, ball.pos.Y, prevZ < 0 and -0.4 or 0.4)
+			ball.part.CFrame = CFrame.new(ball.pos)
+			setFeed(m, "NET!")
 			return
 		end
 		local receiving = ball.pos.Z >= 0 and "B" or "A"
@@ -523,13 +528,17 @@ local function stepBall(m, dt)
 end
 
 local function stepServeCharge(m, dt)
-	if not m.servePhase or not m.serveCharging then
+	if not m.servePhase then
 		return
 	end
-	m.serveCharge = m.serveCharge + dt * 1.2
+	-- Ping-pong power bar: the player clicks to lock the value.
+	m.serveCharge = m.serveCharge + dt * (m.serveDir or 1) * 1.5
 	if m.serveCharge >= 1 then
 		m.serveCharge = 1
-		m.serveCharging = false
+		m.serveDir = -1
+	elseif m.serveCharge <= 0 then
+		m.serveCharge = 0
+		m.serveDir = 1
 	end
 end
 
@@ -671,10 +680,35 @@ local function tryPlayerHit(m, action)
 		local opp = otherSide(side)
 		local s = sideSign(opp)
 		local tx = Util.clamp(ballPos.X + look.X * 12, -12, 12)
-		target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
-		time = 0.32 / powerOf(hitter)
-		opts.extraDown = 32
-		opts.curve = buff.curve or 0
+
+		-- Timing window: perfect at apex, weak if the ball has dropped too low.
+		local timing = "normal"
+		if ballPos.Y < 4 then
+			timing = "low"
+		elseif ballPos.Y >= 7 and ballPos.Y <= 10 then
+			timing = "perfect"
+		end
+
+		if timing == "low" then
+			target = Vector3.new(Util.clamp(ballPos.X, -12, 12), 0.6, s * 1.5)
+			time = 0.55
+			opts.extraDown = 10
+			setFeed(m, "TOO LOW!")
+		elseif timing == "perfect" then
+			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
+			time = 0.26 / powerOf(hitter)
+			opts.extraDown = 42
+			opts.curve = buff.curve or 0
+			setFeed(m, "PERFECT!")
+			if remotes and remotes.Shake then
+				remotes.Shake:FireClient(m.player, 0.6)
+			end
+		else
+			target = Vector3.new(tx, 0.6, s * (3 + math.random() * 5))
+			time = 0.32 / powerOf(hitter)
+			opts.extraDown = 32
+			opts.curve = buff.curve or 0
+		end
 	elseif hitType == "set" then
 		local spiker = getSpiker(team)
 		local lift = buff.setPrecise and 12.5 or 10
@@ -840,7 +874,7 @@ function MatchStateMachine.init(remoteFolder)
 				tossBall(m, m.playerHitter)
 				setFeed(m, "TOSS — click to serve")
 			else
-				local power = Util.clamp((m.ball.pos.Y - 3) / 5, 0.35, 1)
+				local power = m.serveCharge
 				serveBall(m, m.playerHitter, power)
 			end
 		end

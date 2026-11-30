@@ -31,6 +31,7 @@ local remotes = {
 	Practice = makeRemote("RemoteEvent", "Practice"),
 	Match2v2 = makeRemote("RemoteEvent", "Match2v2"),
 	LeaveMatch = makeRemote("RemoteEvent", "LeaveMatch"),
+	Shake = makeRemote("RemoteEvent", "Shake"),
 	Spin = makeRemote("RemoteFunction", "Spin"),
 	EquipStyle = makeRemote("RemoteFunction", "EquipStyle"),
 	EquipAbility = makeRemote("RemoteFunction", "EquipAbility"),

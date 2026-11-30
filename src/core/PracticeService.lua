@@ -214,9 +214,33 @@ local function tryHit(p, action)
 		-- Spike: fast, with topspin drop and optional curve.
 		local look = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.LookVector or Vector3.new(0, 0, 1)
 		local tx = Util.clamp(ball.pos.X + look.X * 12, -12, 12)
-		target = Vector3.new(tx, 0.6, 4 + math.abs(ball.pos.Z) * 0.5)
-		time = 0.32 / powerOf(hitter)
-		opts.extraDown = 32
+		local spikeTargetZ = 4 + math.abs(ball.pos.Z) * 0.5
+
+		local timing = "normal"
+		if ball.pos.Y < 4 then
+			timing = "low"
+		elseif ball.pos.Y >= 7 and ball.pos.Y <= 10 then
+			timing = "perfect"
+		end
+
+		if timing == "low" then
+			target = Vector3.new(Util.clamp(ball.pos.X, -12, 12), 0.6, 1.5)
+			time = 0.55
+			opts.extraDown = 10
+			setFeed(p, "TOO LOW!")
+		elseif timing == "perfect" then
+			target = Vector3.new(tx, 0.6, spikeTargetZ)
+			time = 0.26 / powerOf(hitter)
+			opts.extraDown = 42
+			setFeed(p, "PERFECT!")
+			if remotes and remotes.Shake then
+				remotes.Shake:FireClient(p.player, 0.6)
+			end
+		else
+			target = Vector3.new(tx, 0.6, spikeTargetZ)
+			time = 0.32 / powerOf(hitter)
+			opts.extraDown = 32
+		end
 		opts.curve = buff.curve or 0
 	elseif hitType == "set" then
 		-- Set: pop it up in front so you can spike.
