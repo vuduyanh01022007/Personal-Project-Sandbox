@@ -260,25 +260,26 @@ end
 
 local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): Tool
 	local tool = newTool(item)
-	local handle = makePart(tool, "Handle", Vector3.new(0.2, 0.85, 0.2), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
+	local handle = makePart(tool, "Handle", Vector3.new(0.18, 0.78, 0.18), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
 
 	addWelded(
 		tool,
 		handle,
 		"HandleWrap",
-		Vector3.new(0.3, 0.12, 0.3),
-		CFrame.new(0, 0.05, 0),
+		Vector3.new(0.28, 0.11, 0.28),
+		CFrame.new(0, 0.02, 0),
 		TWINE,
 		Enum.Material.Fabric
 	)
 
-	local base = CFrame.new(0, 0.38, -0.42)
+	-- Hold the bunch low and out in front of the torso, not up at head height.
+	local base = CFrame.new(0, -0.1, -0.52)
 	addWelded(
 		tool,
 		handle,
 		"BundleConnector",
-		Vector3.new(0.16, 0.16, 0.55),
-		CFrame.new(0, 0.3, -0.21),
+		Vector3.new(0.15, 0.15, 0.48),
+		CFrame.new(0, 0.08, -0.26),
 		STEM_GREEN,
 		Enum.Material.Grass
 	)
@@ -286,110 +287,110 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		tool,
 		handle,
 		"BundleTie",
-		Vector3.new(0.46, 0.14, 0.46),
+		Vector3.new(0.42, 0.13, 0.42),
 		base * CFrame.new(0, -0.02, 0),
 		TWINE,
 		Enum.Material.Fabric
 	)
 
 	if crop and crop.CropId == "crop_turnip" then
-		for index = 1, 9 do
-			local angle = (index / 9) * math.pi * 2
+		for index = 1, 8 do
+			local angle = (index / 8) * math.pi * 2
 			addHeldLeaf(
 				tool,
 				handle,
 				base,
 				angle,
-				0.12 + (index % 3) * 0.05,
-				0.35 + (index % 4) * 0.15,
-				0.8 + (index % 3) * 0.1,
-				0.4,
-				LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), index / 10),
-				15 + index
+				0.12 + (index % 2) * 0.05,
+				0.22 + (index % 3) * 0.1,
+				0.58 + (index % 3) * 0.07,
+				0.46,
+				LEAF_GREEN:Lerp(Color3.fromRGB(148, 179, 116), index / 9),
+				12 + index
 			)
 		end
 	elseif crop and crop.CropId == "crop_mint" then
-		for index = 1, 4 do
-			local angle = (index / 4) * math.pi * 2
+		for index = 1, 3 do
+			local angle = (index / 3) * math.pi * 2
 			local top = addHeldStem(
 				tool,
 				handle,
 				base,
-				math.cos(angle) * 0.2,
-				math.sin(angle) * 0.2,
-				0.8 + index * 0.1,
-				0.035,
+				math.cos(angle) * 0.18,
+				math.sin(angle) * 0.18,
+				0.52 + index * 0.09,
+				0.03,
 				STEM_GREEN
 			)
 			for leaf = 1, 2 do
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.09, 0.5 + leaf * 0.2, 0.55, 0.28, LEAF_GREEN, 8)
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.09, 0.53 + leaf * 0.2, 0.55, 0.28, LEAF_GREEN, -6)
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.08, 0.3 + leaf * 0.14, 0.38, 0.24, LEAF_GREEN, 7)
+				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.08, 0.33 + leaf * 0.14, 0.38, 0.24, LEAF_GREEN, -5)
 			end
 			for bud = 1, 3 do
 				addHeldBloom(
 					tool,
 					handle,
-					top * CFrame.new((bud - 2) * 0.09, 0.06 * bud, (bud % 2) * 0.07),
-					0.18,
+					top * CFrame.new((bud - 2) * 0.08, 0.05 * bud, (bud % 2) * 0.06),
+					0.14,
 					MINT_BLOOM
 				)
 			end
 		end
 	elseif crop and crop.CropId == "crop_lavender" then
-		for index = 1, 4 do
-			local angle = (index / 4) * math.pi * 2
+		for index = 1, 3 do
+			local angle = (index / 3) * math.pi * 2
 			local top = addHeldStem(
 				tool,
 				handle,
 				base,
-				math.cos(angle) * 0.22,
-				math.sin(angle) * 0.22,
-				1.2 + index * 0.1,
-				0.026,
+				math.cos(angle) * 0.18,
+				math.sin(angle) * 0.18,
+				0.78 + index * 0.08,
+				0.024,
 				STEM_GREEN
 			)
-			addHeldLeaf(tool, handle, base, angle, 0.13, 0.4, 0.65, 0.2, LEAF_SAGE, 9)
-			addHeldLeaf(tool, handle, base, angle + 2.4, 0.13, 0.55, 0.65, 0.2, LEAF_SAGE, 7)
+			addHeldLeaf(tool, handle, base, angle, 0.11, 0.26, 0.45, 0.16, LEAF_SAGE, 8)
+			addHeldLeaf(tool, handle, base, angle + 2.4, 0.11, 0.38, 0.45, 0.16, LEAF_SAGE, 6)
 			for bloom = 1, 4 do
 				addHeldBloom(
 					tool,
 					handle,
-					top * CFrame.new(0, (bloom - 1) * 0.16, 0),
-					0.24 - bloom * 0.018,
+					top * CFrame.new(0, (bloom - 1) * 0.13, 0),
+					0.2 - bloom * 0.015,
 					crop.AccentColor:Lerp(Color3.fromRGB(196, 184, 230), bloom / 6)
 				)
 			end
 		end
 	elseif crop and crop.CropId == "crop_tea" then
-		for index = 1, 6 do
-			local angle = (index / 6) * math.pi * 2
+		for index = 1, 5 do
+			local angle = (index / 5) * math.pi * 2
 			addHeldLeaf(
 				tool,
 				handle,
 				base,
 				angle,
-				0.14,
-				0.38 + index * 0.08,
-				0.72,
-				0.44,
+				0.12,
+				0.28 + index * 0.06,
+				0.55,
+				0.38,
 				if index % 2 == 0 then Color3.fromRGB(169, 164, 92) else LEAF_GREEN,
-				12 + index
+				11 + index
 			)
 		end
-		for index = 1, 4 do
-			local angle = (index / 4) * math.pi * 2
+		for index = 1, 3 do
+			local angle = (index / 3) * math.pi * 2
 			addHeldBloom(
 				tool,
 				handle,
-				base * CFrame.new(math.cos(angle) * 0.32, 1.1 + index * 0.05, math.sin(angle) * 0.32),
-				0.26,
+				base * CFrame.new(math.cos(angle) * 0.26, 0.78 + index * 0.04, math.sin(angle) * 0.26),
+				0.2,
 				crop.AccentColor
 			)
 		end
 	else
-		for index = 1, 7 do
-			local angle = (index / 7) * math.pi * 2
-			addHeldLeaf(tool, handle, base, angle, 0.13, 0.42 + index * 0.06, 0.68, 0.3, LEAF_GREEN, 12)
+		for index = 1, 6 do
+			local angle = (index / 6) * math.pi * 2
+			addHeldLeaf(tool, handle, base, angle, 0.12, 0.32 + index * 0.05, 0.52, 0.3, LEAF_GREEN, 11)
 		end
 	end
 
