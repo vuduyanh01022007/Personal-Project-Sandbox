@@ -52,6 +52,8 @@ Studio → **Game Settings → Security → Enable Studio Access to API Services
   the selling stand, loaded from public Roblox avatars with compact name tags.
 - Top-right coin HUD showing **100** (no leading comma).
 - Bottom hotbar with **3 Coastal Turnip Seeds** and **1 Copper Watering Can**.
+- Seed slots use packet-shaped icons and a **SEED** tag; harvested crops use
+  circular icons, warm backgrounds, and a **HARVEST** tag. Tools show **TOOL**.
 - The Coastal Turnip seed is selected by default.
 - Number keys **1–9** select the matching hotbar slot (clicking works too).
 

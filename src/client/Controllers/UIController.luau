@@ -260,6 +260,41 @@ local function itemOwned(itemId: string?): boolean
 	return (snapshot.Inventory[itemId] or 0) > 0
 end
 
+local function hotbarItemName(item: Types.ItemDef): string
+	if item.Category == "Seed" then
+		local crop = ItemsConfig.getCropBySeed(item.Id)
+		if crop then
+			return crop.DisplayName
+		end
+	elseif item.Category == "Crop" and item.SeedId then
+		local crop = ItemsConfig.getCropBySeed(item.SeedId)
+		if crop then
+			return crop.DisplayName
+		end
+	elseif item.Category == "Tool" and item.ToolKind == "WateringCan" then
+		return "Watering Can"
+	end
+	return item.DisplayName
+end
+
+local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
+	if item.Category == "Seed" then
+		return "SEED", SAGE_DARK
+	elseif item.Category == "Crop" then
+		return "HARVEST", GOLD:Lerp(CHARCOAL, 0.28)
+	end
+	return "TOOL", Color3.fromRGB(76, 116, 128)
+end
+
+local function hotbarSlotTint(item: Types.ItemDef): Color3
+	if item.Category == "Seed" then
+		return Color3.fromRGB(232, 241, 224)
+	elseif item.Category == "Crop" then
+		return Color3.fromRGB(248, 236, 212)
+	end
+	return Color3.fromRGB(230, 239, 241)
+end
+
 local function isSelectable(item: Types.ItemDef): boolean
 	return item.Category == "Seed" or item.Category == "Tool"
 end
@@ -282,20 +317,36 @@ local function ensureSelection()
 end
 
 local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: number, position: UDim2): Frame
+	local isSeed = item.Category == "Seed"
+	local isCrop = item.Category == "Crop"
+
 	local bubble = Instance.new("Frame")
 	bubble.Size = UDim2.fromOffset(size, size)
 	bubble.Position = position
 	bubble.BackgroundColor3 = item.AccentColor:Lerp(Color3.new(1, 1, 1), 0.76)
 	bubble.BorderSizePixel = 0
-	addCorner(bubble, math.floor(size / 2))
+	-- Seeds use a rounded packet shape; harvested crops and tools use a circle.
+	addCorner(bubble, if isSeed then 8 else math.floor(size / 2))
 	addStroke(bubble, item.AccentColor:Lerp(CREAM, 0.35), 1)
 	bubble.Parent = parent
+
+	if isSeed then
+		local band = Instance.new("Frame")
+		band.Name = "SeedPacketBand"
+		band.Size = UDim2.new(0.62, 0, 0, 3)
+		band.Position = UDim2.new(0.5, 0, 1, -7)
+		band.AnchorPoint = Vector2.new(0.5, 0)
+		band.BackgroundColor3 = item.AccentColor
+		band.BorderSizePixel = 0
+		addCorner(band, 2)
+		band.Parent = bubble
+	end
 
 	local glyph = makeLabel(bubble, {
 		Size = UDim2.fromScale(1, 1),
 		Text = item.Icon,
 		TextColor3 = item.AccentColor:Lerp(CHARCOAL, 0.2),
-		TextSize = math.floor(size * 0.46),
+		TextSize = math.floor(size * (if isCrop then 0.5 else 0.46)),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -336,10 +387,11 @@ local function refreshHotbar()
 			local count = snapshot.Inventory[item.Id] or 0
 			local selected = item.Id == selectedItemId
 
+			local tint = hotbarSlotTint(item)
 			local slot = makeButton(ui.slots, {
 				Name = item.Id,
 				Size = UDim2.fromOffset(70, 82),
-				BackgroundColor3 = if selected then Color3.fromRGB(229, 237, 222) else Color3.fromRGB(242, 234, 218),
+				BackgroundColor3 = if selected then tint:Lerp(SAGE, 0.2) else tint,
 				Text = "",
 				AutoButtonColor = false,
 			})
@@ -352,7 +404,7 @@ local function refreshHotbar()
 			makeLabel(slot, {
 				Size = UDim2.new(1, -8, 0, 14),
 				Position = UDim2.fromOffset(4, 48),
-				Text = item.DisplayName,
+				Text = hotbarItemName(item),
 				TextColor3 = if selected then SAGE_DARK else CHARCOAL,
 				TextSize = 10,
 				Font = Enum.Font.GothamMedium,
@@ -380,17 +432,17 @@ local function refreshHotbar()
 				TextYAlignment = Enum.TextYAlignment.Center,
 			})
 
-			if index <= 9 then
-				makeLabel(slot, {
-					Size = UDim2.fromOffset(18, 12),
-					Position = UDim2.fromOffset(6, 66),
-					Text = tostring(index),
-					TextColor3 = if selected then SAGE_DARK else MUTED,
-					TextSize = 10,
-					Font = Enum.Font.GothamBold,
-					TextXAlignment = Enum.TextXAlignment.Left,
-				})
-			end
+			local categoryText, categoryColor = hotbarCategoryLabel(item)
+			local keyHint = if index <= 9 then `{index} · {categoryText}` else categoryText
+			makeLabel(slot, {
+				Size = UDim2.new(1, -8, 0, 11),
+				Position = UDim2.fromOffset(4, 66),
+				Text = keyHint,
+				TextColor3 = categoryColor,
+				TextSize = 9,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+			})
 
 			slot.Activated:Connect(function()
 				if capturedItem.Category == "Crop" then
