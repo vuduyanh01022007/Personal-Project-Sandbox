@@ -1,0 +1,19 @@
+# Local tooling (Rojo/Luau binaries)
+.tools/
+
+# Built place files (generated from source with Rojo)
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+sourcemap.json
+
+# Reference media (recordings, screenshots, moodboards)
+*.mp4
+*.mov
+*.avi
+reference/
+
+# OS noise
+.DS_Store
+Thumbs.db

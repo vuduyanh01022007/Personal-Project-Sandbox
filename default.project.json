@@ -1,0 +1,100 @@
+{
+  "name": "SaltpineCove",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Assets": {
+        "$path": "src/assets"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMaxZoomDistance": 48,
+        "CameraMinZoomDistance": 6,
+        "CharacterWalkSpeed": 14,
+        "CharacterJumpPower": 45,
+        "EnableMouseLockOption": false,
+        "AutoJumpEnabled": false
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [0.42, 0.45, 0.5],
+        "OutdoorAmbient": [0.56, 0.6, 0.66],
+        "Brightness": 2.4,
+        "ClockTime": 15.5,
+        "GeographicLatitude": 45,
+        "GlobalShadows": true,
+        "EnvironmentDiffuseScale": 0.45,
+        "EnvironmentSpecularScale": 0.35,
+        "ShadowSoftness": 0.3
+      }
+    },
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "Gravity": 196.2,
+        "FallenPartsDestroyHeight": -150
+      },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Size": [512, 2, 512],
+          "Position": [0, -1, 0],
+          "Anchored": true,
+          "CanCollide": true,
+          "Material": "Grass",
+          "Color": [0.42, 0.55, 0.34],
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      },
+      "SpawnLocation": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Size": [8, 1, 8],
+          "Position": [0, 1, 0],
+          "Anchored": true,
+          "CanCollide": true,
+          "Material": "WoodPlanks",
+          "Color": [0.55, 0.42, 0.3],
+          "Duration": 0,
+          "Neutral": true,
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      }
+    },
+
+    "SoundService": {
+      "$className": "SoundService",
+      "$properties": {
+        "RespectFilteringEnabled": true,
+        "AmbientReverb": "Forest"
+      }
+    }
+  }
+}
