@@ -1,11 +1,11 @@
 --!strict
 -- Deterministic shelter grid math shared by the client preview and server
--- validation. Cell indices are centered on the pad: for a 12-cell pad, valid
--- X/Z indices are -6..5. Each cell is GRID_SIZE studs.
+-- validation. Cell indices are centered on the pad: for a 16-cell pad, valid
+-- X/Z indices are -8..7. Each cell is GRID_SIZE studs.
 
 local GridMath = {}
 
-GridMath.GRID_SIZE = 2
+GridMath.GRID_SIZE = 3
 
 function GridMath.normalizeRotation(rotationSteps: number): number
 	local steps = math.floor(rotationSteps) % 4

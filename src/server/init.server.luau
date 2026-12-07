@@ -14,13 +14,37 @@ local EconomyService = require(script.Services.EconomyService)
 local FarmingService = require(script.Services.FarmingService)
 local EquipService = require(script.Services.EquipService)
 local ShelterService = require(script.Services.ShelterService)
+local EnvironmentService = require(script.Services.EnvironmentService)
+local JournalService = require(script.Services.JournalService)
+local ExplorationService = require(script.Services.ExplorationService)
+local FishingService = require(script.Services.FishingService)
+local TravelService = require(script.Services.TravelService)
+local ToolService = require(script.Services.ToolService)
+local LandService = require(script.Services.LandService)
+local MerchantService = require(script.Services.MerchantService)
+local AtmosphereService = require(script.Services.AtmosphereService)
+local SerenityService = require(script.Services.SerenityService)
+local SocialService = require(script.Services.SocialService)
 
 Net.init()
 DataService.init()
+JournalService.init()
+-- Build the market plaza/trails before the stands so their ground raycasts
+-- land on the plaza surface rather than the baseplate.
+EnvironmentService.init()
+ExplorationService.init()
+FishingService.init()
+TravelService.init()
 EconomyService.init()
 FarmingService.init()
+ToolService.init()
+LandService.init()
+MerchantService.init()
 EquipService.init()
 ShelterService.init()
+AtmosphereService.init()
+SerenityService.init()
+SocialService.init()
 
 local function buildSnapshot(player: Player): Types.ClientSnapshot
 	local data = DataService.getData(player)
@@ -30,6 +54,11 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 			Inventory = {},
 			Plots = {},
 			Shelter = ShelterService.getState(player),
+			Journal = {},
+			Tools = {},
+			UnlockedZones = {},
+			Settings = { Privacy = "Everyone" },
+			Guestbook = {},
 		}
 	end
 
@@ -38,6 +67,11 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 		Inventory = InventoryService.copyInventory(data.Inventory),
 		Plots = FarmingService.getPlotsForPlayer(player),
 		Shelter = ShelterService.getState(player),
+		Journal = JournalService.getState(player),
+		Tools = data.Tools,
+		UnlockedZones = data.UnlockedZones,
+		Settings = data.Settings,
+		Guestbook = data.Guestbook,
 	}
 end
 
@@ -59,9 +93,14 @@ Net.handleFunction(Net.Functions.GetSnapshot, function(player: Player): Types.Cl
 			Inventory = {},
 			Plots = {},
 			Shelter = ShelterService.getState(player),
+			Journal = {},
+			Tools = {},
+			UnlockedZones = {},
+			Settings = { Privacy = "Everyone" },
+			Guestbook = {},
 		}
 	end
 	return buildSnapshot(player)
 end)
 
-print("[SaltpineCove] Phase 2 server ready: farm, carpentry stand, and shelters are live.")
+print("[SaltpineCove] Phase 5 server ready: dynamic atmosphere, serenity buffs, and neighbour visits are live.")

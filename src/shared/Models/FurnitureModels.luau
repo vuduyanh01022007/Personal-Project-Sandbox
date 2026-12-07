@@ -16,6 +16,10 @@ local HERB = Color3.fromRGB(101, 139, 88)
 local EMBER = Color3.fromRGB(244, 141, 64)
 local GLASS = Color3.fromRGB(231, 190, 120)
 
+-- Furniture is scaled up with the larger shelter grids (GRID_SIZE is 3) so
+-- pieces read correctly in the roomier cabins and pads.
+local FURNITURE_VISUAL_SCALE = 1.35
+
 local FurnitureModels = {}
 
 local function makePart(
@@ -393,6 +397,46 @@ local function buildHerbRack(model: Model, base: CFrame, _def: Types.FurnitureDe
 	end
 end
 
+local function buildWindChime(model: Model, base: CFrame, _def: Types.FurnitureDef)
+	makeRoot(model, base)
+	makePart(model, "ChimePost", Vector3.new(0.25, 5.6, 0.25), base * CFrame.new(0, 2.8, 0), Color3.fromRGB(126, 98, 66), Enum.Material.Wood)
+	makePart(model, "ChimeArm", Vector3.new(2.8, 0.22, 0.22), base * CFrame.new(0.9, 5.4, 0), Color3.fromRGB(126, 98, 66), Enum.Material.Wood)
+	for index = 1, 4 do
+		local offset = (index - 2.5) * 0.55
+		local length = 1.5 + (index % 3) * 0.5
+		makePart(
+			model,
+			"BambooTube",
+			Vector3.new(0.22, length, 0.22),
+			base * CFrame.new(0.55 + offset, 5.2 - length * 0.5, 0),
+			Color3.fromRGB(176, 186, 142),
+			Enum.Material.Wood
+		)
+	end
+	makePart(model, "ChimeSail", Vector3.new(0.7, 0.9, 0.08), base * CFrame.new(1.9, 4.3, 0), Color3.fromRGB(238, 228, 205), Enum.Material.Fabric)
+	makePart(model, "ChimeBase", Vector3.new(1.6, 0.35, 1.6), base * CFrame.new(0, 0.18, 0), Color3.fromRGB(142, 136, 124), Enum.Material.Rock)
+end
+
+local function buildKoiPond(model: Model, base: CFrame, _def: Types.FurnitureDef)
+	makeRoot(model, base)
+	makePart(model, "PondRim", Vector3.new(8.4, 0.9, 8.4), base * CFrame.new(0, 0.45, 0), Color3.fromRGB(138, 134, 124), Enum.Material.Rock)
+	local water = makePart(model, "PondWater", Vector3.new(7.2, 0.4, 7.2), base * CFrame.new(0, 0.8, 0), Color3.fromRGB(88, 152, 158), Enum.Material.Glass)
+	water.Transparency = 0.25
+	for index = 1, 3 do
+		local angle = (index / 3) * math.pi * 2
+		makePart(
+			model,
+			"LilyPad",
+			Vector3.new(1.4, 0.08, 1.4),
+			base * CFrame.new(math.cos(angle) * 2.1, 1.02, math.sin(angle) * 2.1),
+			Color3.fromRGB(96, 142, 90),
+			Enum.Material.LeafyGrass
+		)
+	end
+	makePart(model, "KoiOrange", Vector3.new(0.9, 0.18, 0.32), base * CFrame.new(1.1, 1.0, 0.8) * CFrame.Angles(0, math.rad(25), 0), Color3.fromRGB(236, 140, 82), Enum.Material.SmoothPlastic)
+	makePart(model, "KoiWhite", Vector3.new(0.8, 0.16, 0.3), base * CFrame.new(-1.4, 1.0, -1.1) * CFrame.Angles(0, math.rad(-40), 0), Color3.fromRGB(244, 240, 228), Enum.Material.SmoothPlastic)
+end
+
 function FurnitureModels.build(itemId: string): Model?
 	local def = FurnitureConfig.get(itemId)
 	if not def then
@@ -415,11 +459,16 @@ function FurnitureModels.build(itemId: string): Model?
 		buildRug(model, CFrame.new(), def)
 	elseif itemId == "furn_herb_rack" then
 		buildHerbRack(model, CFrame.new(), def)
+	elseif itemId == "furn_wind_chime" then
+		buildWindChime(model, CFrame.new(), def)
+	elseif itemId == "furn_koi_pond" then
+		buildKoiPond(model, CFrame.new(), def)
 	else
 		model:Destroy()
 		return nil
 	end
 
+	model:ScaleTo(FURNITURE_VISUAL_SCALE)
 	return model
 end
 

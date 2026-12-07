@@ -11,6 +11,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
@@ -29,7 +30,7 @@ local SELLER_AVATAR_USER_ID = 16
 
 -- Bumped when the generated stand geometry/signage changes, so saved stands
 -- from an older build are rebuilt on server start.
-local STAND_BUILD_VERSION = 2
+local STAND_BUILD_VERSION = 3
 
 type StandSpec = {
 	Name: string,
@@ -308,6 +309,20 @@ local function ensureStand(spec: StandSpec)
 			return
 		end
 
+		-- Generated stands may be saved in a Studio place from an older layout.
+		-- Rebuild them when they are no longer at the configured market spot.
+		if isAutoStand then
+			local mainPart = findMainPart(existing)
+			if mainPart then
+				local flatPos = Vector3.new(mainPart.Position.X, 0, mainPart.Position.Z)
+				if (flatPos - spec.Position).Magnitude > 2 then
+					existing:Destroy()
+					buildStand(spec)
+					return
+				end
+			end
+		end
+
 		local mainPart = findMainPart(existing)
 		if mainPart then
 			attachPrompt(mainPart, spec)
@@ -338,6 +353,10 @@ local function buySeed(player: Player, seedId: any, quantity: any)
 		toast(player, "That seed is not for sale.", "error")
 		return
 	end
+	if item.MerchantOnly then
+		toast(player, "The Ferryman keeps those seeds behind his counter.", "info")
+		return
+	end
 
 	local data = DataService.getData(player)
 	if not data then
@@ -350,6 +369,9 @@ local function buySeed(player: Player, seedId: any, quantity: any)
 		toast(player, `Not enough Coins. You need {total} and have {data.Coins}.`, "error")
 		return
 	end
+
+	-- Seeds are the recovery path, so they may spend down to zero even when the
+	-- balance is below the safety reserve. Furniture and upgrades cannot.
 
 	data.Coins -= total
 	syncCoins(player, data)
@@ -375,6 +397,10 @@ local function buyFurniture(player: Player, itemId: any)
 		toast(player, "That furniture is not for sale.", "error")
 		return
 	end
+	if item.MerchantOnly then
+		toast(player, "The Ferryman keeps that piece on his boat.", "info")
+		return
+	end
 
 	local data = DataService.getData(player)
 	if not data then
@@ -384,6 +410,14 @@ local function buyFurniture(player: Player, itemId: any)
 
 	if data.Coins < price then
 		toast(player, `Not enough Coins. You need {price} and have {data.Coins}.`, "error")
+		return
+	end
+	if data.Coins - price < EconomyConfig.MinimumCoins then
+		toast(
+			player,
+			`You must keep at least {EconomyConfig.MinimumCoins} Coins in reserve. Grow and sell a crop first.`,
+			"info"
+		)
 		return
 	end
 
@@ -401,6 +435,16 @@ local function buyFurniture(player: Player, itemId: any)
 	toast(player, `Bought {item.DisplayName} for {price} Coins.`, "success")
 end
 
+local function isSellableItem(item: Types.ItemDef?): boolean
+	if not item or not item.SellPrice then
+		return false
+	end
+	return item.Category == "Crop"
+		or item.Category == "Forage"
+		or item.Category == "Fish"
+		or item.Category == "RareFind"
+end
+
 local function sellCrop(player: Player, cropId: any, quantity: any)
 	if typeof(cropId) ~= "string" then
 		return
@@ -412,8 +456,8 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 
 	local item = ItemsConfig.get(cropId)
 	local price = if item then item.SellPrice else nil
-	if not item or item.Category ~= "Crop" or not price then
-		toast(player, "The stand only buys harvested crops.", "error")
+	if not item or not isSellableItem(item) or not price then
+		toast(player, "The stand only buys harvests, forage, fish, and rare finds.", "error")
 		return
 	end
 
@@ -450,18 +494,17 @@ local function sellAll(player: Player)
 	local lines: { SaleLine } = {}
 	for itemId, count in data.Inventory do
 		local item = ItemsConfig.get(itemId)
-		local price = if item then item.SellPrice else nil
-		if item and item.Category == "Crop" and price and count > 0 then
+		if item and isSellableItem(item) and item.SellPrice and count > 0 then
 			table.insert(lines, {
 				ItemId = itemId,
 				Count = math.floor(count),
-				UnitPrice = price,
+				UnitPrice = item.SellPrice,
 			})
 		end
 	end
 
 	if #lines == 0 then
-		toast(player, "Your harvest basket is empty.", "info")
+		toast(player, "Your satchel has nothing the stand wants.", "info")
 		return
 	end
 
@@ -482,7 +525,7 @@ local function sellAll(player: Player)
 	data.Coins = math.min(1_000_000_000_000, data.Coins + total)
 	InventoryService.sync(player)
 	syncCoins(player, data)
-	toast(player, `Sold {soldCount} crops for {total} Coins.`, "success")
+	toast(player, `Sold {soldCount} goods for {total} Coins.`, "success")
 end
 
 local function addVendorNameplate(model: Model, spec: VendorSpec)
@@ -623,13 +666,14 @@ end
 local function spawnVendor(spec: VendorSpec)
 	local existing = Workspace:FindFirstChild(spec.ModelName)
 	if existing then
-		-- Refresh the nameplate if the place was saved mid-Phase 1.
+		-- Refresh the nameplate and move the vendor if the place was saved with
+		-- an older market layout.
 		local oldNameplate = existing:FindFirstChild("VendorNameplate", true)
 		if oldNameplate then
 			oldNameplate:Destroy()
 		end
 		if existing:IsA("Model") then
-			addVendorNameplate(existing, spec)
+			placeVendor(existing, spec)
 		end
 		return
 	end
@@ -652,13 +696,30 @@ function EconomyService.getCoins(player: Player): number
 	return data.Coins
 end
 
-function EconomyService.spendCoins(player: Player, amount: number): boolean
+function EconomyService.getMinimumCoins(): number
+	return EconomyConfig.MinimumCoins
+end
+
+function EconomyService.canSpend(player: Player, amount: number, keepReserve: boolean?): boolean
 	local data = DataService.getData(player)
 	if not data then
 		return false
 	end
 	local cost = math.floor(amount)
-	if cost <= 0 or data.Coins < cost then
+	if cost <= 0 then
+		return false
+	end
+	local reserve = if keepReserve == false then 0 else EconomyConfig.MinimumCoins
+	return data.Coins - cost >= reserve
+end
+
+function EconomyService.spendCoins(player: Player, amount: number, keepReserve: boolean?): boolean
+	local data = DataService.getData(player)
+	if not data then
+		return false
+	end
+	local cost = math.floor(amount)
+	if not EconomyService.canSpend(player, cost, keepReserve) then
 		return false
 	end
 	data.Coins -= cost
@@ -689,7 +750,7 @@ function EconomyService.init()
 
 	ensureStand({
 		Name = "SeedShopStand",
-		Position = Vector3.new(-18, 0, 24),
+		Position = Vector3.new(12, 0, 96),
 		Title = "SEED SHOP",
 		Subtitle = "Seeds & Starts",
 		VendorName = "Moss",
@@ -700,7 +761,7 @@ function EconomyService.init()
 
 	ensureStand({
 		Name = "SellStand",
-		Position = Vector3.new(18, 0, 24),
+		Position = Vector3.new(36, 0, 96),
 		Title = "SELLING STAND",
 		Subtitle = "Fresh Harvests",
 		VendorName = "Fern",
@@ -717,8 +778,8 @@ function EconomyService.init()
 		AvatarUserId = SHOPKEEPER_AVATAR_USER_ID,
 		DisplayName = "Moss",
 		Role = "Seed Keeper",
-		Position = Vector3.new(-18, 0, 27.8),
-		FaceTowards = Vector3.new(-18, 0, 0),
+		Position = Vector3.new(12, 0, 99.8),
+		FaceTowards = Vector3.new(12, 0, 0),
 		Accent = SAGE,
 	}
 	local sellerSpec: VendorSpec = {
@@ -726,8 +787,8 @@ function EconomyService.init()
 		AvatarUserId = SELLER_AVATAR_USER_ID,
 		DisplayName = "Fern",
 		Role = "Cove Seller",
-		Position = Vector3.new(18, 0, 27.8),
-		FaceTowards = Vector3.new(18, 0, 0),
+		Position = Vector3.new(36, 0, 99.8),
+		FaceTowards = Vector3.new(36, 0, 0),
 		Accent = GOLD,
 	}
 

@@ -14,14 +14,16 @@ local Config = Shared:WaitForChild("Config")
 local CropsConfig = require(Config:WaitForChild("CropsConfig"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 6
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
-local STARTING_COINS = 100
+local STARTING_COINS = EconomyConfig.StartingCoins
+local MINIMUM_COINS = EconomyConfig.MinimumCoins
 
 type Profile = {
 	Data: Types.PlayerData,
@@ -49,6 +51,8 @@ local function defaultData(): Types.PlayerData
 		Inventory = {
 			seed_turnip = 3,
 			tool_watering_can = 1,
+			tool_fishing_rod = 1,
+			tool_forage_basket_reed = 1,
 		},
 		Plots = {},
 		Shelter = {
@@ -56,6 +60,25 @@ local function defaultData(): Types.PlayerData
 			PlacedItems = {},
 		},
 		Journal = {},
+		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
+		UnlockedZones = {},
+		Settings = { Privacy = "Everyone" },
+		Guestbook = {
+			welcome_1 = {
+				Id = "welcome_1",
+				AuthorUserId = 0,
+				AuthorName = "Cove Keeper",
+				Message = "Welcome to Saltpine Cove. Rest on your shelter pad when the day feels long.",
+				CreatedAt = os.time() - 86400,
+			},
+			welcome_2 = {
+				Id = "welcome_2",
+				AuthorUserId = 0,
+				AuthorName = "Maren",
+				Message = "The best turnips grow beside a quiet bench. Leave a note when you visit.",
+				CreatedAt = os.time() - 43200,
+			},
+		},
 	}
 end
 
@@ -91,6 +114,10 @@ local function safeInteger(value: any, fallback: number): number
 	return math.floor(value)
 end
 
+local function isPrivacySetting(value: any): boolean
+	return value == "Everyone" or value == "Friends" or value == "Nobody"
+end
+
 local function isAccessError(message: string): boolean
 	local lower = string.lower(message)
 	return string.find(lower, "studio access", 1, true) ~= nil
@@ -106,7 +133,7 @@ local function sanitizeData(raw: any): Types.PlayerData
 	local data = defaultData()
 	local now = os.time()
 
-	data.Coins = safeNumber(raw.Coins, STARTING_COINS, 0)
+	data.Coins = math.max(MINIMUM_COINS, safeNumber(raw.Coins, STARTING_COINS, 0))
 
 	if typeof(raw.Inventory) == "table" then
 		local inventory: Types.Inventory = {}
@@ -116,6 +143,16 @@ local function sanitizeData(raw: any): Types.PlayerData
 			end
 		end
 		data.Inventory = inventory
+	end
+
+	-- Phase 3 migration: every existing homesteader receives a starter rod once.
+	if data.Inventory.tool_fishing_rod == nil then
+		data.Inventory.tool_fishing_rod = 1
+	end
+	-- Phase 4: existing profiles also receive the starter forage basket and the
+	-- tool-tier tables so upgrades start from a known baseline.
+	if data.Inventory.tool_forage_basket_reed == nil then
+		data.Inventory.tool_forage_basket_reed = 1
 	end
 
 	if typeof(raw.Plots) == "table" then
@@ -133,6 +170,9 @@ local function sanitizeData(raw: any): Types.PlayerData
 					local wateredAt = rawPlot.WateredAt
 					if typeof(wateredAt) == "number" then
 						save.WateredAt = math.clamp(math.floor(wateredAt), save.PlantedAt, now)
+					end
+					if rawPlot.IsMutated == true then
+						save.IsMutated = true
 					end
 					plots[plotId] = save
 				end
@@ -184,12 +224,86 @@ local function sanitizeData(raw: any): Types.PlayerData
 
 	if typeof(raw.Journal) == "table" then
 		local journal: Types.JournalData = {}
-		for discoveryId, found in raw.Journal do
-			if typeof(discoveryId) == "string" and found == true then
-				journal[discoveryId] = true
+		for discoveryId, rawEntry in raw.Journal do
+			if typeof(discoveryId) == "string" then
+				if typeof(rawEntry) == "table" then
+					local count = safeNumber(rawEntry.Count, 0, 0)
+					if count > 0 then
+						journal[discoveryId] = {
+							DiscoveredAt = math.max(0, safeNumber(rawEntry.DiscoveredAt, now, 0)),
+							Count = count,
+						}
+					end
+				elseif rawEntry == true then
+					-- Legacy Phase 1/2 journal format: itemId = true.
+					journal[discoveryId] = {
+						DiscoveredAt = now,
+						Count = 1,
+					}
+				end
 			end
 		end
 		data.Journal = journal
+	end
+
+	if typeof(raw.Tools) == "table" then
+		for _, line in { "WateringCan", "FishingRod", "ForageBasket" } do
+			data.Tools[line] = math.clamp(safeNumber(raw.Tools[line], 1, 1), 1, 3)
+		end
+	end
+
+	if typeof(raw.UnlockedZones) == "table" then
+		for zoneId, owned in raw.UnlockedZones do
+			if typeof(zoneId) == "string" and owned == true then
+				data.UnlockedZones[zoneId] = true
+			end
+		end
+	end
+
+	-- Phase 5: visiting privacy and the owner's guestbook. Old profiles default
+	-- to an open, friendly cove; both fields are optional on load.
+	if typeof(raw.Settings) == "table" and isPrivacySetting(raw.Settings.Privacy) then
+		data.Settings.Privacy = raw.Settings.Privacy
+	end
+
+	if typeof(raw.Guestbook) == "table" then
+		local entries: { Types.GuestbookEntry } = {}
+		for key, rawEntry in raw.Guestbook do
+			if typeof(rawEntry) == "table" then
+				local message = rawEntry.Message
+				local authorName = rawEntry.AuthorName
+				if typeof(message) == "string" and typeof(authorName) == "string" then
+					local cleaned = (string.gsub(string.sub(message, 1, 140), "%c", ""))
+					cleaned = string.gsub(cleaned, "^%s*(.-)%s*$", "%1")
+					if #cleaned > 0 then
+						local id = if typeof(key) == "string" and key ~= "" then key else HttpService:GenerateGUID(false)
+						table.insert(entries, {
+							Id = id,
+							AuthorUserId = safeInteger(rawEntry.AuthorUserId, 0),
+							AuthorName = string.sub(authorName, 1, 40),
+							Message = cleaned,
+							CreatedAt = math.clamp(safeNumber(rawEntry.CreatedAt, now, 0), 0, now),
+						})
+					end
+				end
+			end
+		end
+		table.sort(entries, function(a: Types.GuestbookEntry, b: Types.GuestbookEntry): boolean
+			return a.CreatedAt > b.CreatedAt
+		end)
+		local guestbook: { [string]: Types.GuestbookEntry } = {}
+		local kept = 0
+		for _, entry in entries do
+			if kept >= 50 then
+				break
+			end
+			if guestbook[entry.Id] then
+				entry.Id = HttpService:GenerateGUID(false)
+			end
+			guestbook[entry.Id] = entry
+			kept += 1
+		end
+		data.Guestbook = guestbook
 	end
 
 	-- Future schema migrations go here, keyed on raw.SchemaVersion.

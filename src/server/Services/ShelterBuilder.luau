@@ -24,6 +24,16 @@ local CREAM = Color3.fromRGB(247, 241, 228)
 local CHARCOAL = Color3.fromRGB(58, 56, 50)
 local SAGE = Color3.fromRGB(121, 150, 112)
 
+-- The shelter visuals were authored around a small avatar. They are scaled up
+-- as a whole so an average Roblox avatar can walk through the doors and stand
+-- inside the cabin/cottage. The build pads and grids are enlarged separately in
+-- ShelterConfig, so furniture still has room around the bigger buildings.
+local SHELTER_VISUAL_SCALE = 2.05
+
+-- Extra grass between the build pad and the front of the building. This keeps
+-- porches/decks from eating into the furniture grid.
+local SHELTER_GAP = 10
+
 local function makePart(
 	parent: Instance,
 	name: string,
@@ -38,7 +48,7 @@ local function makePart(
 	part.Size = size
 	part.CFrame = cframe
 	part.Anchored = true
-	part.CanCollide = canCollide == true
+	part.CanCollide = canCollide ~= false
 	part.CanTouch = false
 	part.Material = material
 	part.Color = color
@@ -148,8 +158,7 @@ local function buildCabin(model: Model, base: CFrame)
 	makePart(model, "FrontLeft", Vector3.new(4.2, 3.6, 0.35), base * CFrame.new(-3.9, 2.0, 0.2), LIGHT_WOOD, Enum.Material.WoodPlanks)
 	makePart(model, "FrontRight", Vector3.new(4.2, 3.6, 0.35), base * CFrame.new(3.9, 2.0, 0.2), LIGHT_WOOD, Enum.Material.WoodPlanks)
 	makePart(model, "FrontHeader", Vector3.new(3.6, 0.7, 0.35), base * CFrame.new(0, 3.45, 0.2), LIGHT_WOOD, Enum.Material.WoodPlanks)
-	makePart(model, "Door", Vector3.new(3.3, 2.9, 0.16), base * CFrame.new(0, 1.55, 0.06), DARK_WOOD, Enum.Material.WoodPlanks)
-	makePart(model, "DoorKnob", Vector3.new(0.16, 0.16, 0.16), base * CFrame.new(1.3, 1.5, -0.05), Color3.fromRGB(197, 164, 91), Enum.Material.Metal)
+	-- The doorway is left open so an avatar can visibly walk in and out.
 
 	addCabinWindow(model, base, -4.0, 2.15, 0.02)
 	addCabinWindow(model, base, 4.0, 2.15, 0.02)
@@ -195,12 +204,14 @@ local function buildCottage(model: Model, base: CFrame)
 	makePart(model, "BackWall", Vector3.new(14, 3.8, 0.35), base * CFrame.new(0, 2.1, 12), WHITEWASH, Enum.Material.WoodPlanks)
 	makePart(model, "LeftWall", Vector3.new(0.35, 3.8, 12), base * CFrame.new(-7, 2.1, 6), WHITEWASH, Enum.Material.WoodPlanks)
 	makePart(model, "RightWall", Vector3.new(0.35, 3.8, 12), base * CFrame.new(7, 2.1, 6), WHITEWASH, Enum.Material.WoodPlanks)
-	makePart(model, "FrontLeft", Vector3.new(3.4, 3.8, 0.35), base * CFrame.new(-5.2, 2.1, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
-	makePart(model, "FrontRight", Vector3.new(4.6, 3.8, 0.35), base * CFrame.new(4.6, 2.1, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
-	makePart(model, "Door", Vector3.new(3.1, 3.0, 0.16), base * CFrame.new(-3.5, 1.6, 0.04), DARK_WOOD, Enum.Material.WoodPlanks)
+	-- Front wall: a clear 4-stud doorway on the left, window wall on the right.
+	makePart(model, "FrontLeft", Vector3.new(1.0, 3.8, 0.35), base * CFrame.new(-6.5, 2.1, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
+	makePart(model, "FrontMiddle", Vector3.new(2.6, 3.8, 0.35), base * CFrame.new(-0.7, 2.1, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
+	makePart(model, "FrontRight", Vector3.new(6.4, 3.8, 0.35), base * CFrame.new(3.8, 2.1, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
+	makePart(model, "DoorHeader", Vector3.new(4.0, 0.8, 0.35), base * CFrame.new(-4.0, 3.5, 0.2), WHITEWASH, Enum.Material.WoodPlanks)
 
-	makePart(model, "WindowFrame", Vector3.new(6.2, 2.5, 0.13), base * CFrame.new(1.2, 2.2, 0.03), DARK_WOOD, Enum.Material.Wood)
-	makePart(model, "PanoramaGlass", Vector3.new(5.8, 2.15, 0.15), base * CFrame.new(1.2, 2.2, -0.05), WINDOW, Enum.Material.Glass)
+	makePart(model, "WindowFrame", Vector3.new(5.0, 2.5, 0.13), base * CFrame.new(3.6, 2.2, 0.03), DARK_WOOD, Enum.Material.Wood)
+	makePart(model, "PanoramaGlass", Vector3.new(4.6, 2.15, 0.15), base * CFrame.new(3.6, 2.2, -0.05), WINDOW, Enum.Material.Glass)
 
 	makePart(model, "FrontDeck", Vector3.new(16, 0.3, 4), base * CFrame.new(0, 0.15, -2), LIGHT_WOOD, Enum.Material.WoodPlanks)
 	makePart(model, "LeftDeck", Vector3.new(2, 0.3, 12), base * CFrame.new(-8, 0.15, 6), LIGHT_WOOD, Enum.Material.WoodPlanks)
@@ -245,6 +256,8 @@ local function buildShelterModel(tierDef: Types.ShelterTierDef, base: CFrame): M
 		buildCottage(model, base)
 	end
 
+	-- Enlarge the authored building so its doorways clear a standard avatar.
+	model:ScaleTo(SHELTER_VISUAL_SCALE)
 	model.Parent = Workspace
 	return model
 end
@@ -296,9 +309,16 @@ function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vecto
 		)
 	end
 
-	-- Leave room for cabin/cottage porches between the shelter and the pad.
-	local shelterBase = CFrame.new(position.X, groundY, position.Z + halfZ + 4)
-	local shelterModel = buildShelterModel(tierDef, shelterBase)
+	-- Build the shelter at the map origin, then shift it so its frontmost deck
+	-- sits a clear gap behind the build pad. This keeps the furniture grid free.
+	local shelterModel = buildShelterModel(tierDef, CFrame.new(position.X, groundY, 0))
+	local boundingBox, boundingSize = shelterModel:GetBoundingBox()
+	local frontEdge = boundingBox.Position.Z - boundingSize.Z * 0.5
+	local desiredFront = position.Z + halfZ + SHELTER_GAP
+	local deltaZ = desiredFront - frontEdge
+	local deltaX = position.X - boundingBox.Position.X
+	local pivot = shelterModel:GetPivot()
+	shelterModel:PivotTo(pivot + Vector3.new(deltaX, 0, deltaZ))
 	shelterModel.Parent = model
 
 	local furniture = Instance.new("Folder")
@@ -424,10 +444,9 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	prompt.Parent = counter
 
 	model.PrimaryPart = counter
-	model:SetAttribute("CarpentryVersion", 2)
-	-- Face the stand toward the farm/spawn (positive Z). The sign, counter, and
-	-- vendor then read correctly for a player approaching from the shelter yard.
-	model:PivotTo(CFrame.new(base + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, math.pi, 0))
+	model:SetAttribute("CarpentryVersion", 3)
+	-- The stand is built facing -Z, toward the farm/trails and the market
+	-- approach. Do not rotate it: the market is south of the carpentry stall.
 	model.Parent = Workspace
 	return model
 end

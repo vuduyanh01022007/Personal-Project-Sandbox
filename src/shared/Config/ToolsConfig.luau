@@ -1,0 +1,152 @@
+--!strict
+-- Phase 4 tool progression. Each line has exactly three tiers; tier 1 is the
+-- starter tool granted by DataService. ToolService reads these definitions for
+-- upgrade costs and live gameplay stats.
+
+local Types = require(script.Parent.Parent.Types)
+
+export type ToolLine = "WateringCan" | "FishingRod" | "ForageBasket"
+
+local ToolsConfig = {}
+
+ToolsConfig.LineOrder = { "WateringCan", "FishingRod", "ForageBasket" } :: { ToolLine }
+
+function ToolsConfig.lines(): { string }
+	return { "WateringCan", "FishingRod", "ForageBasket" }
+end
+
+ToolsConfig.LineNames = {
+	WateringCan = "Watering Can",
+	FishingRod = "Fishing Rod",
+	ForageBasket = "Forage Basket",
+} :: { [ToolLine]: string }
+
+ToolsConfig.LineBlurbs = {
+	WateringCan = "Water faster. The brass can also reach neighbouring plots.",
+	FishingRod = "Better rare-fish luck and a wider timing sweet spot.",
+	ForageBasket = "Better forage rarity and a chance for bonus finds.",
+} :: { [ToolLine]: string }
+
+ToolsConfig.Tiers = {
+	WateringCan = {
+		{
+			Tier = 1,
+			Name = "Tin Watering Can",
+			ItemId = "tool_watering_can",
+			Cost = 0,
+			Materials = {},
+			WaterSpeedMultiplier = 1.5,
+			WaterRadius = 0,
+		},
+		{
+			Tier = 2,
+			Name = "Copper Watering Can",
+			ItemId = "tool_watering_can_copper",
+			Cost = 180,
+			Materials = { forage_driftwood = 3 },
+			WaterSpeedMultiplier = 2.0,
+			WaterRadius = 0,
+		},
+		{
+			Tier = 3,
+			Name = "Artisan Brass Can",
+			ItemId = "tool_watering_can_brass",
+			Cost = 500,
+			Materials = { rare_quartz_crystal = 2 },
+			WaterSpeedMultiplier = 2.5,
+			WaterRadius = 10,
+		},
+	},
+	FishingRod = {
+		{
+			Tier = 1,
+			Name = "Bamboo Rod",
+			ItemId = "tool_fishing_rod",
+			Cost = 0,
+			Materials = {},
+			LuckMultiplier = 1.0,
+			SweetSpotBonus = 0.0,
+		},
+		{
+			Tier = 2,
+			Name = "Cedar Fly Rod",
+			ItemId = "tool_fishing_rod_cedar",
+			Cost = 200,
+			Materials = { forage_sea_glass = 3 },
+			LuckMultiplier = 1.35,
+			SweetSpotBonus = 0.06,
+		},
+		{
+			Tier = 3,
+			Name = "Tideweaver Rod",
+			ItemId = "tool_fishing_rod_tideweaver",
+			Cost = 550,
+			Materials = { rare_amber_pearl = 2 },
+			LuckMultiplier = 1.8,
+			SweetSpotBonus = 0.12,
+		},
+	},
+	ForageBasket = {
+		{
+			Tier = 1,
+			Name = "Woven Reed Basket",
+			ItemId = "tool_forage_basket_reed",
+			Cost = 0,
+			Materials = {},
+			LuckMultiplier = 1.0,
+			DoubleDropChance = 0.0,
+		},
+		{
+			Tier = 2,
+			Name = "Cedar Pack Basket",
+			ItemId = "tool_forage_basket_cedar",
+			Cost = 160,
+			Materials = { forage_pine_cone = 3 },
+			LuckMultiplier = 1.3,
+			DoubleDropChance = 0.20,
+		},
+		{
+			Tier = 3,
+			Name = "Summit Explorer Pack",
+			ItemId = "tool_forage_basket_summit",
+			Cost = 480,
+			Materials = { forage_ginseng = 2 },
+			LuckMultiplier = 1.75,
+			DoubleDropChance = 0.40,
+		},
+	},
+} :: { [ToolLine]: { Types.ToolTierDef } }
+
+function ToolsConfig.getTier(line: ToolLine, tier: number): Types.ToolTierDef?
+	return ToolsConfig.Tiers[line][math.clamp(tier, 1, 3)]
+end
+
+function ToolsConfig.getLine(line: ToolLine): { Types.ToolTierDef }
+	return ToolsConfig.Tiers[line]
+end
+
+function ToolsConfig.maxTier(): number
+	return 3
+end
+
+function ToolsConfig.nextTier(line: ToolLine, current: number): Types.ToolTierDef?
+	if current >= 3 then
+		return nil
+	end
+	return ToolsConfig.Tiers[line][current + 1]
+end
+
+function ToolsConfig.tierForItem(itemId: string): (ToolLine?, number?)
+	local order: { ToolLine } = { "WateringCan", "FishingRod", "ForageBasket" }
+	for _, line in order do
+		local tiers = (ToolsConfig.Tiers :: any)[line] :: { Types.ToolTierDef }
+		for _, def in tiers do
+			if def.ItemId == itemId then
+				return line :: ToolLine, def.Tier
+			end
+		end
+	end
+	return nil, nil
+end
+
+return ToolsConfig

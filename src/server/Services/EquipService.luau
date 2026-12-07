@@ -23,6 +23,7 @@ local STEM_GREEN = Color3.fromRGB(102, 145, 94)
 local LEAF_GREEN = Color3.fromRGB(117, 158, 104)
 local LEAF_SAGE = Color3.fromRGB(135, 158, 122)
 local MINT_BLOOM = Color3.fromRGB(226, 237, 208)
+local MUTATION_GLOW = Color3.fromRGB(201, 137, 234)
 
 local selectedItems: { [Player]: string? } = {}
 local heldTools: { [Player]: Tool? } = {}
@@ -404,6 +405,26 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		end
 	end
 
+	if item.IsMutated then
+		for index = 1, 4 do
+			local angle = (index / 4) * math.pi * 2
+			addHeldBloom(
+				tool,
+				handle,
+				base * CFrame.new(math.cos(angle) * 0.16, 0.45 + index * 0.05, math.sin(angle) * 0.16),
+				0.14,
+				MUTATION_GLOW
+			)
+		end
+		local light = Instance.new("PointLight")
+		light.Name = "MutationGlow"
+		light.Color = MUTATION_GLOW
+		light.Brightness = 0.7
+		light.Range = 5
+		light.Shadows = false
+		light.Parent = handle
+	end
+
 	tool.Grip = CFrame.new()
 	return tool
 end
@@ -525,6 +546,70 @@ local function buildWateringCan(item: Types.ItemDef): Tool
 	return tool
 end
 
+local BAMBOO = Color3.fromRGB(196, 164, 96)
+local BAMBOO_DARK = Color3.fromRGB(150, 120, 64)
+
+local function buildFishingRod(item: Types.ItemDef): Tool
+	local tool = newTool(item)
+	local handle = makePart(
+		tool,
+		"Handle",
+		Vector3.new(0.24, 0.5, 0.24),
+		CFrame.new(),
+		BAMBOO_DARK,
+		Enum.Material.Wood
+	)
+
+	addWelded(
+		tool,
+		handle,
+		"GripWrap",
+		Vector3.new(0.3, 0.22, 0.3),
+		CFrame.new(0, -0.04, 0),
+		TWINE,
+		Enum.Material.Fabric
+	)
+
+	local lower = addWelded(
+		tool,
+		handle,
+		"RodLower",
+		Vector3.new(2.2, 0.12, 0.12),
+		CFrame.new(0, 1.15, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		BAMBOO,
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder
+	)
+	lower.CanCollide = false
+
+	local upper = addWelded(
+		tool,
+		handle,
+		"RodUpper",
+		Vector3.new(2.0, 0.085, 0.085),
+		CFrame.new(0, 3.05, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		BAMBOO,
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder
+	)
+	upper.CanCollide = false
+
+	addWelded(
+		tool,
+		handle,
+		"Reel",
+		Vector3.new(0.14, 0.4, 0.4),
+		CFrame.new(0.17, 0.55, 0.08) * CFrame.Angles(0, 0, math.rad(90)),
+		COPPER_DARK,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+
+	-- Hold the rod out in front instead of straight up through the camera.
+	tool.Grip = CFrame.Angles(math.rad(-48), 0, math.rad(-10))
+	return tool
+end
+
 local function buildTool(item: Types.ItemDef): Tool?
 	if item.Category == "Seed" then
 		return buildSeedBag(item)
@@ -533,6 +618,8 @@ local function buildTool(item: Types.ItemDef): Tool?
 		return buildHarvestBundle(item, crop)
 	elseif item.Category == "Tool" and item.ToolKind == "WateringCan" then
 		return buildWateringCan(item)
+	elseif item.Category == "Tool" and item.ToolKind == "FishingRod" then
+		return buildFishingRod(item)
 	end
 	return nil
 end

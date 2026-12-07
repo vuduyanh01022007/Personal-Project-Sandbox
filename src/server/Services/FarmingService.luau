@@ -16,9 +16,14 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local LandConfig = require(Config:WaitForChild("LandConfig"))
+local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
+local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
+local AtmosphereService = require(script.Parent.AtmosphereService)
+local SerenityService = require(script.Parent.SerenityService)
 
 local FARM_FOLDER_NAME = "FarmPlots"
 local PLOT_TAG = "FarmPlot"
@@ -46,6 +51,7 @@ local plots: { [string]: BasePart } = {}
 local plotOwners: { [string]: number } = {}
 local plotSaves: { [string]: Types.PlotSave } = {}
 local plotStates: { [string]: Types.PlotState } = {}
+local plotZones: { [string]: string } = {}
 local initialised = false
 
 local FarmingService = {}
@@ -62,6 +68,7 @@ local function emptyState(plotId: string): Types.PlotState
 		Progress = 0,
 		IsWatered = false,
 		RemainingSeconds = 0,
+		IsMutated = false,
 	}
 end
 
@@ -78,6 +85,7 @@ local function copyState(state: Types.PlotState): Types.PlotState
 		WateredAt = state.WateredAt,
 		MatureAt = state.MatureAt,
 		RemainingSeconds = state.RemainingSeconds,
+		IsMutated = state.IsMutated,
 	}
 end
 
@@ -93,6 +101,20 @@ local function getCropStage(crop: Types.CropDef, progress: number): Types.PlotSt
 	return result
 end
 
+local function wateringTierStats(tier: number): Types.ToolTierDef
+	return ToolsConfig.getTier("WateringCan", tier) or (ToolsConfig.Tiers :: any).WateringCan[1]
+end
+
+local function ownerWaterSpeed(ownerUserId: number): number
+	local owner = Players:GetPlayerByUserId(ownerUserId)
+	if not owner then
+		return wateringTierStats(1).WaterSpeedMultiplier or 1.5
+	end
+	local data = DataService.getData(owner)
+	local tier = if data then data.Tools.WateringCan else 1
+	return wateringTierStats(tier).WaterSpeedMultiplier or 1.5
+end
+
 local function buildState(
 	plotId: string,
 	save: Types.PlotSave,
@@ -102,11 +124,16 @@ local function buildState(
 	local now = os.time()
 	local beforeWater = math.max(0, now - save.PlantedAt)
 	local effectiveElapsed = beforeWater
+	local waterSpeed = crop.WaterSpeedMultiplier * ownerWaterSpeed(ownerUserId)
+	local zone = LandConfig.getZone(plotZones[plotId] or "")
+	local zoneSpeed = if zone then zone.GrowthMultiplier else 1
+	effectiveElapsed *= zoneSpeed
 
 	if save.WateredAt then
 		local preWater = math.max(0, save.WateredAt - save.PlantedAt)
 		local postWater = math.max(0, now - save.WateredAt)
-		effectiveElapsed = preWater + postWater * crop.WaterSpeedMultiplier
+		effectiveElapsed = preWater + postWater * waterSpeed
+		effectiveElapsed *= zoneSpeed
 	end
 
 	local progress = math.clamp(effectiveElapsed / crop.GrowthTimeSeconds, 0, 1)
@@ -115,10 +142,15 @@ local function buildState(
 	local matureAt: number
 	if save.WateredAt then
 		local preWater = math.max(0, save.WateredAt - save.PlantedAt)
-		local remainingGrowth = math.max(0, crop.GrowthTimeSeconds - preWater)
-		matureAt = save.WateredAt + remainingGrowth / crop.WaterSpeedMultiplier
+		local preEffective = preWater * zoneSpeed
+		if preEffective >= crop.GrowthTimeSeconds then
+			matureAt = save.PlantedAt + crop.GrowthTimeSeconds / zoneSpeed
+		else
+			local remainingEffective = crop.GrowthTimeSeconds - preEffective
+			matureAt = save.WateredAt + remainingEffective / (waterSpeed * zoneSpeed)
+		end
 	else
-		matureAt = save.PlantedAt + crop.GrowthTimeSeconds
+		matureAt = save.PlantedAt + crop.GrowthTimeSeconds / zoneSpeed
 	end
 
 	return {
@@ -133,6 +165,7 @@ local function buildState(
 		WateredAt = save.WateredAt,
 		MatureAt = matureAt,
 		RemainingSeconds = math.max(0, math.ceil(matureAt - now)),
+		IsMutated = save.IsMutated == true,
 	}
 end
 
@@ -525,6 +558,42 @@ local function addHarvestGlow(model: Model, crop: Types.CropDef, anchorCFrame: C
 	highlight.Parent = model
 end
 
+local MUTATION_AURA = Color3.fromRGB(201, 137, 234)
+
+-- Mutated plants wear a violet aura from the moment they sprout, so the player
+-- can see the rare roll before it is ready to harvest.
+local function addMutationAura(model: Model, anchorCFrame: CFrame)
+	local anchor = newPlantPart(
+		model,
+		"MutationAnchor",
+		Vector3.new(0.2, 0.2, 0.2),
+		anchorCFrame,
+		MUTATION_AURA,
+		Enum.Material.Neon,
+		nil
+	)
+	anchor.Transparency = 1
+	anchor.CastShadow = false
+
+	local light = Instance.new("PointLight")
+	light.Name = "MutationGlow"
+	light.Color = MUTATION_AURA
+	light.Brightness = 0.85
+	light.Range = 8
+	light.Shadows = false
+	light.Parent = anchor
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "MutationAura"
+	highlight.Adornee = model
+	highlight.FillColor = MUTATION_AURA
+	highlight.OutlineColor = Color3.fromRGB(255, 235, 255)
+	highlight.FillTransparency = 0.78
+	highlight.OutlineTransparency = 0.08
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = model
+end
+
 local function clearCropVisual(plot: BasePart)
 	local visual = plot:FindFirstChild("CropVisual")
 	if visual then
@@ -559,6 +628,11 @@ local function renderCrop(plotId: string, plot: BasePart, state: Types.PlotState
 	if state.Stage == "Mature" then
 		local bounds, _ = model:GetBoundingBox()
 		addHarvestGlow(model, crop, CFrame.new(bounds.Position))
+	end
+
+	if state.IsMutated then
+		local bounds, _ = model:GetBoundingBox()
+		addMutationAura(model, CFrame.new(bounds.Position))
 	end
 end
 
@@ -748,6 +822,27 @@ local function createPlot(folder: Folder, index: number)
 	registerPlot(plot, `plot_{index}`)
 end
 
+local function createExpansionPlot(position: Vector3, plotId: string, zoneId: string): BasePart
+	local plot = Instance.new("Part")
+	plot.Name = plotId
+	plot.Size = PLOT_SIZE
+	plot.Position = Vector3.new(position.X, position.Y, position.Z)
+	plot.Anchored = true
+	plot.CanCollide = true
+	plot.CanTouch = false
+	plot.Material = Enum.Material.Ground
+	plot.Color = SOIL_DRY
+	plot.TopSurface = Enum.SurfaceType.Smooth
+	plot.BottomSurface = Enum.SurfaceType.Smooth
+	plot:SetAttribute("PlotId", plotId)
+	plot:SetAttribute("ZoneId", zoneId)
+	addPlanterFrame(plot)
+	plot.Parent = Workspace:FindFirstChild(FARM_FOLDER_NAME)
+	plotZones[plotId] = zoneId
+	registerPlot(plot, plotId)
+	return plot
+end
+
 local function ensureFarmPlots()
 	local existingFolder = Workspace:FindFirstChild(FARM_FOLDER_NAME)
 	local folder: Folder
@@ -829,6 +924,7 @@ local function restorePlayerPlots(player: Player)
 					SeedId = save.SeedId,
 					PlantedAt = save.PlantedAt,
 					WateredAt = save.WateredAt,
+					IsMutated = save.IsMutated,
 				}
 				plotStates[plotId] = buildState(plotId, save, player.UserId, crop)
 				updatePlotVisual(plotId)
@@ -876,6 +972,16 @@ local function plant(player: Player, plotId: any, seedId: any)
 		toast(player, "Your satchel is still being unpacked. One moment...", "info")
 		return
 	end
+	if player:GetAttribute("VisitingUserId") then
+		toast(player, "You can admire a neighbour's garden, but planting is best done at home.", "info")
+		return
+	end
+
+	local zoneId = plotZones[plotId]
+	if zoneId and not data.UnlockedZones[zoneId] then
+		toast(player, "Claim this land before planting here.", "error")
+		return
+	end
 
 	if not InventoryService.has(player, seedId, 1) then
 		toast(player, "You do not have that seed in your satchel.", "error")
@@ -888,10 +994,15 @@ local function plant(player: Player, plotId: any, seedId: any)
 	end
 
 	local now = os.time()
+	local rng = Random.new(math.floor(os.clock() * 1_000_000) + now)
+	local mutated = rng:NextNumber() < (crop.MutationChance or 0)
 	local save: Types.PlotSave = {
 		SeedId = seedId,
 		PlantedAt = now,
 	}
+	if mutated then
+		save.IsMutated = true
+	end
 	data.Plots[plotId] = save
 	plotOwners[plotId] = player.UserId
 	plotSaves[plotId] = save
@@ -900,7 +1011,11 @@ local function plant(player: Player, plotId: any, seedId: any)
 	updatePlotVisual(plotId)
 	InventoryService.sync(player)
 	sendPlot(player, newState)
-	toast(player, `Planted {crop.DisplayName}.`, "success")
+	if mutated then
+		toast(player, `A mutation stirs! This {crop.DisplayName} will be worth far more.`, "success")
+	else
+		toast(player, `Planted {crop.DisplayName}.`, "success")
+	end
 end
 
 local function water(player: Player, plotId: any, toolId: any)
@@ -954,6 +1069,11 @@ local function water(player: Player, plotId: any, toolId: any)
 		return
 	end
 
+	if player:GetAttribute("VisitingUserId") then
+		toast(player, "Watering is best saved for your own garden.", "info")
+		return
+	end
+
 	save.WateredAt = os.time()
 	data.Plots[plotId] = save
 	plotSaves[plotId] = save
@@ -962,6 +1082,38 @@ local function water(player: Player, plotId: any, toolId: any)
 	updatePlotVisual(plotId)
 	sendPlot(player, newState)
 	toast(player, `Watered {crop.DisplayName}. Growth accelerated!`, "success")
+
+	local toolTier = data.Tools.WateringCan
+	local radius = wateringTierStats(toolTier).WaterRadius or 0
+	if radius <= 0 then
+		return
+	end
+
+	-- Artisan Brass Can: water adjacent unwatered plots owned by the same player.
+	local origin = plot.Position
+	local extra = 0
+	for otherId, otherPlot in plots do
+		if otherId ~= plotId and plotOwners[otherId] == player.UserId then
+			local otherSave = plotSaves[otherId]
+			local otherState = plotStates[otherId]
+			local otherCrop = if otherSave then ItemsConfig.getCropBySeed(otherSave.SeedId) else nil
+			if otherSave and otherState and otherCrop and not otherSave.WateredAt and otherState.Stage ~= "Mature" then
+				if (otherPlot.Position - origin).Magnitude <= radius then
+					otherSave.WateredAt = os.time()
+					data.Plots[otherId] = otherSave
+					plotSaves[otherId] = otherSave
+					local refreshed = buildState(otherId, otherSave, player.UserId, otherCrop)
+					plotStates[otherId] = refreshed
+					updatePlotVisual(otherId)
+					sendPlot(player, refreshed)
+					extra += 1
+				end
+			end
+		end
+	end
+	if extra > 0 then
+		toast(player, `The brass can watered {extra} neighbouring plot(s).`, "success")
+	end
 end
 
 local function harvest(player: Player, plotId: any)
@@ -999,8 +1151,15 @@ local function harvest(player: Player, plotId: any)
 		return
 	end
 
+	if player:GetAttribute("VisitingUserId") then
+		toast(player, "Harvesting is best done at your own homestead.", "info")
+		return
+	end
+
 	local amount = math.max(1, math.floor(crop.Yield))
-	if not InventoryService.add(player, crop.CropId, amount, false) then
+	local mutated = save.IsMutated == true and crop.MutatedCropId ~= nil
+	local cropItemId = if mutated and crop.MutatedCropId then crop.MutatedCropId else crop.CropId
+	if not InventoryService.add(player, cropItemId, amount, false) then
 		toast(player, "Your satchel could not fit that harvest.", "error")
 		return
 	end
@@ -1012,7 +1171,40 @@ local function harvest(player: Player, plotId: any)
 	updatePlotVisual(plotId)
 	InventoryService.sync(player)
 	sendPlot(player, plotStates[plotId])
-	toast(player, `Harvested {amount}x {crop.DisplayName}.`, "success")
+	if mutated then
+		toast(player, `Harvested {amount}x Mutated {crop.DisplayName}!`, "success")
+	else
+		toast(player, `Harvested {amount}x {crop.DisplayName}.`, "success")
+	end
+end
+
+local function rainAutoWater()
+	if not AtmosphereService.isRaining() then
+		return
+	end
+	for plotId, save in plotSaves do
+		local state = plotStates[plotId]
+		local ownerUserId = plotOwners[plotId]
+		local crop = ItemsConfig.getCropBySeed(save.SeedId)
+		if state and ownerUserId and crop and not save.WateredAt and state.Stage ~= "Mature" then
+			save.WateredAt = os.time()
+			plotSaves[plotId] = save
+			local newState = buildState(plotId, save, ownerUserId, crop)
+			plotStates[plotId] = newState
+			updatePlotVisual(plotId)
+			local owner = getOwner(plotId)
+			if owner then
+				sendPlot(owner, newState)
+			end
+		end
+	end
+end
+
+local function weatherLoop()
+	while true do
+		task.wait(AtmosphereConfig.RainAutoWaterInterval)
+		rainAutoWater()
+	end
 end
 
 local function growthLoop()
@@ -1024,6 +1216,19 @@ local function growthLoop()
 			local ownerUserId = plotOwners[plotId]
 			local crop = ItemsConfig.getCropBySeed(save.SeedId)
 			if state and ownerUserId and crop then
+				-- Serenity is a one-way boost: shift the saved timestamps forward
+				-- instead of multiplying elapsed time, so progress never rolls
+				-- backwards when a buff expires.
+				local serenitySpeed = SerenityService.getGrowthMultiplier(ownerUserId)
+				if serenitySpeed > 1 and state.Stage ~= "Mature" then
+					local extra = GROWTH_INTERVAL * (serenitySpeed - 1)
+					save.PlantedAt = math.max(0, save.PlantedAt - extra)
+					if save.WateredAt then
+						save.WateredAt = math.max(0, save.WateredAt - extra)
+					end
+					plotSaves[plotId] = save
+				end
+
 				local newState = buildState(plotId, save, ownerUserId, crop)
 				local stageChanged = newState.Stage ~= state.Stage
 				plotStates[plotId] = newState
@@ -1051,6 +1256,29 @@ function FarmingService.getPlotsForPlayer(player: Player): { [string]: Types.Plo
 		end
 	end
 	return result
+end
+
+-- LandService calls this once per expansion plot after a zone is claimed.
+-- The returned plot id is stable and is what the player's save uses.
+function FarmingService.registerExpansionPlot(position: Vector3, zoneId: string, index: number): string?
+	local dataFolder = Workspace:FindFirstChild(FARM_FOLDER_NAME)
+	if not dataFolder or not dataFolder:IsA("Folder") then
+		return nil
+	end
+	local plotId = `plot_{zoneId}_{index}`
+	if plots[plotId] then
+		return plotId
+	end
+	createExpansionPlot(position, plotId, zoneId)
+	return plotId
+end
+
+function FarmingService.getPlotZone(plotId: string): string?
+	return plotZones[plotId]
+end
+
+function FarmingService.refreshPlotForOwner(player: Player)
+	restorePlayerPlots(player)
 end
 
 function FarmingService.init()
@@ -1089,6 +1317,7 @@ function FarmingService.init()
 	end)
 
 	task.spawn(growthLoop)
+	task.spawn(weatherLoop)
 end
 
 return FarmingService

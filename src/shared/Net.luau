@@ -19,6 +19,20 @@ local EVENTS: { [string]: string } = {
 	ShelterStateSync = "ShelterStateSync",
 	Toast = "Toast",
 	OpenPanel = "OpenPanel",
+	JournalSync = "JournalSync",
+	DiscoveryUnlocked = "DiscoveryUnlocked",
+	ToolsSync = "ToolsSync",
+	ZonesSync = "ZonesSync",
+	MerchantStateSync = "MerchantStateSync",
+	MerchantStockSync = "MerchantStockSync",
+	FishingBite = "FishingBite",
+	FishingResult = "FishingResult",
+	FishingCancelled = "FishingCancelled",
+	AtmosphereSync = "AtmosphereSync",
+	WeatherChanged = "WeatherChanged",
+	SerenitySync = "SerenitySync",
+	SocialSync = "SocialSync",
+	GuestbookSync = "GuestbookSync",
 
 	-- Client -> server
 	EquipItem = "EquipItem",
@@ -32,10 +46,28 @@ local EVENTS: { [string]: string } = {
 	PlaceFurniture = "PlaceFurniture",
 	RemoveFurniture = "RemoveFurniture",
 	UpgradeShelter = "UpgradeShelter",
+	ForageRequest = "ForageRequest",
+	FishingCast = "FishingCast",
+	FishingReelResult = "FishingReelResult",
+	FishingCancel = "FishingCancel",
+	TeleportRequest = "TeleportRequest",
+	ToolUpgradeRequest = "ToolUpgradeRequest",
+	LandUnlockRequest = "LandUnlockRequest",
+	MerchantBuy = "MerchantBuy",
+	MerchantSell = "MerchantSell",
+	MerchantSellAll = "MerchantSellAll",
+	MerchantOpenRequest = "MerchantOpenRequest",
+	SocialRequest = "SocialRequest",
+	VisitRequest = "VisitRequest",
+	LeaveVisit = "LeaveVisit",
+	SetPrivacy = "SetPrivacy",
+	GuestbookSign = "GuestbookSign",
+	GuestbookRequest = "GuestbookRequest",
 }
 
 local FUNCTIONS: { [string]: string } = {
 	GetSnapshot = "GetSnapshot",
+	GetAtmosphere = "GetAtmosphere",
 }
 
 local Net = {

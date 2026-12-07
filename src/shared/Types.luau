@@ -2,9 +2,15 @@
 -- Shared type definitions for Saltpine Cove.
 -- Keep this module data-only so it can be required from both the server and client.
 
-export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture"
+export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture" | "Forage" | "Fish" | "RareFind"
 
-export type ToolKind = "WateringCan"
+export type ToolKind = "WateringCan" | "FishingRod" | "ForageBasket"
+
+export type RarityTier = "Common" | "Uncommon" | "Rare" | "Mythic"
+
+export type Biome = "Mountain" | "Coast" | "Sea"
+
+export type JournalTab = "Mountain" | "Coast" | "Fish"
 
 export type FurnitureInteraction = "ToggleLight" | "Sit" | "None"
 
@@ -21,6 +27,11 @@ export type ItemDef = {
 	CropId: string?,
 	SeedId: string?,
 	ToolKind: ToolKind?,
+	IsMutated: boolean?,
+	Rarity: RarityTier?,
+	Biome: Biome?,
+	JournalTab: JournalTab?,
+	MerchantOnly: boolean?,
 }
 
 export type CropStageName = "Sprout" | "Growing" | "Mature"
@@ -46,6 +57,10 @@ export type CropDef = {
 	AccentColor: Color3,
 	Icon: string,
 	Order: number,
+	MutationChance: number?,
+	MutationMultiplier: number?,
+	MutatedCropId: string?,
+	MerchantOnly: boolean?,
 }
 
 export type Inventory = { [string]: number }
@@ -56,6 +71,7 @@ export type PlotSave = {
 	SeedId: string,
 	PlantedAt: number,
 	WateredAt: number?,
+	IsMutated: boolean?,
 }
 
 export type PlotStage = "Empty" | "Sprout" | "Growing" | "Mature"
@@ -73,6 +89,7 @@ export type PlotState = {
 	WateredAt: number?,
 	MatureAt: number?,
 	RemainingSeconds: number,
+	IsMutated: boolean?,
 }
 
 export type FurnitureDef = {
@@ -87,6 +104,7 @@ export type FurnitureDef = {
 	Icon: string,
 	AccentColor: Color3,
 	Order: number,
+	MerchantOnly: boolean?,
 }
 
 export type ShelterRecipe = {
@@ -135,8 +153,146 @@ export type ShelterState = {
 	PlacedItems: { [string]: PlacedItemData },
 }
 
--- Reserved for Phase 3 (discovery journal).
-export type JournalData = { [string]: boolean }
+-- Discovery journal entry. Phase 3 persists one record per discovered item.
+export type JournalEntry = {
+	DiscoveredAt: number,
+	Count: number,
+}
+
+export type JournalData = { [string]: JournalEntry }
+
+export type ToolTierDef = {
+	Tier: number,
+	Name: string,
+	ItemId: string,
+	Cost: number,
+	Materials: { [string]: number },
+	WaterSpeedMultiplier: number?,
+	WaterRadius: number?,
+	LuckMultiplier: number?,
+	SweetSpotBonus: number?,
+	DoubleDropChance: number?,
+}
+
+export type LandZoneDef = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	Subtitle: string,
+	PlotCount: number,
+	Cost: number,
+	Materials: { [string]: number },
+	GrowthMultiplier: number,
+	Center: Vector3,
+	PlotSpacing: Vector2,
+	Columns: number,
+}
+
+export type MerchantOffer = {
+	ItemId: string,
+	Kind: "Featured" | "Rare",
+	Multiplier: number?,
+	Price: number?,
+	StockLimit: number?,
+}
+
+export type MerchantState = {
+	Docked: boolean,
+	SecondsRemaining: number,
+	VisitNumber: number,
+	Featured: { MerchantOffer },
+	Rare: { MerchantOffer },
+	Stock: { [string]: number },
+}
+
+-- Phase 5 -----------------------------------------------------------------
+
+export type WeatherKind = "Clear" | "Mist" | "Rain" | "Storm"
+
+export type DayPhase = "Dawn" | "Morning" | "Noon" | "GoldenHour" | "Night"
+
+export type PrivacySetting = "Everyone" | "Friends" | "Nobody"
+
+export type AtmosphereState = {
+	Clock: number,
+	Phase: DayPhase,
+	PresetName: string,
+	Weather: WeatherKind,
+	WeatherName: string,
+	Intensity: number,
+	WeatherStartedAt: number,
+	WeatherEndsAt: number,
+	NextWeatherAt: number,
+	ServerTime: number,
+	DayLengthSeconds: number,
+	IsNight: boolean,
+}
+
+export type SerenityTierDef = {
+	Tier: number,
+	Name: string,
+	MinCharge: number,
+	MinComfort: number,
+	GrowthMultiplier: number,
+	LuckMultiplier: number,
+	ForageMultiplier: number,
+	DoubleDropBonus: number,
+	Blurb: string,
+}
+
+export type SerenityState = {
+	Charge: number,
+	MaxCharge: number,
+	Tier: number,
+	TierName: string,
+	Comfort: number,
+	Resting: boolean,
+	RestProgress: number,
+	GrowthMultiplier: number,
+	LuckMultiplier: number,
+	ForageMultiplier: number,
+	DoubleDropBonus: number,
+	Hint: string,
+	ChangedAt: number,
+}
+
+export type GuestbookEntry = {
+	Id: string,
+	AuthorUserId: number,
+	AuthorName: string,
+	Message: string,
+	CreatedAt: number,
+}
+
+export type SettingsData = {
+	Privacy: PrivacySetting,
+}
+
+export type NeighborInfo = {
+	UserId: number,
+	Name: string,
+	DisplayName: string,
+	Comfort: number,
+	SerenityTier: number,
+	SerenityTierName: string,
+	Privacy: PrivacySetting,
+	CanVisit: boolean,
+	IsFriend: boolean,
+	VisitingUserId: number?,
+	VisitingName: string?,
+}
+
+export type SocialState = {
+	Neighbors: { NeighborInfo },
+	Privacy: PrivacySetting,
+	VisitingUserId: number?,
+	VisitingName: string?,
+	GuestbookOwnerUserId: number?,
+	GuestbookOwnerName: string?,
+	Guestbook: { GuestbookEntry },
+	CanSign: boolean,
+	IsOwnGuestbook: boolean,
+}
 
 export type PlayerData = {
 	SchemaVersion: number,
@@ -145,6 +301,10 @@ export type PlayerData = {
 	Plots: { [string]: PlotSave },
 	Shelter: ShelterData,
 	Journal: JournalData,
+	Tools: { [string]: number },
+	UnlockedZones: { [string]: boolean },
+	Settings: SettingsData,
+	Guestbook: { [string]: GuestbookEntry },
 }
 
 export type ClientSnapshot = {
@@ -152,9 +312,23 @@ export type ClientSnapshot = {
 	Inventory: Inventory,
 	Plots: { [string]: PlotState },
 	Shelter: ShelterState,
+	Journal: JournalData,
+	Tools: { [string]: number },
+	UnlockedZones: { [string]: boolean },
+	Settings: SettingsData,
+	Guestbook: { [string]: GuestbookEntry },
 }
 
-export type PanelKind = "Shop" | "Sell" | "Shelter"
+export type PanelKind =
+	"Shop"
+	| "Sell"
+	| "Shelter"
+	| "Journal"
+	| "Travel"
+	| "Workshop"
+	| "Land"
+	| "Merchant"
+	| "Social"
 
 export type ToastTone = "info" | "success" | "error"
 

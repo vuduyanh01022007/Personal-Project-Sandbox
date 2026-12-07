@@ -3,11 +3,76 @@
 **Repository:** `C:\Users\Admin\Documents\Personal-Project-Sandbox`
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`
 **Branch:** `main`
-**Latest code commit:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads”
+**Latest code commit:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads” (session 3 world/economy update is in the working tree, not yet committed)
 **Latest repo commit:** `152078d` — “Update handoff and Phase 2 checklist for latest fixes”
 **Previous milestones:** `30bf0c3` Phase 2, `dfcf9c7` initial handoff
-**Status:** Phase 1 stable; Phase 2 implemented, built, and lightly inspected. A full interactive Phase 2 Studio test pass is still pending. The held harvested-plant visual bug is still open.
-**Clean test build:** `SaltpineCove.rbxlx` was rebuilt from source and opened in Studio at session close; press Play (F5) there.
+**Status:** Phase 3 is implemented in code, typechecks clean, and builds. Phase 1/2 remain intact. Interactive Studio verification of the new biomes, foraging, fishing, journal, and selling is pending.
+**Clean test build:** rebuild with `.\scripts\test-latest.ps1`.
+
+### Phase 3 session changes (current working tree)
+
+- **Biomes:** `ExplorationService` generates `Workspace.ExplorationZones` with a compact terraced **Mountain Cliff** (6 stacked rock ledges, stepped waterfall, 5 nodes, giant broadleaf trees, palms, pines) and a **Coastal Shore & Pier** (beach, `SeaWater` tagged `FishingZone`, pier, 5 nodes).
+- **Mountain cliff:** modelled after the reference — ~82×68-stud base, six stacked tiers, Cobblestone faces with pale rims, deep grass tops/mossy bands, oversized round broadleaf trees, palms, pines, boulders, and a segmented waterfall into a round pond. Stone stairs reach every ledge. `Workspace.Terrain:Clear()` removes older terrain.
+- **Items:** 12 discoverable items across Mountain/Coast forage and Fish, plus the starter **Bamboo Fishing Rod** (`tool_fishing_rod`). Rarities are Common/Uncommon/Rare/Mythic with weighted tables and optional `luckMultiplier`.
+- **Journal:** `JournalService` records `{ DiscoveredAt, Count }` per item, syncs to the client, and fires `DiscoveryUnlocked` for first finds. DataService v4 migrates legacy boolean journals and grants the rod to existing players.
+- **Fishing:** server-owned `Idle → WaitingForBite → Reeling` state machine with a 2.5–6s bite, plausible-timing checks, distance/anti-exploit monitoring, and a client timing minigame with a local bobber/line.
+- **UI:** Journal HUD button + `J` modal (Mountain/Coast/Fish tabs, rarity pills, found counts, mysterious hints), gold first-discovery banner, and a unified Selling Stand for crops/forage/fish/rare finds with “Sell All Goods”.
+- **Solid scenery:** lamp bases/posts, tree trunks, bushes, mountain rocks, trail signposts, and pier rails now block movement. Leaves, canopies, wildflowers, forage-node visuals, and furniture remain non-collidable so players cannot snag on decoration or get trapped indoors.
+- **Fishing rod hold fixed:** the rod model is shorter, properly scaled, and angled forward via `Tool.Grip` instead of standing straight up through the camera. The stray white "LineGuide" pole was removed.
+- **Physical signposts:** the floating `BillboardGui` labels are gone. `MOUNTAIN CLIFF` and `COAST & PIER` are cream lettering panels on the actual timber boards, with the signs turned to face the farm approach.
+- **Fishing only on water:** the client raycasts the crosshair against the whole world and requires the first hit to be the `FishingZone` water; sand, pier deck, rails, and props reject the cast. `FishingCast` now sends the bobber point, and the server re-checks its downward surface, reach, and water tag before starting the bite.
+- **Smooth coast:** the beach and sea bed now use `SmoothPlastic` instead of the rippled Sand/Slate textures, with a wet-sand strip and a soft foam line at the shore.
+- **Organized lanterns:** 14 trail lamps line the beach promenade (8) and both sides of the pier (6). They register with `EnvironmentService.registerNightLamp`, so they share the existing day/night glow.
+- **Chill jazz BGM:** `MusicController` shuffles and crossfades a **soft, slow,
+  instrumental-only** playlist (`Chill Jazz`, `Piano Bar Jazz`, `Palm Beach`,
+  `Smooth Nylons`, `Deep Blue Jazz`, `Hotel Lobby`, `Smooth Elevator Operator`,
+  `Smooth Jazz Nights`) through `SoundService`; per-track Gain trims keep the
+  level gentle. `M` mutes/unmutes. No funk, swing, vocals, drums-forward, or
+  upbeat tracks are used. Full credits and YouTube Music links:
+  `docs/JAZZ_PLAYLIST.md` / `.csv`.
+- **Tree variety:** `src/shared/Models/TreeModels.luau` builds round broadleaf, wide/tall broadleaf, spruce, palm, birch, cherry blossom, maple, dead tree, berry bush, and fern models. EnvironmentService scatters them across the meadow, ExplorationService uses them on the cliffs and beach, and palms line the coast.
+- **Fast travel:** `TravelConfig` and the new `TravelService` back a `T` HUD panel for Homestead, Market Plaza, Mountain Cliff, and Coast & Pier. The server owns arrival points, enforces a 3s cooldown, and cancels fishing before pivoting the character.
+- **Phase 4 progress (this session):**
+  - `ToolsConfig` + `ToolService`: 3 tiers x 3 lines, upgrade validation, pure stat
+    getters, auto-spawned `Workspace.WorkshopBench`, `U` key + prompt.
+  - `LandConfig` + `LandService`: Cliffside Terrace (+6 plots) and Coastal Orchard
+    (+8 plots, 1.15x growth), deed signposts, fence barriers removed on claim,
+    dynamic plot registration with persistent plot saves.
+  - `MerchantConfig` + `MerchantService`: 180s docked / 60s away loop, procedural
+    ferry + Ferryman at the pier, 3 boosted-demand items per visit, rare rotated
+    stock with stock limits, live countdown UI.
+  - `DataService` schema v5 with `Tools` and `UnlockedZones`; old profiles migrate.
+  - Tool effects applied in farming (speed + AoE), fishing (luck + sweet spot),
+    and foraging (luck + bonus drops).
+- **Phase 5 progress (this session):**
+  - `AtmosphereConfig` + `AtmosphereService`: authoritative 24-minute clock,
+    five lighting presets, four weighted weather states, rain auto-watering,
+    dynamic `Atmosphere` fog/haze, and day/night lamp control.
+  - `AtmosphereController`: client lighting, rain particles, ambience, thunder,
+    weather toasts, and the HUD clock/weather chip.
+  - `SerenityConfig` + `SerenityService`: shelter rest detection, still/sit
+    charging, decay grace, and three comfort-gated buff tiers. Growth, fishing
+    luck, foraging luck, and double drops are applied server-side.
+  - `SocialService` + `ShelterService` guestbook stand: neighbour list, privacy
+    (`Everyone` / `Friends` / `Nobody`), per-player visits, anti-griefing, and
+    persistent guestbook entries.
+  - `DataService` schema v6 with `Settings` and `Guestbook`; old profiles
+    migrate in place.
+- **Docs:** see [`docs/PHASE5_TESTING.md`](docs/PHASE5_TESTING.md) for Phase 5 verification, [`docs/PHASE4_TESTING.md`](docs/PHASE4_TESTING.md) for Phase 4, and [`docs/PHASE3_TESTING.md`](docs/PHASE3_TESTING.md) for Phase 3.
+
+### Session 3 changes (current working tree)
+
+- **Shelter scale + grids:** shelter buildings are scaled 2.05× so an average avatar fits through the doors. Tier grids are now 16×16 / 24×24 / 28×28 with 12 / 28 / 48 furniture caps, and `GridMath.GRID_SIZE` is 3. Furniture models are scaled 1.35× to match.
+- **Solid shelter collision:** all shelter walls, floors, decks, roofs, windows, and posts are collidable with an open doorway. The building is repositioned to sit 10 studs behind the pad edge, so porches no longer cover the build grid.
+- **Cottage front fixed:** the panoramic window no longer overlaps the doorway; the doorway is a clear 4-stud (8.2-stud scaled) opening.
+- **Shelter moved:** first zone is now at `x = 116` with 92-stud lane spacing, connected to the farm by a dirt trail.
+- **Coin safety floor:** `EconomyConfig.MinimumCoins = 75`. Profiles are clamped to it on load; furniture and shelter upgrades cannot spend below it. Seeds remain the recovery path.
+- **Crop mutations:** each crop rolls a mutation chance at planting, shows a violet aura, and harvests into a separate mutated item (`crop_<name>_mutated`) worth 2.5×. Mutated harvests get their own satchel slot and Selling Stand row.
+- **Market plaza:** Seed Shop, Selling Stand, and Carpentry stand moved to a shared plaza around `(36, 0, 96)`, connected by trails from the farm and shelter.
+- **EnvironmentService:** procedural pines/broadleaf trees, bushes, wildflowers, trail/market hanging lamps, and a 24-minute day/night cycle (8 min morning, 8 min noon, 8 min night). Lamps glow at night. No automatic lights on the shelter/build lot. Trails and scenery measure the actual ground with a raycast (the Studio surface can report `Y = 1`), so nothing is buried. Ambient music now lives in the client-side jazz `MusicController`.
+- **Schema v3 → v4:** `Plots.*.IsMutated` added earlier; Phase 3 changes `Journal` to entries and adds `tool_fishing_rod` to existing inventories.
+
+---
 
 ### Last session fixes (`1854de0`)
 
@@ -27,7 +92,8 @@ Saltpine Cove is a cozy seaside homestead game on Roblox:
 - Farm a small plot beside the cove.
 - Upgrade from a tent to a cabin to a coastal cottage.
 - Furnish a personal build yard.
-- Later phases add mountain/sea exploration, fishing, foraging, land expansion, tool tiers, weather, social visits, and serenity.
+- Explore the mountain trail and coastal pier for forage, fish, rare finds, and journal discoveries.
+- Later phases add land expansion, tool tiers, weather, social visits, and serenity.
 
 The game is designed to be **single-player-first**, but the architecture is server-authoritative and per-player where practical.
 
@@ -67,9 +133,8 @@ Project pillars: cozy not idle, a place of your own, exploration rewards curiosi
 
 ### Not implemented yet
 
-- Phase 3: mountain/sea exploration, fishing, foraging, discovery journal.
 - Phase 4: tool tiers, land expansion, traveling merchant.
-- Phase 5: dynamic weather, day/night, serenity, visiting friends.
+- Phase 5: dynamic weather, serenity, visiting friends.
 
 ---
 
@@ -133,7 +198,7 @@ $out = .\.tools\luau-lsp\luau-lsp.exe analyze --sourcemap=sourcemap.json --defin
 $out
 ```
 
-At handoff: **TypecheckExit=0**, all **20** Luau files parse, and `rojo build` succeeds.
+At handoff: **TypecheckExit=0**, all **23** Luau files parse, and `rojo build` succeeds.
 
 ### Parse check
 
@@ -176,6 +241,12 @@ src/
       ItemsConfig.luau
       ShelterConfig.luau
       FurnitureConfig.luau
+      EconomyConfig.luau
+      EnvironmentConfig.luau
+      TravelConfig.luau
+      ToolsConfig.luau
+      LandConfig.luau
+      MerchantConfig.luau
     Utils/
       GridMath.luau
     Models/
@@ -190,16 +261,30 @@ src/
       EquipService.luau
       ShelterBuilder.luau
       ShelterService.luau
+      EnvironmentService.luau
+      JournalService.luau
+      ExplorationService.luau
+      FishingService.luau
+      TravelService.luau
+      ToolService.luau
+      LandService.luau
+      MerchantService.luau
   client/
     init.client.luau
     Controllers/
       UIController.luau
       InteractionController.luau
       BuildController.luau
+      FishingController.luau
+      MusicController.luau
   assets/
 docs/
   PHASE1_TESTING.md
   PHASE2_TESTING.md
+  PHASE3_TESTING.md
+  PHASE4_TESTING.md
+  JAZZ_PLAYLIST.md
+  JAZZ_PLAYLIST.csv
 README.md
 ```
 
@@ -207,14 +292,22 @@ README.md
 
 1. `Net.init()`
 2. `DataService.init()`
-3. `EconomyService.init()`
-4. `FarmingService.init()`
-5. `EquipService.init()`
-6. `ShelterService.init()`
-7. Register `DataSync` after services.
-8. Register `GetSnapshot` RemoteFunction.
+3. `JournalService.init()`
+4. `EnvironmentService.init()`
+5. `ExplorationService.init()`
+6. `FishingService.init()`
+7. `TravelService.init()`
+8. `EconomyService.init()`
+9. `FarmingService.init()`
+10. `ToolService.init()`
+11. `LandService.init()`
+12. `MerchantService.init()`
+13. `EquipService.init()`
+14. `ShelterService.init()`
+15. Register `DataSync` after services.
+16. Register `GetSnapshot` RemoteFunction.
 
-This order matters: `FarmingService` and `ShelterService` register player-data callbacks before the bootstrap sends the initial snapshot.
+This order matters: `JournalService` registers its data-loaded sync before the snapshot; `ExplorationService` must build `FishingZone` tags before `FishingService`; `TravelService` needs `FishingService` to cancel casts; `ExplorationService` registers its lanterns with `EnvironmentService` after the day/night arrays exist; `EnvironmentService` builds market/trails before the economy stands. Farming/Shelter callbacks register before the initial snapshot.
 
 ---
 
@@ -254,19 +347,25 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 ---
 
-## 7. Data schema (v2)
+## 7. Data schema (v4)
 
 ```lua
 {
-    SchemaVersion = 2,
-    Coins = 100,
+    SchemaVersion = 4,
+    Coins = 100, -- clamped up to EconomyConfig.MinimumCoins (75) on load
     Inventory = {
         seed_turnip = 3,
         tool_watering_can = 1,
-        -- furniture ids appear after purchase
+        tool_fishing_rod = 1,
+        -- furniture and mutated harvest ids appear after purchase/harvest
     },
     Plots = {
-        -- ["plot_1"] = { SeedId = "seed_turnip", PlantedAt = ..., WateredAt = ... },
+        -- ["plot_1"] = {
+        --     SeedId = "seed_turnip",
+        --     PlantedAt = ...,
+        --     WateredAt = ...,
+        --     IsMutated = false,
+        -- },
     },
     Shelter = {
         Tier = 1,
@@ -281,7 +380,9 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
             -- },
         },
     },
-    Journal = {}, -- reserved for Phase 3
+    Journal = {
+        -- ["forage_sea_glass"] = { DiscoveredAt = 1760000000, Count = 2 },
+    },
 }
 ```
 
@@ -294,7 +395,9 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 - Uses in-memory profile fallback if Studio API access is disabled.
 - Never overwrites existing data with defaults after a failed load.
 - `Shelter.PlacedItems` is sanitized: validates ItemId via `FurnitureConfig`, generates missing Uids, normalizes rotation, floors grid coordinates, preserves optional `State.IsLit`.
-- `SCHEMA_VERSION = 2`; Phase 1 profiles migrate safely.
+- `Plots.*.IsMutated` is preserved through load/save.
+- `Coins` is clamped up to `EconomyConfig.MinimumCoins` (75) so an old low balance cannot lock a player out of seeds.
+- `SCHEMA_VERSION = 4`; Phase 1/2/3 profiles migrate safely.
 - `DataService` APIs: `getData`, `waitForData`, `onPlayerDataLoaded`, `forEachLoadedPlayer`, `saveNow`, `init`.
 - Shelter data is exposed through `ShelterService.getState(player)` and included in `ClientSnapshot.Shelter`.
 
@@ -331,7 +434,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
   - Fern / Cove Seller behind the Selling Stand.
   - Loaded from public Roblox user IDs `1` and `16` via `Players:CreateHumanoidModelFromUserIdAsync`.
   - Compact name tags above them.
-- Stands have physical wooden signboards with fixed-canvas SurfaceGui text, not floating BillboardGui boards.
+- Stands and trail signposts have physical wooden boards with fixed-canvas SurfaceGui text, not floating BillboardGui boards.
 
 ### Held item Tools
 
@@ -353,27 +456,28 @@ The client sends `EquipItem` whenever selected item changes; the server validate
 
 | Tier | Name | Grid | Furniture cap | Cost to reach |
 | --- | --- | --- | --- | --- |
-| 1 | Canvas Camp Tent | 12×12 cells / 24×24 studs | 8 | default |
-| 2 | Pine Mountain Cabin | 16×16 / 32×32 | 18 | 250 Coins |
-| 3 | Sea-View Coastal Cottage | 20×20 / 40×40 | 32 | 750 Coins |
+| 1 | Canvas Camp Tent | 16×16 cells / 48×48 studs | 12 | default |
+| 2 | Pine Mountain Cabin | 24×24 / 72×72 | 28 | 250 Coins |
+| 3 | Sea-View Coastal Cottage | 28×28 / 84×84 | 48 | 750 Coins |
 
 `UpgradeCost` is stored on the target tier; Recipes are `{ Coins, Items }` so Phase 3 rare materials can be added.
+Shelter visuals are scaled 2.05× at build time so the doors clear a standard avatar; furniture models are scaled 1.35× against the 3-stud grid.
 
 ### Shelter zones
 
 - `Workspace.ShelterZone` is a **Folder**, not a single pad.
 - Each player gets a personal zone model named `Shelter_<UserId>` inside it.
-- First lane is at `x = 44`, `z = 0`; lane spacing is 64 studs.
+- First lane is at `x = 116`, `z = 0`; lane spacing is 92 studs.
 - `ShelterZone` folder is a runtime-generated container.
 - On startup, saved runtime zone models in that folder are destroyed; zones are rebuilt from saved data when players load.
 - `ShelterBuilder.buildZone` creates:
-  - Floor/pad with tier-specific size. **The pad is now plain grass** matching the baseplate with a stone border on every tier.
+  - Floor/pad with tier-specific size. **The pad is plain grass** matching the baseplate with a stone border on every tier.
   - Shelter visual behind the pad at `z = halfZ + 4`.
   - `Furniture` folder.
   - `OwnerUserId` and `Tier` attributes.
   - `ShelterZone` CollectionService tag.
-- The **Carpentry & Shelter Stand** is a separate generated model named `CarpentryStand` at approximately `(44, 0, -28)`. It is rotated to face the farm/spawn (positive Z), so its physical sign and prompt face the player. It opens the Shelter panel via a ProximityPrompt.
-- The stand has a **Carpentry vendor**: avatar user ID `156`, display name **Bram**, role **Carpenter**, behind the counter with a compact name tag. The stand has `CarpentryVersion = 2`; old saved stands are rebuilt.
+- The **Carpentry & Shelter Stand** is a generated model in the market plaza at approximately `(52, 0, 56)`. It faces south toward the farm/trails. It opens the Shelter panel via a ProximityPrompt.
+- The stand has a **Carpentry vendor**: avatar user ID `156`, display name **Bram**, role **Carpenter**, behind the counter with a compact name tag. The stand has `CarpentryVersion = 3`; old saved stands are rebuilt.
 
 ### Shelter visuals
 
@@ -384,9 +488,9 @@ The client sends `EquipItem` whenever selected item changes; the server validate
 
 ### GridMath
 
-- `GRID_SIZE = 2`.
+- `GRID_SIZE = 3`.
 - `WorldToGrid`, `GridToWorld`, `GetOccupiedCells`, `IsWithinBounds`, `HasOverlap`, `normalizeRotation`, `getRotatedFootprint`.
-- Cell coordinates are centered: 12-cell pad allows indices `-6..5`.
+- Cell coordinates are centered: a 16-cell pad allows indices `-8..7`.
 - Positive rotation steps are clockwise visually (`-steps * 90°`).
 - Client ghost and server placement use the same module.
 
@@ -479,7 +583,7 @@ These are the important technical decisions and why they were made.
 4. **Per-player shelter zones**
    - PlayerData already stores per-player shelter data.
    - A single shared pad would cause conflicts between players.
-   - Zones are lanes at `x = 44 + 64 * lane`.
+   - Zones are lanes at `x = 116 + 92 * lane`.
    - First lane is beside the farm; one central shop stand is shared.
 
 5. **Shelter visual outside the build pad**
@@ -602,29 +706,30 @@ These are the important technical decisions and why they were made.
 ### Verified automatically
 
 - Luau LSP analysis: 0 type errors.
-- All 20 Luau files parse with `luau-compile --only-parse`.
+- All 23 Luau files parse with `luau-compile --only-parse`.
 - `rojo build` succeeds.
-- Clean place was rebuilt and opened in Studio at handoff.
 
-### Not yet verified interactively (Phase 2)
+### Not yet verified interactively (session 3)
 
-- Shelter zone/tent appearance and exact placement (the black front panel and dirt pad were fixed in `1854de0`; rebuild the place to see them).
-- Carpentry stand prompt/modal, rotated physical sign, and Bram the Carpenter (added in `1854de0`).
-- Grass pad + stone border appearance across tiers.
-- Buying furniture.
-- Build ghost/grid alignment.
-- Placement bounds/overlap/rotation.
-- Furniture pickup/refund.
-- Campfire/lantern toggle.
-- Chair sitting.
-- Tier upgrades and furniture preservation.
-- Persistence of furniture/light state/tier across rejoin.
+- Larger cabin/cottage doorways and interiors (buildings scaled 2.05×; doors ~6 studs wide and ~6 tall).
+- Shelter lot at `x = 116` and the new 92-stud lane spacing.
+- Solid shelter walls/decks/roofs and the open doorway; verify the avatar cannot walk through walls and that the build pad is fully clear.
+- Market plaza layout, stand/vendor facing, and the farm/shelter/market trails.
+- Coin reserve behavior at 75 Coins for furniture and shelter upgrades.
+- Mutated planting aura, harvest item, separate satchel slot, and separate sell row.
+- 24-minute day/night cycle and automatic lamp toggling.
+- Scenery placement not blocking play areas.
+- Phase 2 items from the previous checklist (build ghost, pickup, furniture interactions, persistence).
 
 ### Known risks to check first when continuing
 
-- **Build zone location**: first zone is east of the farm at x=44; verify it is visible and reachable.
+- **Build zone location**: first zone is east of the farm at x=116; verify it is visible and reachable by trail.
+- **Shelter scale**: verify the 2.05× buildings do not clip the market plaza or lanes and that avatars read correctly inside.
+- **Coin reserve**: verify furniture/upgrade purchases stop at 75 Coins and seeds can still be bought.
+- **Mutations**: verify the separate item id, slot, sell row, and 2.5× price.
+- **Day/night**: verify hanging lamps toggle at 18:00/06:00 and no lamps sit in the shelter lot.
 - **UI layout**: Build bar and shelter modal are new; check for clipping/scroll issues.
-- **Grid alignment**: verify ghost and server placement align exactly.
+- **Grid alignment**: verify ghost and server placement align exactly on the 3-stud grid.
 - **Rotation**: verify 90/180/270 footprints and furniture orientation.
 - **Carpentry modal**: Buy/Upgrade buttons and tabs.
 - **Campfire/lantern**: Fire/PointLight/Neon toggles and persistence.
@@ -657,19 +762,19 @@ These are the important technical decisions and why they were made.
 
 ## 14. Recommended next steps
 
-1. **Run Phase 2 verification** using `docs/PHASE2_TESTING.md`.
+1. **Run the extended verification** using `docs/PHASE2_TESTING.md` (sections 10–11 cover the coin reserve, mutations, and day/night).
 2. Fix any runtime errors found in:
-   - Zone spawning.
-   - Build bar/modal UI.
-   - Grid alignment.
-   - Carpentry shop.
-   - Furniture interactions.
-   - Tier upgrades/persistence.
+   - Zone spawning and scaled shelter visuals.
+   - Market plaza/trail/vendor placement.
+   - Build bar/modal UI and 3-stud grid alignment.
+   - Coin reserve messaging.
+   - Mutation visuals and separate sell rows.
+   - Lamp timing and scenery placement.
 3. **Fix the held harvested-plant bug** as described in section 3.
-4. After Phase 2 is stable, start Phase 3:
-   - Add biome/forage/fishing configs.
-   - Use `Journal` in PlayerData.
-   - Reuse rarity/loot tables.
+4. Commit the session-3 working tree once the interactive pass is clean.
+5. After Phase 3 is verified, start Phase 4:
+   - Add tool-tier LuckMultiplier hooks and better watering cans/rods.
+   - Add land expansion and the traveling merchant.
    - Keep server-authoritative inventory/economy.
 
 ---
@@ -678,8 +783,13 @@ These are the important technical decisions and why they were made.
 
 - `src/server/Services/ShelterService.luau` — shelter zone/placement/upgrade logic.
 - `src/server/Services/ShelterBuilder.luau` — tier visuals, pad, carpentry stand.
+- `src/server/Services/EnvironmentService.luau` — scenery, trails, hanging lamps, day/night.
+- `src/server/Services/FarmingService.luau` — plots, growth, mutations, harvesting.
 - `src/shared/Models/FurnitureModels.luau` — shared furniture + ghost geometry.
-- `src/shared/Utils/GridMath.luau` — snapping and occupancy.
+- `src/shared/Utils/GridMath.luau` — snapping and occupancy (3-stud cells).
+- `src/shared/Config/EconomyConfig.luau` — starting coins and 75-coin reserve.
+- `src/shared/Config/EnvironmentConfig.luau` — day/night pacing, lamp/scenery tuning, ambient music ID and volume.
+- `src/shared/Config/CropsConfig.luau` — crop mutation chance/multiplier ids.
 - `src/client/Controllers/BuildController.luau` — Build Mode.
 - `src/client/Controllers/UIController.luau` — HUD, satchel, build bar, shelter modal.
 - `src/server/Services/EquipService.luau` — held Tools; plant bug lives here.
@@ -692,7 +802,7 @@ Useful APIs:
 
 - `DataService.getData`, `waitForData`, `onPlayerDataLoaded`, `forEachLoadedPlayer`.
 - `InventoryService.add/remove/count/has/sync`.
-- `EconomyService.spendCoins/addCoins/getCoins`.
+- `EconomyService.spendCoins/addCoins/getCoins/canSpend/getMinimumCoins`.
 - `ShelterService.getState`.
 - `UIController.getShelterState`, `getBuildSelectedItemId`, `isBuildMode`, `setBuildMode`, `setBuildToggleHandler`, `openPanel`.
 - `Net.on`, `Net.fireClient`, `Net.fireServer`, `Net.handleFunction`.

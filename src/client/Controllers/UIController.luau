@@ -14,6 +14,11 @@ local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local ExplorationConfig = require(Config:WaitForChild("ExplorationConfig"))
+local TravelConfig = require(Config:WaitForChild("TravelConfig"))
+local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
+local LandConfig = require(Config:WaitForChild("LandConfig"))
+local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -28,6 +33,7 @@ local MUTED = Color3.fromRGB(132, 124, 110)
 local GOLD = Color3.fromRGB(195, 158, 72)
 local BRICK = Color3.fromRGB(147, 82, 71)
 local DEEP_SAGE = Color3.fromRGB(74, 102, 71)
+local MUTATION = Color3.fromRGB(176, 108, 214)
 
 type UiRefs = {
 	screenGui: ScreenGui,
@@ -52,6 +58,33 @@ type UiRefs = {
 	shelterUpgradeTab: TextButton,
 	sellAllButton: TextButton,
 	toasts: Frame,
+	journalButton: TextButton,
+	journalBadge: Frame,
+	journalPanel: Frame,
+	journalList: ScrollingFrame,
+	journalCompletion: TextLabel,
+	journalMountainTab: TextButton,
+	journalCoastTab: TextButton,
+	journalFishTab: TextButton,
+	travelButton: TextButton,
+	travelPanel: Frame,
+	travelList: ScrollingFrame,
+	workshopButton: TextButton,
+	workshopPanel: Frame,
+	workshopList: ScrollingFrame,
+	landPanel: Frame,
+	landList: ScrollingFrame,
+	merchantPanel: Frame,
+	merchantList: ScrollingFrame,
+	merchantSubtitle: TextLabel,
+	socialButton: TextButton,
+	socialPanel: Frame,
+	socialList: ScrollingFrame,
+	weatherLabel: TextLabel,
+	weatherDetail: TextLabel,
+	serenityValue: TextLabel,
+	serenityFill: Frame,
+	serenityHint: TextLabel,
 }
 
 local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
@@ -95,6 +128,11 @@ local snapshot: Types.ClientSnapshot = {
 	Inventory = {},
 	Plots = {},
 	Shelter = defaultShelterState(),
+	Journal = {},
+	Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
+	UnlockedZones = {},
+	Settings = { Privacy = "Everyone" },
+	Guestbook = {},
 }
 
 local refs: UiRefs? = nil
@@ -109,6 +147,19 @@ local buildItems: { Types.ItemDef } = {}
 local selectedBuildItemId: string? = nil
 local buildToggleHandler: (() -> ())? = nil
 local shelterTab: "Furniture" | "Upgrade" = "Furniture"
+local journalTab: Types.JournalTab = "Mountain"
+local journalUnread = false
+local currentPanel: Types.PanelKind? = nil
+local toolsState: any = nil
+local zonesState: any = nil
+local merchantState: any = nil
+local merchantTab = "Demand"
+local socialState: Types.SocialState? = nil
+local socialTab: "Neighbors" | "Guestbook" | "Privacy" = "Neighbors"
+local serenityState: Types.SerenityState? = nil
+local atmosphereState: Types.AtmosphereState? = nil
+local atmosphereReceivedAt = os.clock()
+local atmosphereClockAtReceive = AtmosphereConfig.StartClock
 
 local UIController = {}
 
@@ -214,12 +265,70 @@ local function formatGrowth(seconds: number): string
 	return `{minutes}m {rest}s`
 end
 
+local function formatClock(clock: number): string
+	local wrapped = clock % 24
+	local hours = math.floor(wrapped)
+	local minutes = math.floor((wrapped - hours) * 60)
+	local suffix = if hours < 12 then "AM" else "PM"
+	local display = hours % 12
+	if display == 0 then
+		display = 12
+	end
+	return string.format("%d:%02d %s", display, minutes, suffix)
+end
+
+local function formatAgo(createdAt: number): string
+	local delta = math.max(0, os.time() - createdAt)
+	if delta < 60 then
+		return "just now"
+	elseif delta < 3600 then
+		return `{math.floor(delta / 60)}m ago`
+	elseif delta < 86400 then
+		return `{math.floor(delta / 3600)}h ago`
+	end
+	return `{math.floor(delta / 86400)}d ago`
+end
+
 local function getRefs(): UiRefs
 	local current = refs
 	if not current then
 		error("[UIController] UI has not started", 2)
 	end
 	return current
+end
+
+local function updateAtmosphereHud()
+	local ui = refs
+	local state = atmosphereState
+	if not ui or not state then
+		return
+	end
+	local elapsed = os.clock() - atmosphereReceivedAt
+	local clock = (atmosphereClockAtReceive + elapsed * (24 / AtmosphereConfig.DayLengthSeconds)) % 24
+	local phase = AtmosphereConfig.phaseAt(clock)
+	local night = AtmosphereConfig.isNightAt(clock)
+	ui.weatherLabel.Text = formatClock(clock)
+	ui.weatherDetail.Text = `{state.WeatherName} · {phase}`
+	ui.weatherDetail.TextColor3 = if night then Color3.fromRGB(127, 158, 196) else MUTED
+end
+
+local function updateSerenityHud(next: Types.SerenityState?)
+	if next then
+		serenityState = next
+	end
+	local ui = refs
+	local state = serenityState
+	if not ui or not state then
+		return
+	end
+	local max = math.max(1, state.MaxCharge)
+	local fraction = math.clamp(state.Charge / max, 0, 1)
+	ui.serenityValue.Text = `{math.floor(state.Charge)}%`
+	ui.serenityFill.Size = UDim2.new(fraction, 0, 1, 0)
+	ui.serenityHint.Text = if state.Tier > 0
+		then `{state.TierName} · +{math.round((state.GrowthMultiplier - 1) * 100)}% growth`
+		else if state.Resting then "Resting..." else "Rest at your shelter"
+	ui.serenityHint.TextColor3 = if state.Tier > 0 then SAGE else MUTED
 end
 
 local function setCoins(value: number, animate: boolean)
@@ -289,6 +398,98 @@ local function showToast(message: string, tone: Types.ToastTone?)
 	end)
 end
 
+local function showDiscoveryBanner(payload: { [string]: any })
+	local ui = getRefs()
+	local rarity = payload.Rarity
+	local rarityColor = if typeof(rarity) == "string"
+		then ExplorationConfig.getRarityColor(rarity :: Types.RarityTier)
+		else GOLD
+	local title = Instance.new("Frame")
+	title.Name = "DiscoveryBanner"
+	title.AnchorPoint = Vector2.new(0.5, 0)
+	title.Position = UDim2.new(0.5, 0, 0, 104)
+	title.AutomaticSize = Enum.AutomaticSize.XY
+	title.BackgroundColor3 = Color3.fromRGB(248, 238, 214)
+	title.BackgroundTransparency = 1
+	title.BorderSizePixel = 0
+	title.ZIndex = 70
+	addCorner(title, 14)
+	addStroke(title, rarityColor, 2)
+	addPadding(title, 18, 10, 18, 10)
+
+	local label = Instance.new("TextLabel")
+	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.GothamBold
+	label.Text = `New Discovery: {payload.DisplayName or "Unknown"} ({rarity or "Common"})`
+	label.TextColor3 = CHARCOAL
+	label.TextSize = 14
+	label.TextTransparency = 1
+	label.Parent = title
+
+	title.Parent = ui.screenGui
+	local fadeIn = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(title, fadeIn, { BackgroundTransparency = 0.04 }):Play()
+	TweenService:Create(label, fadeIn, { TextTransparency = 0 }):Play()
+
+	task.delay(3.2, function()
+		if not title.Parent then
+			return
+		end
+		local fadeOut = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		TweenService:Create(title, fadeOut, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(label, fadeOut, { TextTransparency = 1 }):Play()
+		task.delay(0.32, function()
+			title:Destroy()
+		end)
+	end)
+end
+
+local function getJournalCompletion(): (number, number)
+	local discovered = 0
+	local total = 0
+	for _, item in ItemsConfig.getAllJournalItems() do
+		total += 1
+		local entry = snapshot.Journal[item.Id]
+		if entry and entry.Count > 0 then
+			discovered += 1
+		end
+	end
+	return discovered, total
+end
+
+local function updateJournalHud()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local discovered, total = getJournalCompletion()
+	ui.journalButton.Text = `JOURNAL [J]  {discovered}/{total}`
+	ui.journalBadge.Visible = journalUnread
+end
+
+local function addRarityPill(parent: GuiObject, item: Types.ItemDef, position: UDim2, size: UDim2): TextLabel?
+	if not item.Rarity then
+		return nil
+	end
+	local color = ExplorationConfig.getRarityColor(item.Rarity)
+	local pill = makeLabel(parent, {
+		Size = size,
+		Position = position,
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0,
+		Text = string.upper(item.Rarity),
+		TextColor3 = CREAM,
+		TextSize = 9,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	addCorner(pill, 7)
+	return pill
+end
+
 local function itemOwned(itemId: string?): boolean
 	if not itemId then
 		return false
@@ -305,6 +506,9 @@ local function hotbarItemName(item: Types.ItemDef): string
 	elseif item.Category == "Crop" and item.SeedId then
 		local crop = ItemsConfig.getCropBySeed(item.SeedId)
 		if crop then
+			if item.IsMutated then
+				return `Mutated {crop.DisplayName}`
+			end
 			return crop.DisplayName
 		end
 	elseif item.Category == "Tool" and item.ToolKind == "WateringCan" then
@@ -317,7 +521,16 @@ local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
 	if item.Category == "Seed" then
 		return "SEED", SAGE_DARK
 	elseif item.Category == "Crop" then
+		if item.IsMutated then
+			return "MUTATED", MUTATION
+		end
 		return "HARVEST", GOLD:Lerp(CHARCOAL, 0.28)
+	elseif item.Category == "Forage" then
+		return "FORAGE", Color3.fromRGB(96, 132, 86)
+	elseif item.Category == "Fish" then
+		return "FISH", Color3.fromRGB(74, 148, 156)
+	elseif item.Category == "RareFind" then
+		return "RARE", Color3.fromRGB(190, 140, 70)
 	elseif item.Category == "Furniture" then
 		return "BUILD", SAGE_DARK
 	end
@@ -328,7 +541,16 @@ local function hotbarSlotTint(item: Types.ItemDef): Color3
 	if item.Category == "Seed" then
 		return Color3.fromRGB(232, 241, 224)
 	elseif item.Category == "Crop" then
+		if item.IsMutated then
+			return Color3.fromRGB(244, 232, 250)
+		end
 		return Color3.fromRGB(248, 236, 212)
+	elseif item.Category == "Forage" then
+		return Color3.fromRGB(232, 241, 224)
+	elseif item.Category == "Fish" then
+		return Color3.fromRGB(226, 240, 241)
+	elseif item.Category == "RareFind" then
+		return Color3.fromRGB(250, 240, 216)
 	elseif item.Category == "Furniture" then
 		return Color3.fromRGB(237, 235, 224)
 	end
@@ -393,6 +615,18 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 		band.Parent = bubble
 	end
 
+	if item.IsMutated then
+		local aura = Instance.new("Frame")
+		aura.Name = "MutationAura"
+		aura.Size = UDim2.new(1, 0, 0, 3)
+		aura.Position = UDim2.new(0.5, 0, 0, 3)
+		aura.AnchorPoint = Vector2.new(0.5, 0)
+		aura.BackgroundColor3 = MUTATION
+		aura.BorderSizePixel = 0
+		addCorner(aura, 2)
+		aura.Parent = bubble
+	end
+
 	local glyph = makeLabel(bubble, {
 		Size = UDim2.fromScale(1, 1),
 		Text = item.Icon,
@@ -418,8 +652,15 @@ local function refreshHotbar()
 
 	local owned: { Types.ItemDef } = {}
 	for _, item in ItemsConfig.getSorted() do
-		-- Furniture lives in the Build Mode bar, not the farming satchel.
-		if item.Category ~= "Furniture" and itemOwned(item.Id) then
+		-- Furniture lives in the Build Mode bar. Forage/fish/rare finds are
+		-- collectibles tracked in the Journal and sold at the stand, not held.
+		if
+			item.Category ~= "Furniture"
+			and item.Category ~= "Forage"
+			and item.Category ~= "Fish"
+			and item.Category ~= "RareFind"
+			and itemOwned(item.Id)
+		then
 			table.insert(owned, item)
 		end
 	end
@@ -653,6 +894,7 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 	})
 
 	makeLabel(panel, {
+		Name = "Subtitle",
 		Size = UDim2.new(1, -100, 0, 18),
 		Position = UDim2.fromOffset(24, 50),
 		Text = subtitle,
@@ -749,7 +991,12 @@ local function refreshShop()
 	local ui = getRefs()
 	clearGuiChildren(ui.shopList)
 
-	local seeds = ItemsConfig.getByCategory("Seed")
+	local seeds = {}
+	for _, item in ItemsConfig.getByCategory("Seed") do
+		if not item.MerchantOnly then
+			table.insert(seeds, item)
+		end
+	end
 	if #seeds == 0 then
 		makeLabel(ui.shopList, {
 			Size = UDim2.new(1, -12, 0, 60),
@@ -820,12 +1067,23 @@ local function refreshShop()
 	end
 end
 
-local function getCropSaleSummary(): (number, number)
+local SELLABLE_CATEGORIES: { [Types.ItemCategory]: boolean } = {
+	Crop = true,
+	Forage = true,
+	Fish = true,
+	RareFind = true,
+}
+
+local function isSellableItem(item: Types.ItemDef): boolean
+	return item.SellPrice ~= nil and SELLABLE_CATEGORIES[item.Category] == true
+end
+
+local function getSellSummary(): (number, number)
 	local total = 0
 	local count = 0
-	for _, item in ItemsConfig.getByCategory("Crop") do
+	for _, item in ItemsConfig.getSorted() do
 		local owned = snapshot.Inventory[item.Id] or 0
-		if owned > 0 and item.SellPrice then
+		if owned > 0 and isSellableItem(item) and item.SellPrice then
 			total += item.SellPrice * owned
 			count += owned
 		end
@@ -838,18 +1096,25 @@ local function refreshSell()
 	local scrollPosition = ui.sellList.CanvasPosition
 	clearGuiChildren(ui.sellList)
 
-	local crops = ItemsConfig.getByCategory("Crop")
+	local sellable = ItemsConfig.getSorted()
 	local shown = 0
-	for _, cropItem in crops do
+	for _, cropItem in sellable do
 		local currentCrop = cropItem
 		local owned = math.max(0, math.floor(snapshot.Inventory[cropItem.Id] or 0))
-		if owned > 0 then
+		if owned > 0 and isSellableItem(cropItem) then
 			shown += 1
 			local unitPrice = cropItem.SellPrice or 0
 			local quantity = math.clamp(math.floor(sellQuantities[cropItem.Id] or 1), 1, owned)
 			sellQuantities[cropItem.Id] = quantity
 
 			local row = makeRow(ui.sellList, 96, shown)
+			local rarityColor = if cropItem.Rarity then ExplorationConfig.getRarityColor(cropItem.Rarity) else nil
+			if rarityColor then
+				row.BackgroundColor3 = rarityColor:Lerp(Color3.new(1, 1, 1), 0.86)
+			end
+			if cropItem.IsMutated then
+				row.BackgroundColor3 = Color3.fromRGB(244, 233, 250)
+			end
 			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 18))
 
 			makeLabel(row, {
@@ -858,15 +1123,27 @@ local function refreshSell()
 				Text = cropItem.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
-				TextColor3 = CHARCOAL,
+				TextColor3 = if cropItem.IsMutated
+					then MUTATION
+					elseif rarityColor then rarityColor
+					else CHARCOAL,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 			})
+
+			local categoryText = if cropItem.IsMutated
+				then "Mutated Harvest"
+				elseif cropItem.Category == "Crop" then "Harvest"
+				elseif cropItem.Category == "Forage" then "Forage"
+				elseif cropItem.Category == "Fish" then "Fish"
+				elseif cropItem.Category == "RareFind" then "Rare Find"
+				else cropItem.Category
+			local rarityText = if cropItem.Rarity then `{cropItem.Rarity} ` else ""
 
 			makeLabel(row, {
 				Size = UDim2.new(1, -80, 0, 16),
 				Position = UDim2.fromOffset(64, 31),
-				Text = `Unit value {unitPrice}c  ·  You have {owned}`,
-				TextColor3 = MUTED,
+				Text = `{rarityText}{categoryText}  ·  Unit value {unitPrice}c  ·  You have {owned}`,
+				TextColor3 = if cropItem.IsMutated then MUTATION elseif rarityColor then rarityColor else MUTED,
 				TextSize = 11,
 			})
 
@@ -1011,7 +1288,7 @@ local function refreshSell()
 	if shown == 0 then
 		makeLabel(ui.sellList, {
 			Size = UDim2.new(1, -12, 0, 70),
-			Text = "Your harvest basket is empty.\nPlant something and come back later.",
+			Text = "Nothing to sell yet.\nHarvest a crop, forage the trail, or catch a fish.",
 			TextColor3 = MUTED,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -1019,8 +1296,8 @@ local function refreshSell()
 		})
 	end
 
-	local total, count = getCropSaleSummary()
-	ui.sellAllButton.Text = if count > 0 then `Sell All Crops  ·  {total}c` else "Sell All Crops"
+	local total, count = getSellSummary()
+	ui.sellAllButton.Text = if count > 0 then `Sell All Goods  ·  {total}c` else "Sell All Goods"
 	ui.sellAllButton.BackgroundColor3 = if count > 0 then GOLD else Color3.fromRGB(201, 190, 172)
 	task.defer(function()
 		ui.sellList.CanvasPosition = scrollPosition
@@ -1229,6 +1506,879 @@ local function refreshShelter()
 	end)
 end
 
+local function styleJournalTabs(ui: UiRefs)
+	local tabs: { { Tab: Types.JournalTab, Button: TextButton } } = {
+		{ Tab = "Mountain", Button = ui.journalMountainTab },
+		{ Tab = "Coast", Button = ui.journalCoastTab },
+		{ Tab = "Fish", Button = ui.journalFishTab },
+	}
+	for _, entry in tabs do
+		local active = journalTab == entry.Tab
+		entry.Button.BackgroundColor3 = if active then SAGE else SAND
+		entry.Button.TextColor3 = if active then CREAM else CHARCOAL
+	end
+end
+
+local function refreshJournal()
+	local ui = getRefs()
+	clearGuiChildren(ui.journalList)
+	styleJournalTabs(ui)
+
+	local items = ItemsConfig.getJournalItems(journalTab)
+	for index, item in items do
+		local entry = snapshot.Journal[item.Id]
+		local discovered = entry ~= nil and entry.Count > 0
+		local rarityColor = ExplorationConfig.getRarityColor(item.Rarity)
+
+		local card = Instance.new("Frame")
+		card.Name = `JournalCard_{item.Id}`
+		card.Size = UDim2.fromOffset(230, 96)
+		card.LayoutOrder = index
+		card.BackgroundColor3 = if discovered
+			then rarityColor:Lerp(Color3.new(1, 1, 1), 0.88)
+			else Color3.fromRGB(238, 234, 225)
+		card.BorderSizePixel = 0
+		addCorner(card, 12)
+		addStroke(card, if discovered then rarityColor else Color3.fromRGB(220, 212, 198), if discovered then 2 else 1)
+		card.Parent = ui.journalList
+
+		if discovered then
+			makeIconBubble(card, item, 34, UDim2.fromOffset(10, 10))
+		else
+			local bubble = Instance.new("Frame")
+			bubble.Size = UDim2.fromOffset(34, 34)
+			bubble.Position = UDim2.fromOffset(10, 10)
+			bubble.BackgroundColor3 = Color3.fromRGB(218, 212, 200)
+			bubble.BorderSizePixel = 0
+			addCorner(bubble, 8)
+			bubble.Parent = card
+			makeLabel(bubble, {
+				Size = UDim2.fromScale(1, 1),
+				Text = "?",
+				TextColor3 = MUTED,
+				TextSize = 16,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+			})
+		end
+
+		makeLabel(card, {
+			Size = UDim2.new(1, -56, 0, 18),
+			Position = UDim2.fromOffset(52, 8),
+			Text = if discovered then item.DisplayName else "???",
+			TextColor3 = if discovered then CHARCOAL else MUTED,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+
+		if discovered then
+			addRarityPill(card, item, UDim2.fromOffset(52, 29), UDim2.fromOffset(64, 14))
+			makeLabel(card, {
+				Size = UDim2.fromOffset(100, 14),
+				Position = UDim2.fromOffset(122, 29),
+				Text = `{item.SellPrice or 0}c`,
+				TextColor3 = GOLD,
+				TextSize = 11,
+				Font = Enum.Font.GothamBold,
+			})
+			makeLabel(card, {
+				Size = UDim2.new(1, -56, 0, 14),
+				Position = UDim2.fromOffset(52, 50),
+				Text = `Found x{entry and entry.Count or 0}`,
+				TextColor3 = MUTED,
+				TextSize = 10,
+			})
+			makeLabel(card, {
+				Size = UDim2.new(1, -56, 0, 24),
+				Position = UDim2.fromOffset(52, 66),
+				Text = item.Description,
+				TextColor3 = MUTED,
+				TextSize = 9,
+				TextWrapped = true,
+				TextYAlignment = Enum.TextYAlignment.Top,
+			})
+		else
+			local hintTab: Types.JournalTab = item.JournalTab or "Mountain"
+			local hint = ExplorationConfig.BiomeHints[hintTab]
+			makeLabel(card, {
+				Size = UDim2.new(1, -56, 0, 48),
+				Position = UDim2.fromOffset(52, 30),
+				Text = hint,
+				TextColor3 = MUTED,
+				TextSize = 10,
+				TextWrapped = true,
+				TextYAlignment = Enum.TextYAlignment.Top,
+			})
+		end
+	end
+
+	local discovered, total = getJournalCompletion()
+	ui.journalCompletion.Text = `{discovered} / {total} discovered`
+end
+
+local function refreshTravel()
+	local ui = getRefs()
+	clearGuiChildren(ui.travelList)
+
+	for _, destination in TravelConfig.Destinations do
+		local accent = destination.AccentColor
+		local row = makeRow(ui.travelList, 84, destination.Order)
+		row.Name = `TravelCard_{destination.Id}`
+
+		local bubble = Instance.new("Frame")
+		bubble.Size = UDim2.fromOffset(52, 52)
+		bubble.Position = UDim2.fromOffset(14, 16)
+		bubble.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.78)
+		bubble.BorderSizePixel = 0
+		addCorner(bubble, 26)
+		addStroke(bubble, accent:Lerp(CREAM, 0.3), 1)
+		bubble.Parent = row
+
+		makeLabel(bubble, {
+			Size = UDim2.fromScale(1, 1),
+			Text = destination.Icon,
+			TextColor3 = accent:Lerp(CHARCOAL, 0.25),
+			TextSize = 21,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+		})
+
+		makeLabel(row, {
+			Size = UDim2.new(1, -210, 0, 22),
+			Position = UDim2.fromOffset(80, 14),
+			Text = destination.DisplayName,
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextColor3 = CHARCOAL,
+		})
+
+		makeLabel(row, {
+			Size = UDim2.new(1, -210, 0, 18),
+			Position = UDim2.fromOffset(80, 37),
+			Text = destination.Subtitle,
+			Font = Enum.Font.Gotham,
+			TextSize = 12,
+			TextColor3 = MUTED,
+		})
+
+		local go = makeButton(row, {
+			Position = UDim2.new(1, -16, 0, 25),
+			AnchorPoint = Vector2.new(1, 0),
+			Size = UDim2.fromOffset(104, 34),
+			BackgroundColor3 = accent,
+			Text = "TRAVEL",
+			TextColor3 = CREAM,
+			TextSize = 12,
+			ZIndex = 4,
+		})
+		addCorner(go, 9)
+		addHover(go, accent, accent:Lerp(CHARCOAL, 0.2))
+		go.Activated:Connect(function()
+			UIController.closePanel()
+			Net.fireServer(Net.Events.TeleportRequest, destination.Id)
+		end)
+	end
+end
+
+local function ownedCount(itemId: string): number
+	return snapshot.Inventory[itemId] or 0
+end
+
+local function materialLine(materials: { [string]: number }): string
+	local parts = {}
+	for itemId, needed in materials do
+		local item = ItemsConfig.get(itemId)
+		local name = if item then item.DisplayName else itemId
+		parts[#parts + 1] = `{name} {ownedCount(itemId)}/{needed}`
+	end
+	return table.concat(parts, "  ·  ")
+end
+
+local function refreshWorkshop()
+	local ui = getRefs()
+	clearGuiChildren(ui.workshopList)
+
+	for order, rawLine in ToolsConfig.lines() do
+		local line = rawLine :: any
+		local def = ToolsConfig.getTier(line, 1)
+		local current = toolsState and toolsState.Tiers and toolsState.Tiers[line] or 1
+		local tierDef = ToolsConfig.getTier(line, current)
+		local nextDef = ToolsConfig.nextTier(line, current)
+		local row = makeRow(ui.workshopList, 132, order)
+
+		makeLabel(row, {
+			Size = UDim2.new(1, -120, 0, 20),
+			Position = UDim2.fromOffset(16, 12),
+			Text = ToolsConfig.LineNames[line] or line,
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextColor3 = CHARCOAL,
+		})
+		makeLabel(row, {
+			Size = UDim2.new(1, -120, 0, 18),
+			Position = UDim2.fromOffset(16, 36),
+			Text = if tierDef then tierDef.Name else "",
+			Font = Enum.Font.Gotham,
+			TextSize = 13,
+			TextColor3 = SAGE,
+		})
+
+		local statText = ""
+		if tierDef then
+			if line == "WateringCan" then
+				statText = `{tierDef.WaterSpeedMultiplier}x speed · radius {tierDef.WaterRadius}`
+			elseif line == "FishingRod" then
+				statText = `{tierDef.LuckMultiplier}x luck · +{math.round((tierDef.SweetSpotBonus or 0) * 100)}% sweet spot`
+			else
+				statText = `{tierDef.LuckMultiplier}x luck · {math.round((tierDef.DoubleDropChance or 0) * 100)}% double drop`
+			end
+		end
+		makeLabel(row, {
+			Size = UDim2.new(1, -120, 0, 18),
+			Position = UDim2.fromOffset(16, 58),
+			Text = statText,
+			Font = Enum.Font.Gotham,
+			TextSize = 12,
+			TextColor3 = MUTED,
+		})
+
+		if nextDef then
+			makeLabel(row, {
+				Size = UDim2.new(1, -120, 0, 18),
+				Position = UDim2.fromOffset(16, 78),
+				Text = `Next: {nextDef.Name} · {nextDef.Cost} Coins`,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = GOLD,
+			})
+			makeLabel(row, {
+				Size = UDim2.new(1, -130, 0, 18),
+				Position = UDim2.fromOffset(16, 98),
+				Text = materialLine(nextDef.Materials),
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+			})
+
+			local canAfford = snapshot.Coins >= nextDef.Cost
+			local hasMats = true
+			for itemId, needed in nextDef.Materials do
+				if ownedCount(itemId) < needed then
+					hasMats = false
+				end
+			end
+			local button = makeButton(row, {
+				Position = UDim2.new(1, -16, 0, 48),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(92, 36),
+				BackgroundColor3 = if canAfford and hasMats then SAGE else SAND,
+				Text = "UPGRADE",
+				TextColor3 = if canAfford and hasMats then CREAM else MUTED,
+				TextSize = 11,
+				ZIndex = 4,
+			})
+			addCorner(button, 9)
+			addHover(button, if canAfford and hasMats then SAGE else SAND, if canAfford and hasMats then SAGE:Lerp(CHARCOAL, 0.18) else SAND)
+			button.Activated:Connect(function()
+				if canAfford and hasMats then
+					Net.fireServer(Net.Events.ToolUpgradeRequest, line)
+				else
+					showToast("You need more Coins or materials for that upgrade.", "error")
+				end
+			end)
+		else
+			local badge = makeLabel(row, {
+				Size = UDim2.fromOffset(90, 26),
+				Position = UDim2.new(1, -16, 0, 48),
+				AnchorPoint = Vector2.new(1, 0),
+				Text = "MAXED",
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextColor3 = CREAM,
+				BackgroundColor3 = GOLD,
+			})
+			addCorner(badge, 9)
+		end
+	end
+end
+
+local function refreshLand()
+	local ui = getRefs()
+	clearGuiChildren(ui.landList)
+
+	for order, zoneId in LandConfig.ZoneOrder do
+		local zone = LandConfig.getZone(zoneId)
+		if zone then
+		local unlocked = zonesState and zonesState.Unlocked and zonesState.Unlocked[zone.Id] == true
+		local row = makeRow(ui.landList, 136, order)
+		makeLabel(row, {
+			Size = UDim2.new(1, -120, 0, 20),
+			Position = UDim2.fromOffset(16, 12),
+			Text = zone.DisplayName,
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			TextColor3 = CHARCOAL,
+		})
+		makeLabel(row, {
+			Size = UDim2.new(1, -120, 0, 18),
+			Position = UDim2.fromOffset(16, 36),
+			Text = `+{zone.PlotCount} plots · {zone.Subtitle}`,
+			Font = Enum.Font.Gotham,
+			TextSize = 12,
+			TextColor3 = MUTED,
+		})
+		local materials = materialLine(zone.Materials)
+		makeLabel(row, {
+			Size = UDim2.new(1, -130, 0, 18),
+			Position = UDim2.fromOffset(16, 58),
+			Text = `{zone.Cost} Coins  ·  {materials}`,
+			Font = Enum.Font.GothamBold,
+			TextSize = 12,
+			TextColor3 = GOLD,
+		})
+		makeLabel(row, {
+			Size = UDim2.new(1, -130, 0, 18),
+			Position = UDim2.fromOffset(16, 80),
+			Text = if zone.GrowthMultiplier > 1 then `Grows {zone.GrowthMultiplier}x faster by the sea.` else "Sheltered terrace above the home farm.",
+			Font = Enum.Font.Gotham,
+			TextSize = 11,
+			TextColor3 = MUTED,
+		})
+
+		local hasMats = true
+		for itemId, needed in zone.Materials do
+			if ownedCount(itemId) < needed then
+				hasMats = false
+			end
+		end
+		local canClaim = snapshot.Coins >= zone.Cost and hasMats
+		local button = makeButton(row, {
+			Position = UDim2.new(1, -16, 0, 52),
+			AnchorPoint = Vector2.new(1, 0),
+			Size = UDim2.fromOffset(104, 36),
+			BackgroundColor3 = if unlocked then GOLD elseif canClaim then SAGE else SAND,
+			Text = if unlocked then "OWNED" else "CLAIM LAND",
+			TextColor3 = if unlocked or canClaim then CREAM else MUTED,
+			TextSize = 10,
+			ZIndex = 4,
+		})
+		addCorner(button, 9)
+		if not unlocked then
+			button.Activated:Connect(function()
+				if canClaim then
+					Net.fireServer(Net.Events.LandUnlockRequest, zone.Id)
+				else
+					showToast("You need more Coins or materials to claim this land.", "error")
+				end
+			end)
+		end
+		end
+	end
+end
+
+local function refreshMerchant()
+	local ui = getRefs()
+	clearGuiChildren(ui.merchantList)
+	local docked = merchantState and merchantState.Docked == true
+	local remaining = if merchantState and merchantState.DepartAt and merchantState.DepartAt > 0
+		then math.max(0, merchantState.DepartAt - os.time())
+		else 0
+	ui.merchantSubtitle.Text = if docked then `Departing in {formatGrowth(remaining)} · High demand today` else "The ferry is away. He returns soon."
+	ui.merchantSubtitle.TextColor3 = if docked then SAGE else MUTED
+
+	local rowIndex = 0
+	local tabRow = makeRow(ui.merchantList, 48, rowIndex)
+	rowIndex += 1
+	local demandTab = makeButton(tabRow, {
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.fromOffset(150, 32),
+		BackgroundColor3 = SAGE,
+		Text = "HIGH DEMAND",
+		TextColor3 = CREAM,
+		TextSize = 12,
+	})
+	local rareTab = makeButton(tabRow, {
+		Position = UDim2.fromOffset(170, 8),
+		Size = UDim2.fromOffset(140, 32),
+		BackgroundColor3 = SAGE,
+		Text = "RARE GOODS",
+		TextColor3 = CREAM,
+		TextSize = 12,
+	})
+	demandTab.BackgroundColor3 = if merchantTab == "Demand" then SAGE else SAND
+	demandTab.TextColor3 = if merchantTab == "Demand" then CREAM else MUTED
+	rareTab.BackgroundColor3 = if merchantTab == "Rare" then SAGE else SAND
+	rareTab.TextColor3 = if merchantTab == "Rare" then CREAM else MUTED
+	demandTab.Activated:Connect(function()
+		merchantTab = "Demand"
+		refreshMerchant()
+	end)
+	rareTab.Activated:Connect(function()
+		merchantTab = "Rare"
+		refreshMerchant()
+	end)
+
+	if not docked then
+		local away = makeRow(ui.merchantList, 80, rowIndex)
+		makeLabel(away, {
+			Size = UDim2.new(1, -32, 0, 40),
+			Position = UDim2.fromOffset(16, 20),
+			Text = "The Ferryman is away. Listen for the toast when he docks.",
+			Font = Enum.Font.Gotham,
+			TextSize = 13,
+			TextColor3 = MUTED,
+			TextWrapped = true,
+		})
+		return
+	end
+
+	if merchantTab == "Demand" then
+		local list = if merchantState and merchantState.Featured then merchantState.Featured else {}
+		if #list == 0 then
+			local empty = makeRow(ui.merchantList, 60, rowIndex)
+			makeLabel(empty, {
+				Size = UDim2.new(1, -32, 0, 30),
+				Position = UDim2.fromOffset(16, 15),
+				Text = "No featured goods this visit.",
+				Font = Enum.Font.Gotham,
+				TextSize = 13,
+				TextColor3 = MUTED,
+			})
+		end
+		for _, offer in list do
+			local row = makeRow(ui.merchantList, 76, rowIndex)
+			rowIndex += 1
+			makeLabel(row, {
+				Size = UDim2.new(1, -210, 0, 20),
+				Position = UDim2.fromOffset(16, 12),
+				Text = offer.DisplayName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextColor3 = CHARCOAL,
+			})
+			makeLabel(row, {
+				Size = UDim2.new(1, -210, 0, 18),
+				Position = UDim2.fromOffset(16, 36),
+				Text = `You have {ownedCount(offer.ItemId)} · base {offer.BasePrice} Coins`,
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+			})
+			local pill = makeLabel(row, {
+				Size = UDim2.fromOffset(78, 22),
+				Position = UDim2.fromOffset(16, 54),
+				Text = `{offer.Multiplier}x`,
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextColor3 = CREAM,
+				BackgroundColor3 = GOLD,
+			})
+			addCorner(pill, 8)
+			makeLabel(row, {
+				Size = UDim2.fromOffset(90, 22),
+				Position = UDim2.fromOffset(100, 54),
+				Text = `{offer.Price} ea`,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = CHARCOAL,
+			})
+			local sell = makeButton(row, {
+				Position = UDim2.new(1, -16, 0, 20),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(84, 34),
+				BackgroundColor3 = SAGE,
+				Text = "SELL 1",
+				TextColor3 = CREAM,
+				TextSize = 11,
+				ZIndex = 4,
+			})
+			addCorner(sell, 9)
+			addHover(sell, SAGE, SAGE:Lerp(CHARCOAL, 0.18))
+			sell.Activated:Connect(function()
+				Net.fireServer(Net.Events.MerchantSell, offer.ItemId, 1)
+			end)
+		end
+		local sellAllRow = makeRow(ui.merchantList, 54, rowIndex)
+		rowIndex += 1
+		local sellAll = makeButton(sellAllRow, {
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 38),
+			BackgroundColor3 = GOLD,
+			Text = "SELL ALL FEATURED GOODS",
+			TextColor3 = CREAM,
+			TextSize = 12,
+			ZIndex = 4,
+		})
+		sellAll.Activated:Connect(function()
+			Net.fireServer(Net.Events.MerchantSellAll)
+		end)
+	else
+		local list = if merchantState and merchantState.Rare then merchantState.Rare else {}
+		for _, offer in list do
+			local row = makeRow(ui.merchantList, 80, rowIndex)
+			rowIndex += 1
+			local item = ItemsConfig.get(offer.ItemId)
+			makeLabel(row, {
+				Size = UDim2.new(1, -210, 0, 20),
+				Position = UDim2.fromOffset(16, 12),
+				Text = offer.DisplayName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextColor3 = CHARCOAL,
+			})
+			makeLabel(row, {
+				Size = UDim2.new(1, -210, 0, 36),
+				Position = UDim2.fromOffset(16, 34),
+				Text = if item then item.Description else "Ferryman exclusive",
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+			})
+			makeLabel(row, {
+				Size = UDim2.fromOffset(130, 18),
+				Position = UDim2.fromOffset(16, 58),
+				Text = `{offer.Price} Coins · {offer.Remaining}/{offer.StockLimit} left`,
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextColor3 = GOLD,
+			})
+			local buy = makeButton(row, {
+				Position = UDim2.new(1, -16, 0, 24),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(84, 34),
+				BackgroundColor3 = if offer.Remaining > 0 then SAGE else SAND,
+				Text = if offer.Remaining > 0 then "BUY" else "SOLD",
+				TextColor3 = if offer.Remaining > 0 then CREAM else MUTED,
+				TextSize = 11,
+				ZIndex = 4,
+			})
+			addCorner(buy, 9)
+			buy.Activated:Connect(function()
+				Net.fireServer(Net.Events.MerchantBuy, offer.ItemId)
+			end)
+		end
+	end
+end
+
+local function refreshSocial()
+	local ui = getRefs()
+	clearGuiChildren(ui.socialList)
+
+	local state: Types.SocialState = socialState or {
+		Neighbors = {},
+		Privacy = snapshot.Settings.Privacy,
+		VisitingUserId = nil,
+		VisitingName = nil,
+		GuestbookOwnerUserId = player.UserId,
+		GuestbookOwnerName = player.DisplayName,
+		Guestbook = {},
+		CanSign = false,
+		IsOwnGuestbook = true,
+	}
+
+	local rowIndex = 0
+	local tabRow = makeRow(ui.socialList, 48, rowIndex)
+	rowIndex += 1
+
+	local function styleTab(button: TextButton, active: boolean)
+		button.BackgroundColor3 = if active then SAGE else SAND
+		button.TextColor3 = if active then CREAM else MUTED
+	end
+
+	local neighborsTab = makeButton(tabRow, {
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.fromOffset(112, 32),
+		Text = "NEIGHBORS",
+		TextSize = 11,
+	})
+	local guestbookTab = makeButton(tabRow, {
+		Position = UDim2.fromOffset(132, 8),
+		Size = UDim2.fromOffset(120, 32),
+		Text = "GUESTBOOK",
+		TextSize = 11,
+	})
+	local privacyTab = makeButton(tabRow, {
+		Position = UDim2.fromOffset(260, 8),
+		Size = UDim2.fromOffset(100, 32),
+		Text = "PRIVACY",
+		TextSize = 11,
+	})
+	styleTab(neighborsTab, socialTab == "Neighbors")
+	styleTab(guestbookTab, socialTab == "Guestbook")
+	styleTab(privacyTab, socialTab == "Privacy")
+	neighborsTab.Activated:Connect(function()
+		socialTab = "Neighbors"
+		refreshSocial()
+	end)
+	guestbookTab.Activated:Connect(function()
+		socialTab = "Guestbook"
+		refreshSocial()
+	end)
+	privacyTab.Activated:Connect(function()
+		socialTab = "Privacy"
+		refreshSocial()
+	end)
+
+	if state.VisitingUserId and state.VisitingName then
+		local banner = makeRow(ui.socialList, 48, rowIndex)
+		rowIndex += 1
+		makeLabel(banner, {
+			Size = UDim2.new(1, -170, 0, 30),
+			Position = UDim2.fromOffset(16, 9),
+			Text = `Visiting {state.VisitingName}'s shelter`,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = SAGE_DARK,
+		})
+		local leave = makeButton(banner, {
+			Position = UDim2.new(1, -16, 0, 7),
+			AnchorPoint = Vector2.new(1, 0),
+			Size = UDim2.fromOffset(120, 32),
+			BackgroundColor3 = BRICK,
+			Text = "RETURN HOME",
+			TextSize = 10,
+			ZIndex = 4,
+		})
+		addCorner(leave, 9)
+		leave.Activated:Connect(function()
+			Net.fireServer(Net.Events.LeaveVisit)
+		end)
+	end
+
+	if socialTab == "Neighbors" then
+		if #state.Neighbors == 0 then
+			local empty = makeRow(ui.socialList, 70, rowIndex)
+			makeLabel(empty, {
+				Size = UDim2.new(1, -32, 0, 40),
+				Position = UDim2.fromOffset(16, 15),
+				Text = "No other homesteaders are in the cove right now. Invite a friend to join you!",
+				Font = Enum.Font.Gotham,
+				TextSize = 13,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+			})
+			return
+		end
+
+		for _, neighbor in state.Neighbors do
+			local row = makeRow(ui.socialList, 86, rowIndex)
+			rowIndex += 1
+			makeLabel(row, {
+				Size = UDim2.new(1, -180, 0, 20),
+				Position = UDim2.fromOffset(16, 10),
+				Text = neighbor.DisplayName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 15,
+				TextColor3 = CHARCOAL,
+			})
+			local serenity = if neighbor.SerenityTier > 0
+				then ` · {neighbor.SerenityTierName}`
+				else " · Restless"
+			makeLabel(row, {
+				Size = UDim2.new(1, -180, 0, 18),
+				Position = UDim2.fromOffset(16, 33),
+				Text = `Comfort {neighbor.Comfort}{serenity} · {neighbor.Privacy}`,
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+			})
+			local hosting = if neighbor.VisitingName then ` · hosting {neighbor.VisitingName}` else ""
+			makeLabel(row, {
+				Size = UDim2.new(1, -180, 0, 18),
+				Position = UDim2.fromOffset(16, 54),
+				Text = if neighbor.CanVisit then `Open to visitors{hosting}` else `Visits closed{hosting}`,
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = if neighbor.CanVisit then SAGE else MUTED,
+			})
+
+			local visitingHere = state.VisitingUserId == neighbor.UserId
+			local buttonText = if visitingHere then "LEAVE" elseif neighbor.CanVisit then "VISIT" else "PRIVATE"
+			local visit = makeButton(row, {
+				Position = UDim2.new(1, -16, 0, 24),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(108, 36),
+				BackgroundColor3 = if visitingHere then BRICK elseif neighbor.CanVisit then SAGE else SAND,
+				Text = buttonText,
+				TextColor3 = if visitingHere or neighbor.CanVisit then CREAM else MUTED,
+				TextSize = 10,
+				ZIndex = 4,
+			})
+			addCorner(visit, 9)
+			visit.Activated:Connect(function()
+				if visitingHere then
+					Net.fireServer(Net.Events.LeaveVisit)
+				elseif neighbor.CanVisit then
+					Net.fireServer(Net.Events.VisitRequest, neighbor.UserId)
+				end
+			end)
+		end
+	elseif socialTab == "Guestbook" then
+		local header = makeRow(ui.socialList, 44, rowIndex)
+		rowIndex += 1
+		makeLabel(header, {
+			Size = UDim2.new(1, -32, 0, 28),
+			Position = UDim2.fromOffset(16, 8),
+			Text = if state.IsOwnGuestbook
+				then "Your guestbook · notes from visitors"
+				else `{state.GuestbookOwnerName or "Neighbor"}'s guestbook`,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = CHARCOAL,
+		})
+
+		if state.CanSign then
+			local inputRow = makeRow(ui.socialList, 70, rowIndex)
+			rowIndex += 1
+			local input = Instance.new("TextBox")
+			input.Size = UDim2.new(1, -150, 0, 48)
+			input.Position = UDim2.fromOffset(14, 11)
+			input.BackgroundColor3 = CREAM
+			input.BorderSizePixel = 0
+			input.Font = Enum.Font.Gotham
+			input.Text = ""
+			input.PlaceholderText = "Leave a warm note..."
+			input.PlaceholderColor3 = MUTED
+			input.TextColor3 = CHARCOAL
+			input.TextSize = 13
+			input.TextWrapped = true
+			input.TextXAlignment = Enum.TextXAlignment.Left
+			input.TextYAlignment = Enum.TextYAlignment.Top
+			input.ClearTextOnFocus = false
+			addCorner(input, 10)
+			addStroke(input, SAND, 1)
+			input.Parent = inputRow
+
+			local sign = makeButton(inputRow, {
+				Position = UDim2.new(1, -16, 0, 18),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(110, 34),
+				BackgroundColor3 = SAGE,
+				Text = "SIGN",
+				TextSize = 11,
+				ZIndex = 4,
+			})
+			addCorner(sign, 9)
+			sign.Activated:Connect(function()
+				Net.fireServer(Net.Events.GuestbookSign, input.Text)
+			end)
+		elseif state.IsOwnGuestbook then
+			local hint = makeRow(ui.socialList, 44, rowIndex)
+			rowIndex += 1
+			makeLabel(hint, {
+				Size = UDim2.new(1, -32, 0, 26),
+				Position = UDim2.fromOffset(16, 8),
+				Text = "Visitors can sign this book when they come to call.",
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+			})
+		end
+
+		local entries: { Types.GuestbookEntry } = {}
+		for _, entry in state.Guestbook do
+			table.insert(entries, entry)
+		end
+		table.sort(entries, function(a: Types.GuestbookEntry, b: Types.GuestbookEntry): boolean
+			return a.CreatedAt > b.CreatedAt
+		end)
+
+		if #entries == 0 then
+			local empty = makeRow(ui.socialList, 60, rowIndex)
+			makeLabel(empty, {
+				Size = UDim2.new(1, -32, 0, 36),
+				Position = UDim2.fromOffset(16, 12),
+				Text = "The pages are still blank. A kind note would be lovely.",
+				Font = Enum.Font.Gotham,
+				TextSize = 12,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+			})
+			return
+		end
+
+		for _, entry in entries do
+			local row = makeRow(ui.socialList, 82, rowIndex)
+			rowIndex += 1
+			makeLabel(row, {
+				Size = UDim2.new(1, -150, 0, 18),
+				Position = UDim2.fromOffset(16, 8),
+				Text = entry.AuthorName,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = SAGE_DARK,
+			})
+			makeLabel(row, {
+				Size = UDim2.fromOffset(100, 18),
+				Position = UDim2.new(1, -16, 0, 8),
+				AnchorPoint = Vector2.new(1, 0),
+				Text = formatAgo(entry.CreatedAt),
+				Font = Enum.Font.Gotham,
+				TextSize = 10,
+				TextColor3 = MUTED,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			})
+			makeLabel(row, {
+				Size = UDim2.new(1, -32, 0, 48),
+				Position = UDim2.fromOffset(16, 28),
+				Text = entry.Message,
+				Font = Enum.Font.Gotham,
+				TextSize = 12,
+				TextColor3 = CHARCOAL,
+				TextWrapped = true,
+			})
+		end
+	else
+		local current = makeRow(ui.socialList, 58, rowIndex)
+		rowIndex += 1
+		makeLabel(current, {
+			Size = UDim2.new(1, -32, 0, 32),
+			Position = UDim2.fromOffset(16, 12),
+			Text = `Who may visit your shelter? Currently: {state.Privacy}`,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = CHARCOAL,
+		})
+
+		local options = {
+			{ Id = "Everyone", Label = "EVERYONE", Detail = "Any homesteader in the cove may drop by." },
+			{ Id = "Friends", Label = "FRIENDS", Detail = "Only Roblox friends can visit." },
+			{ Id = "Nobody", Label = "NOBODY", Detail = "Your gate is closed. Neighbours see a private sign." },
+		}
+		for _, option in options do
+			local row = makeRow(ui.socialList, 74, rowIndex)
+			rowIndex += 1
+			local selected = state.Privacy == option.Id
+			local button = makeButton(row, {
+				Position = UDim2.fromOffset(14, 14),
+				Size = UDim2.fromOffset(120, 34),
+				BackgroundColor3 = if selected then SAGE else SAND,
+				Text = option.Label,
+				TextColor3 = if selected then CREAM else MUTED,
+				TextSize = 10,
+				ZIndex = 4,
+			})
+			addCorner(button, 9)
+			button.Activated:Connect(function()
+				Net.fireServer(Net.Events.SetPrivacy, option.Id)
+			end)
+			makeLabel(row, {
+				Size = UDim2.new(1, -160, 0, 40),
+				Position = UDim2.fromOffset(146, 12),
+				Text = option.Detail,
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+			})
+		end
+	end
+end
+
 local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 	local panel = Instance.new("Frame")
 	panel.Name = "Satchel"
@@ -1375,7 +2525,21 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 	return panel, slots, capacity
 end
 
-local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue, TextLabel, TextButton)
+local function buildHud(screenGui: ScreenGui): (
+	TextLabel,
+	NumberValue,
+	TextLabel,
+	TextButton,
+	TextButton,
+	Frame,
+	TextButton,
+	TextLabel,
+	TextLabel,
+	TextLabel,
+	Frame,
+	TextLabel,
+	TextButton
+)
 	local hud = Instance.new("Frame")
 	hud.Name = "CoinHud"
 	hud.AnchorPoint = Vector2.new(1, 0)
@@ -1480,6 +2644,52 @@ local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue, TextLabe
 		TextColor3 = CHARCOAL,
 	})
 
+	local weatherChip = Instance.new("Frame")
+	weatherChip.Name = "WeatherHud"
+	weatherChip.Position = UDim2.fromOffset(22, 20)
+	weatherChip.Size = UDim2.fromOffset(188, 62)
+	weatherChip.BackgroundColor3 = CREAM
+	weatherChip.BackgroundTransparency = 0.02
+	weatherChip.BorderSizePixel = 0
+	weatherChip.ZIndex = 5
+	addCorner(weatherChip, 18)
+	addStroke(weatherChip, SAND, 1)
+	weatherChip.Parent = screenGui
+
+	local weatherDot = Instance.new("Frame")
+	weatherDot.Size = UDim2.fromOffset(26, 26)
+	weatherDot.Position = UDim2.fromOffset(10, 8)
+	weatherDot.BackgroundColor3 = GOLD
+	weatherDot.BorderSizePixel = 0
+	addCorner(weatherDot, 13)
+	weatherDot.Parent = weatherChip
+	makeLabel(weatherDot, {
+		Size = UDim2.fromScale(1, 1),
+		Text = "S",
+		TextColor3 = CREAM,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+
+	local weatherLabel = makeLabel(weatherChip, {
+		Size = UDim2.fromOffset(130, 24),
+		Position = UDim2.fromOffset(44, 6),
+		Text = "8:00 AM",
+		TextSize = 17,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = CHARCOAL,
+	})
+	local weatherDetail = makeLabel(weatherChip, {
+		Size = UDim2.new(1, -52, 0, 18),
+		Position = UDim2.fromOffset(44, 30),
+		Text = "Clear · Morning",
+		TextSize = 11,
+		Font = Enum.Font.GothamMedium,
+		TextColor3 = MUTED,
+	})
+
 	local buildButton = makeButton(screenGui, {
 		Name = "BuildButton",
 		AnchorPoint = Vector2.new(1, 0),
@@ -1500,7 +2710,155 @@ local function buildHud(screenGui: ScreenGui): (TextLabel, NumberValue, TextLabe
 		end
 	end)
 
-	return valueLabel, displayed, comfortValue, buildButton
+	local journalButton = makeButton(screenGui, {
+		Name = "JournalButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -22, 0, 180),
+		Size = UDim2.fromOffset(176, 38),
+		BackgroundColor3 = CREAM,
+		Text = "JOURNAL [J]  0/12",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 5,
+	})
+	addCorner(journalButton, 12)
+	addStroke(journalButton, SAND, 1)
+	journalButton.Activated:Connect(function()
+		local ui = getRefs()
+		if modalOpen and ui.journalPanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Journal")
+		end
+	end)
+
+	local journalBadge = Instance.new("Frame")
+	journalBadge.Name = "JournalBadge"
+	journalBadge.AnchorPoint = Vector2.new(1, 0)
+	journalBadge.Position = UDim2.new(1, -4, 0, -4)
+	journalBadge.Size = UDim2.fromOffset(12, 12)
+	journalBadge.BackgroundColor3 = GOLD
+	journalBadge.BorderSizePixel = 0
+	journalBadge.Visible = false
+	journalBadge.ZIndex = 6
+	addCorner(journalBadge, 6)
+	journalBadge.Parent = journalButton
+
+	local travelButton = makeButton(screenGui, {
+		Name = "TravelButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -22, 0, 224),
+		Size = UDim2.fromOffset(176, 38),
+		BackgroundColor3 = CREAM,
+		Text = "TRAVEL [T]",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 5,
+	})
+	addCorner(travelButton, 12)
+	addStroke(travelButton, SAND, 1)
+	travelButton.Activated:Connect(function()
+		local ui = getRefs()
+		if modalOpen and ui.travelPanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Travel")
+		end
+	end)
+
+	local serenity = Instance.new("Frame")
+	serenity.Name = "SerenityHud"
+	serenity.AnchorPoint = Vector2.new(1, 0)
+	serenity.Position = UDim2.new(1, -22, 0, 312)
+	serenity.Size = UDim2.fromOffset(176, 58)
+	serenity.BackgroundColor3 = CREAM
+	serenity.BackgroundTransparency = 0.02
+	serenity.BorderSizePixel = 0
+	serenity.ZIndex = 5
+	addCorner(serenity, 16)
+	addStroke(serenity, SAND, 1)
+	serenity.Parent = screenGui
+
+	makeLabel(serenity, {
+		Size = UDim2.fromOffset(100, 12),
+		Position = UDim2.fromOffset(12, 7),
+		Text = "SERENITY",
+		TextSize = 9,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = MUTED,
+	})
+	local serenityValue = makeLabel(serenity, {
+		Size = UDim2.fromOffset(80, 18),
+		Position = UDim2.new(1, -12, 0, 4),
+		AnchorPoint = Vector2.new(1, 0),
+		Text = "0%",
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = CHARCOAL,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+
+	local serenityTrack = Instance.new("Frame")
+	serenityTrack.Size = UDim2.new(1, -24, 0, 8)
+	serenityTrack.Position = UDim2.fromOffset(12, 26)
+	serenityTrack.BackgroundColor3 = SAND
+	serenityTrack.BorderSizePixel = 0
+	addCorner(serenityTrack, 4)
+	serenityTrack.ClipsDescendants = true
+	serenityTrack.Parent = serenity
+
+	local serenityFill = Instance.new("Frame")
+	serenityFill.Name = "Fill"
+	serenityFill.Size = UDim2.new(0, 0, 1, 0)
+	serenityFill.BackgroundColor3 = SAGE
+	serenityFill.BorderSizePixel = 0
+	addCorner(serenityFill, 4)
+	serenityFill.Parent = serenityTrack
+
+	local serenityHint = makeLabel(serenity, {
+		Size = UDim2.new(1, -24, 0, 14),
+		Position = UDim2.fromOffset(12, 38),
+		Text = "Rest at your shelter",
+		TextSize = 10,
+		Font = Enum.Font.GothamMedium,
+		TextColor3 = MUTED,
+	})
+
+	local socialButton = makeButton(screenGui, {
+		Name = "SocialButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -22, 0, 378),
+		Size = UDim2.fromOffset(176, 38),
+		BackgroundColor3 = CREAM,
+		Text = "SOCIAL [V]",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 5,
+	})
+	addCorner(socialButton, 12)
+	addStroke(socialButton, SAND, 1)
+	socialButton.Activated:Connect(function()
+		local ui = getRefs()
+		if modalOpen and ui.socialPanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Social")
+		end
+	end)
+
+	return valueLabel,
+		displayed,
+		comfortValue,
+		buildButton,
+		journalButton,
+		journalBadge,
+		travelButton,
+		weatherLabel,
+		weatherDetail,
+		serenityValue,
+		serenityFill,
+		serenityHint,
+		socialButton
 end
 
 local function buildToastContainer(screenGui: ScreenGui): Frame
@@ -1534,7 +2892,40 @@ local function buildUi(): UiRefs
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
-	local coinsValue, displayedCoins, comfortValue, buildButton = buildHud(screenGui)
+	local coinsValue,
+		displayedCoins,
+		comfortValue,
+		buildButton,
+		journalButton,
+		journalBadge,
+		travelButton,
+		weatherLabel,
+		weatherDetail,
+		serenityValue,
+		serenityFill,
+		serenityHint,
+		socialButton = buildHud(screenGui)
+	local workshopButton = makeButton(screenGui, {
+		Name = "WorkshopButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -22, 0, 268),
+		Size = UDim2.fromOffset(176, 38),
+		BackgroundColor3 = CREAM,
+		Text = "WORKSHOP [U]",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 5,
+	})
+	addCorner(workshopButton, 12)
+	addStroke(workshopButton, SAND, 1)
+	workshopButton.Activated:Connect(function()
+		local ui = getRefs()
+		if modalOpen and ui.workshopPanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Workshop")
+		end
+	end)
 	local satchelPanel, slots, selectedLabel = buildHotbar(screenGui)
 	local buildBar, buildSlots, buildCapacityLabel = buildBuildBar(screenGui)
 	local toastContainer = buildToastContainer(screenGui)
@@ -1563,10 +2954,110 @@ local function buildUi(): UiRefs
 	end)
 
 	local shopPanel, shopList = makePanel(modal, "Seeds & Starts", "Plant something and let the cove do the rest.", 450)
-	local sellPanel, sellList = makePanel(modal, "Selling Stand", "Fresh harvests, fair prices.", 384)
+	local sellPanel, sellList = makePanel(modal, "Selling Stand", "Harvests, finds, and fair prices.", 384)
 	local shelterPanel, shelterList = makePanel(modal, "Carpentry & Shelter", "Furnish your yard and grow your home.", 386)
 	shelterList.Position = UDim2.fromOffset(20, 126)
 	shelterList.Size = UDim2.new(1, -40, 0, 386)
+
+	local journalPanel, journalList = makePanel(modal, "Discovery Journal", "Every find tells a story.", 360)
+	journalList.Position = UDim2.fromOffset(20, 126)
+	journalList.Size = UDim2.new(1, -40, 0, 360)
+	local journalListLayout = journalList:FindFirstChildOfClass("UIListLayout")
+	if journalListLayout then
+		journalListLayout:Destroy()
+	end
+	local journalGrid = Instance.new("UIGridLayout")
+	journalGrid.CellSize = UDim2.fromOffset(230, 96)
+	journalGrid.CellPadding = UDim2.fromOffset(8, 8)
+	journalGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	journalGrid.Parent = journalList
+
+	local journalCompletion = makeLabel(journalPanel, {
+		Size = UDim2.fromOffset(220, 18),
+		Position = UDim2.new(1, -20, 0, 58),
+		AnchorPoint = Vector2.new(1, 0),
+		Text = "0 / 12 discovered",
+		TextColor3 = MUTED,
+		TextSize = 12,
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+
+	local journalMountainTab = makeButton(journalPanel, {
+		Size = UDim2.fromOffset(110, 30),
+		Position = UDim2.fromOffset(20, 84),
+		BackgroundColor3 = SAGE,
+		Text = "Mountain",
+		TextColor3 = CREAM,
+		TextSize = 12,
+		ZIndex = 3,
+	})
+	addCorner(journalMountainTab, 8)
+	journalMountainTab.Activated:Connect(function()
+		journalTab = "Mountain"
+		refreshJournal()
+	end)
+
+	local journalCoastTab = makeButton(journalPanel, {
+		Size = UDim2.fromOffset(110, 30),
+		Position = UDim2.fromOffset(138, 84),
+		BackgroundColor3 = SAND,
+		Text = "Coast",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 3,
+	})
+	addCorner(journalCoastTab, 8)
+	journalCoastTab.Activated:Connect(function()
+		journalTab = "Coast"
+		refreshJournal()
+	end)
+
+	local journalFishTab = makeButton(journalPanel, {
+		Size = UDim2.fromOffset(110, 30),
+		Position = UDim2.fromOffset(256, 84),
+		BackgroundColor3 = SAND,
+		Text = "Fish",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		ZIndex = 3,
+	})
+	addCorner(journalFishTab, 8)
+	journalFishTab.Activated:Connect(function()
+		journalTab = "Fish"
+		refreshJournal()
+	end)
+
+	local travelPanel, travelList = makePanel(modal, "Fast Travel", "Pick a place and the cove will carry you there.", 380)
+	travelPanel.Size = UDim2.fromOffset(520, 500)
+	travelList.Size = UDim2.new(1, -40, 0, 380)
+
+	local workshopPanel, workshopList = makePanel(modal, "Workshop", "Upgrade your tools with Coins and rare finds.", 380)
+	workshopPanel.Size = UDim2.fromOffset(560, 500)
+	workshopList.Size = UDim2.new(1, -40, 0, 380)
+
+	local landPanel, landList = makePanel(modal, "Land Deeds", "Claim scenic plots beyond the home farm.", 400)
+	landPanel.Size = UDim2.fromOffset(560, 510)
+	landList.Size = UDim2.new(1, -40, 0, 400)
+
+	local merchantPanel, merchantList = makePanel(modal, "Traveling Ferryman", "The ferry is away. He returns soon.", 400)
+	merchantPanel.Size = UDim2.fromOffset(580, 520)
+	merchantList.Size = UDim2.new(1, -40, 0, 380)
+	local merchantSubtitle = merchantPanel:FindFirstChild("Subtitle")
+	if merchantSubtitle and merchantSubtitle:IsA("TextLabel") then
+		merchantSubtitle.Text = "The ferry is away. He returns soon."
+	else
+		merchantSubtitle = nil
+	end
+
+	local socialPanel, socialList = makePanel(
+		modal,
+		"Neighbors & Guestbook",
+		"Visit a nearby shelter, trade notes, and choose who may call.",
+		410
+	)
+	socialPanel.Size = UDim2.fromOffset(620, 560)
+	socialList.Size = UDim2.new(1, -40, 0, 410)
 
 	local furnitureTab = makeButton(shelterPanel, {
 		Size = UDim2.fromOffset(150, 30),
@@ -1602,7 +3093,7 @@ local function buildUi(): UiRefs
 		Position = UDim2.new(0, 20, 1, -72),
 		Size = UDim2.new(1, -40, 0, 50),
 		BackgroundColor3 = GOLD,
-		Text = "Sell All Crops",
+		Text = "Sell All Goods",
 		TextColor3 = CREAM,
 		TextSize = 15,
 		ZIndex = 3,
@@ -1636,7 +3127,34 @@ local function buildUi(): UiRefs
 		shelterUpgradeTab = upgradeTab,
 		sellAllButton = sellAllButton,
 		toasts = toastContainer,
-	}
+		journalButton = journalButton,
+		journalBadge = journalBadge,
+		journalPanel = journalPanel,
+		journalList = journalList,
+		journalCompletion = journalCompletion,
+		journalMountainTab = journalMountainTab,
+		journalCoastTab = journalCoastTab,
+		journalFishTab = journalFishTab,
+		travelButton = travelButton,
+		travelPanel = travelPanel,
+		travelList = travelList,
+		workshopButton = workshopButton,
+		workshopPanel = workshopPanel,
+		workshopList = workshopList,
+		landPanel = landPanel,
+		landList = landList,
+		merchantPanel = merchantPanel,
+		merchantList = merchantList,
+		merchantSubtitle = merchantSubtitle,
+		socialButton = socialButton,
+		socialPanel = socialPanel,
+		socialList = socialList,
+		weatherLabel = weatherLabel,
+		weatherDetail = weatherDetail,
+		serenityValue = serenityValue,
+		serenityFill = serenityFill,
+		serenityHint = serenityHint,
+	} :: UiRefs
 end
 
 local function applyShelterState(state: Types.ShelterState)
@@ -1660,14 +3178,34 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 		Inventory = nextSnapshot.Inventory or {},
 		Plots = nextSnapshot.Plots or {},
 		Shelter = nextSnapshot.Shelter or defaultShelterState(),
+		Journal = nextSnapshot.Journal or {},
+		Tools = nextSnapshot.Tools or {},
+		UnlockedZones = nextSnapshot.UnlockedZones or {},
+		Settings = nextSnapshot.Settings or { Privacy = "Everyone" },
+		Guestbook = nextSnapshot.Guestbook or {},
 	}
+	toolsState = { Tiers = snapshot.Tools }
+	zonesState = { Unlocked = snapshot.UnlockedZones }
 	ensureSelection()
 	setCoins(snapshot.Coins, animateCoins)
 	refreshHotbar()
 	applyShelterState(snapshot.Shelter)
+	updateJournalHud()
 	if modalOpen then
 		refreshShop()
 		refreshSell()
+		if refs and getRefs().journalPanel.Visible then
+			refreshJournal()
+		end
+		if refs and getRefs().workshopPanel.Visible then
+			refreshWorkshop()
+		end
+		if refs and getRefs().landPanel.Visible then
+			refreshLand()
+		end
+		if refs and getRefs().socialPanel.Visible then
+			refreshSocial()
+		end
 	end
 end
 
@@ -1686,6 +3224,19 @@ function UIController.start()
 	refreshHotbar()
 	refreshShop()
 	refreshSell()
+	refreshJournal()
+	updateJournalHud()
+	updateAtmosphereHud()
+	updateSerenityHud(nil)
+
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if refs then
+				updateAtmosphereHud()
+			end
+		end
+	end)
 
 	Net.on(Net.Events.DataSync, function(incoming: any)
 		if typeof(incoming) == "table" then
@@ -1705,6 +3256,15 @@ function UIController.start()
 			if refs and getRefs().shelterPanel.Visible then
 				refreshShelter()
 			end
+			if refs and getRefs().workshopPanel.Visible then
+				refreshWorkshop()
+			end
+			if refs and getRefs().landPanel.Visible then
+				refreshLand()
+			end
+			if refs and getRefs().merchantPanel.Visible then
+				refreshMerchant()
+			end
 		end
 	end)
 
@@ -1722,6 +3282,15 @@ function UIController.start()
 			refreshSell()
 			if refs and getRefs().shelterPanel.Visible then
 				refreshShelter()
+			end
+			if refs and getRefs().workshopPanel.Visible then
+				refreshWorkshop()
+			end
+			if refs and getRefs().landPanel.Visible then
+				refreshLand()
+			end
+			if refs and getRefs().merchantPanel.Visible then
+				refreshMerchant()
 			end
 		end
 	end)
@@ -1743,6 +3312,132 @@ function UIController.start()
 		end
 	end)
 
+	Net.on(Net.Events.JournalSync, function(journal: any)
+		if typeof(journal) ~= "table" then
+			return
+		end
+		snapshot.Journal = journal :: Types.JournalData
+		updateJournalHud()
+		if modalOpen and getRefs().journalPanel.Visible then
+			refreshJournal()
+		end
+	end)
+
+	Net.on(Net.Events.DiscoveryUnlocked, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		journalUnread = not (modalOpen and getRefs().journalPanel.Visible)
+		updateJournalHud()
+		showDiscoveryBanner(payload :: { [string]: any })
+		if modalOpen and getRefs().journalPanel.Visible then
+			refreshJournal()
+		end
+	end)
+
+	Net.on(Net.Events.ToolsSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		toolsState = payload
+		snapshot.Tools = payload.Tiers or snapshot.Tools
+		if modalOpen and getRefs().workshopPanel.Visible then
+			refreshWorkshop()
+		end
+	end)
+
+	Net.on(Net.Events.ZonesSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		zonesState = payload
+		snapshot.UnlockedZones = payload.Unlocked or snapshot.UnlockedZones
+		if modalOpen and getRefs().landPanel.Visible then
+			refreshLand()
+		end
+	end)
+
+	Net.on(Net.Events.MerchantStateSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		merchantState = payload
+		local ui = getRefs()
+		if modalOpen and ui.merchantPanel.Visible then
+			if payload.Docked then
+				refreshMerchant()
+			else
+				UIController.closePanel()
+				showToast("The Ferryman has departed.", "info")
+			end
+		end
+	end)
+
+	Net.on(Net.Events.AtmosphereSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		atmosphereState = payload :: Types.AtmosphereState
+		atmosphereClockAtReceive = if typeof(payload.Clock) == "number" then payload.Clock else AtmosphereConfig.StartClock
+		atmosphereReceivedAt = os.clock()
+		updateAtmosphereHud()
+	end)
+
+	Net.on(Net.Events.WeatherChanged, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		atmosphereState = payload :: Types.AtmosphereState
+		atmosphereClockAtReceive = if typeof(payload.Clock) == "number" then payload.Clock else AtmosphereConfig.StartClock
+		atmosphereReceivedAt = os.clock()
+		updateAtmosphereHud()
+	end)
+
+	Net.on(Net.Events.SerenitySync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		updateSerenityHud(payload :: Types.SerenityState)
+	end)
+
+	Net.on(Net.Events.SocialSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		socialState = payload :: Types.SocialState
+		local state = payload :: Types.SocialState
+		local ui = getRefs()
+		if state.VisitingUserId then
+			ui.socialButton.Text = "VISITING [V]"
+			ui.socialButton.BackgroundColor3 = SAGE_DARK
+			ui.socialButton.TextColor3 = CREAM
+		else
+			ui.socialButton.Text = "SOCIAL [V]"
+			ui.socialButton.BackgroundColor3 = CREAM
+			ui.socialButton.TextColor3 = CHARCOAL
+		end
+		if modalOpen and ui.socialPanel.Visible then
+			refreshSocial()
+		end
+	end)
+
+	Net.on(Net.Events.GuestbookSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		local current = socialState
+		if current then
+			current.GuestbookOwnerUserId = payload.GuestbookOwnerUserId or current.GuestbookOwnerUserId
+			current.GuestbookOwnerName = payload.GuestbookOwnerName or current.GuestbookOwnerName
+			current.Guestbook = payload.Guestbook or current.Guestbook
+			current.CanSign = payload.CanSign == true
+			current.IsOwnGuestbook = payload.IsOwnGuestbook == true
+			if modalOpen and getRefs().socialPanel.Visible then
+				refreshSocial()
+			end
+		end
+	end)
+
 	Net.on(Net.Events.Toast, function(message: any, tone: any)
 		if typeof(message) ~= "string" then
 			return
@@ -1761,6 +3456,14 @@ function UIController.start()
 			UIController.openPanel("Sell")
 		elseif panel == "Shelter" then
 			UIController.openPanel("Shelter")
+		elseif panel == "Workshop" then
+			UIController.openPanel("Workshop")
+		elseif panel == "Land" or panel == "land" then
+			UIController.openPanel("Land")
+		elseif panel == "Merchant" or panel == "merchant" then
+			UIController.openPanel("Merchant")
+		elseif panel == "Social" or panel == "social" then
+			UIController.openPanel("Social")
 		end
 	end)
 
@@ -1782,6 +3485,84 @@ function UIController.start()
 		end
 	end)
 
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or input.KeyCode ~= Enum.KeyCode.J then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+		local ui = getRefs()
+		if modalOpen then
+			if ui.journalPanel.Visible then
+				UIController.closePanel()
+			end
+		else
+			UIController.openPanel("Journal")
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or input.KeyCode ~= Enum.KeyCode.T then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() or buildMode then
+			return
+		end
+		local ui = getRefs()
+		if modalOpen then
+			if ui.travelPanel.Visible then
+				UIController.closePanel()
+			end
+		else
+			UIController.openPanel("Travel")
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or input.KeyCode ~= Enum.KeyCode.U then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() or buildMode then
+			return
+		end
+		local ui = getRefs()
+		if modalOpen then
+			if ui.workshopPanel.Visible then
+				UIController.closePanel()
+			end
+		else
+			UIController.openPanel("Workshop")
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or input.KeyCode ~= Enum.KeyCode.V then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+		local ui = getRefs()
+		if modalOpen then
+			if ui.socialPanel.Visible then
+				UIController.closePanel()
+			end
+		else
+			UIController.openPanel("Social")
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			updateAtmosphereHud()
+			if merchantState and merchantState.Docked and modalOpen and getRefs().merchantPanel.Visible then
+				refreshMerchant()
+			end
+		end
+	end)
+
 	task.spawn(function()
 		local ok, result = pcall(Net.invokeServer, Net.Functions.GetSnapshot)
 		if ok and typeof(result) == "table" then
@@ -1795,10 +3576,17 @@ end
 function UIController.openPanel(kind: Types.PanelKind)
 	local ui = getRefs()
 	modalOpen = true
+	currentPanel = kind
 	ui.modal.Visible = true
 	ui.shopPanel.Visible = kind == "Shop"
 	ui.sellPanel.Visible = kind == "Sell"
 	ui.shelterPanel.Visible = kind == "Shelter"
+	ui.journalPanel.Visible = kind == "Journal"
+	ui.travelPanel.Visible = kind == "Travel"
+	ui.workshopPanel.Visible = kind == "Workshop"
+	ui.landPanel.Visible = kind == "Land"
+	ui.merchantPanel.Visible = kind == "Merchant"
+	ui.socialPanel.Visible = kind == "Social"
 
 	if kind == "Shop" then
 		refreshShop()
@@ -1806,6 +3594,29 @@ function UIController.openPanel(kind: Types.PanelKind)
 	elseif kind == "Sell" then
 		refreshSell()
 		ui.sellList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Journal" then
+		journalUnread = false
+		updateJournalHud()
+		refreshJournal()
+		ui.journalList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Travel" then
+		refreshTravel()
+		ui.travelList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Workshop" then
+		refreshWorkshop()
+		ui.workshopList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Land" then
+		refreshLand()
+		ui.landList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Merchant" then
+		merchantTab = "Demand"
+		refreshMerchant()
+		ui.merchantList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Social" then
+		socialTab = "Guestbook"
+		Net.fireServer(Net.Events.SocialRequest)
+		refreshSocial()
+		ui.socialList.CanvasPosition = Vector2.new(0, 0)
 	else
 		shelterTab = "Furniture"
 		refreshShelter()
@@ -1816,10 +3627,17 @@ end
 function UIController.closePanel()
 	local ui = getRefs()
 	modalOpen = false
+	currentPanel = nil
 	ui.modal.Visible = false
 	ui.shopPanel.Visible = false
 	ui.sellPanel.Visible = false
 	ui.shelterPanel.Visible = false
+	ui.journalPanel.Visible = false
+	ui.travelPanel.Visible = false
+	ui.workshopPanel.Visible = false
+	ui.landPanel.Visible = false
+	ui.merchantPanel.Visible = false
+	ui.socialPanel.Visible = false
 end
 
 function UIController.isModalOpen(): boolean

@@ -1,0 +1,2005 @@
+--!strict
+-- Phase 3 exploration: auto-generated mountain and coast test biomes, forage
+-- spawn points, weighted loot rolls, server-validated collection, and respawns.
+--
+-- All collection is server-authoritative. The client only sends a node id.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
+local Config = Shared:WaitForChild("Config")
+local ExplorationConfig = require(Config:WaitForChild("ExplorationConfig"))
+local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
+local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local TreeModels = require(Shared:WaitForChild("Models"):WaitForChild("TreeModels"))
+
+local InventoryService = require(script.Parent.InventoryService)
+local ToolService = require(script.Parent.ToolService)
+local JournalService = require(script.Parent.JournalService)
+local EnvironmentService = require(script.Parent.EnvironmentService)
+local ZONE_FOLDER = "ExplorationZones"
+local ZONE_VERSION = 1
+local FORAGE_DISTANCE = 16
+
+type NodeRuntime = {
+	NodeId: string,
+	Biome: Types.Biome,
+	Model: Model,
+	Anchor: BasePart,
+	Prompt: ProximityPrompt,
+	ItemId: string,
+	Available: boolean,
+	Generation: number,
+	Visual: Model?,
+}
+
+local nodesById: { [string]: NodeRuntime } = {}
+local lastForageAt: { [Player]: number } = {}
+local initialised = false
+
+local ExplorationService = {}
+
+local function makePart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	canCollide: boolean?,
+	canQuery: boolean?
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cframe
+	part.Anchored = true
+	part.CanCollide = canCollide == true
+	part.CanTouch = false
+	part.CanQuery = canQuery == true
+	part.Material = material
+	part.Color = color
+	if shape then
+		part.Shape = shape
+	end
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+local function addSphere(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	canCollide: boolean?
+): Part
+	local part = makePart(parent, name, size, cframe, color, material, nil, canCollide, false)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.Name = "StretchSphere"
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+	return part
+end
+
+local function groundYAt(x: number, z: number, excludeZones: boolean): number
+	local params = RaycastParams.new()
+	if excludeZones then
+		local folder = Workspace:FindFirstChild(ZONE_FOLDER)
+		if folder then
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { folder }
+		end
+	end
+	local result = Workspace:Raycast(Vector3.new(x, 500, z), Vector3.new(0, -1000, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return 0
+end
+
+local function buildPine(parent: Instance, x: number, z: number, height: number, radius: number)
+	local gy = groundYAt(x, z, false)
+	local model = Instance.new("Model")
+	model.Name = "MountainPine"
+
+	makePart(
+		model,
+		"Trunk",
+		Vector3.new(height * 0.75, 1.0, 1.0),
+		CFrame.new(x, gy + height * 0.38, z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(101, 76, 54),
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder,
+		true,
+		false
+	)
+	for tier = 1, 3 do
+		local tierY = gy + height * (0.3 + tier * 0.15)
+		local tierRadius = radius * (1.2 - tier * 0.22)
+		makePart(
+			model,
+			"PineTier",
+			Vector3.new(2.0, tierRadius * 2, tierRadius * 2),
+			CFrame.new(x, tierY, z) * CFrame.Angles(0, 0, math.rad(90)),
+			if tier % 2 == 0 then Color3.fromRGB(69, 112, 72) else Color3.fromRGB(55, 92, 62),
+			Enum.Material.Grass,
+			Enum.PartType.Cylinder,
+			false,
+			false
+		)
+	end
+	model.Parent = parent
+end
+
+local function buildRock(parent: Instance, x: number, z: number, size: number)
+	local gy = groundYAt(x, z, false)
+	addSphere(
+		parent,
+		"MountainRock",
+		Vector3.new(size, size * 0.7, size * 0.9),
+		CFrame.new(x, gy + size * 0.3, z) * CFrame.Angles(0, math.rad(math.random(0, 360)), 0),
+		Color3.fromRGB(118, 118, 108),
+		Enum.Material.Slate,
+		true
+	)
+end
+
+local function buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
+	local gy = groundYAt(position.X, position.Z, false)
+	local model = Instance.new("Model")
+	model.Name = "MountainBroadleaf"
+	local height = rng:NextNumber(10, 15)
+
+	makePart(
+		model,
+		"Trunk",
+		Vector3.new(height, 1.2, 1.2),
+		CFrame.new(position.X, gy + height * 0.5, position.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(101, 76, 54),
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder,
+		true,
+		false
+	)
+
+	for index = 1, 6 do
+		local angle = (index / 6) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+		local radius = rng:NextNumber(1.2, 2.6)
+		local size = rng:NextNumber(5.2, 8.2)
+		addSphere(
+			model,
+			"Canopy",
+			Vector3.new(size, size * 0.82, size),
+			CFrame.new(
+				position.X + math.cos(angle) * radius,
+				gy + height * 0.82 + rng:NextNumber(-0.8, 1.4),
+				position.Z + math.sin(angle) * radius
+			),
+			if index % 2 == 0 then Color3.fromRGB(96, 138, 86) else Color3.fromRGB(122, 160, 104),
+			Enum.Material.Grass
+		)
+	end
+
+	model.Parent = parent
+end
+
+local function buildSignpost(parent: Instance, x: number, z: number, title: string, yaw: number)
+	local gy = groundYAt(x, z, false)
+	local base = CFrame.new(x, gy, z) * CFrame.Angles(0, math.rad(yaw), 0)
+
+	makePart(
+		parent,
+		"SignPost",
+		Vector3.new(0.4, 4.2, 0.4),
+		base * CFrame.new(0, 2.1, 0),
+		Color3.fromRGB(122, 91, 62),
+		Enum.Material.Wood,
+		nil,
+		true,
+		false
+	)
+	makePart(
+		parent,
+		"SignBoard",
+		Vector3.new(4.4, 1.4, 0.3),
+		base * CFrame.new(0, 4.3, 0),
+		Color3.fromRGB(156, 119, 84),
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		false
+	)
+
+	-- Cream lettering panel sunk into the timber board. The board's Front face
+	-- is -Z, so the panel sits just proud of the board on that side.
+	local panel = makePart(
+		parent,
+		"SignPanel",
+		Vector3.new(4.05, 1.06, 0.08),
+		base * CFrame.new(0, 4.3, -0.19),
+		Color3.fromRGB(247, 241, 228),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "SignText"
+	surface.Adornee = panel
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(760, 200)
+	surface.Parent = panel
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -64, 1, -28)
+	label.Position = UDim2.fromOffset(32, 14)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.Text = title
+	label.TextColor3 = Color3.fromRGB(58, 56, 50)
+	label.TextSize = 78
+	label.TextScaled = false
+	label.TextWrapped = false
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.Parent = surface
+end
+
+local ROCK_FORMATIONS = {
+	{ X = -150, Z = 20, Width = 100, Depth = 80, Height = 50, Levels = 3, Seed = 11 },
+	{ X = -215, Z = 95, Width = 60, Depth = 50, Height = 30, Levels = 2, Seed = 12 },
+	{ X = -205, Z = -55, Width = 55, Depth = 45, Height = 26, Levels = 2, Seed = 13 },
+}
+local ROCK_COLORS = {
+	Color3.fromRGB(126, 124, 116),
+	Color3.fromRGB(108, 106, 100),
+	Color3.fromRGB(90, 89, 84),
+	Color3.fromRGB(74, 74, 70),
+}
+local ROCK_MOSS = Color3.fromRGB(78, 104, 60)
+local ROCK_STAIR = Color3.fromRGB(112, 108, 100)
+
+local function rockStyle(rng: Random): (Color3, Enum.Material)
+	local roll = rng:NextNumber()
+	if roll < 0.16 then
+		return ROCK_MOSS, Enum.Material.Grass
+	elseif roll < 0.42 then
+		return ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)], Enum.Material.Concrete
+	elseif roll < 0.6 then
+		return ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)], Enum.Material.Cobblestone
+	end
+	return ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)], Enum.Material.Slate
+end
+
+local function buildRockPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	canCollide: boolean?,
+	canQuery: boolean?
+): Part
+	return makePart(parent, name, size, cframe, color, material, nil, canCollide ~= false, canQuery ~= false)
+end
+
+local function buildBush(parent: Instance, x: number, z: number, size: number)
+	local gy = groundYAt(x, z, false)
+	for index = 1, 3 do
+		local angle = index * 2.1
+		addSphere(
+			parent,
+			"Bush",
+			Vector3.new(size, size * 0.7, size),
+			CFrame.new(
+				x + math.cos(angle) * size * 0.35,
+				gy + size * 0.35 + index * 0.3,
+				z + math.sin(angle) * size * 0.35
+			),
+			if index % 2 == 0 then Color3.fromRGB(74, 112, 66) else Color3.fromRGB(92, 130, 78),
+			Enum.Material.Grass,
+			false
+		)
+	end
+end
+
+local function buildRockFormation(
+	parent: Instance,
+	formation: any,
+	baseY: number,
+	rng: Random
+): { any }
+	local levelHeight = formation.Height / formation.Levels
+	local tiers = {}
+	local laneZ = formation.Z
+
+	for level = 1, formation.Levels do
+		local width = formation.Width * (1 - 0.3 * (level - 1))
+		local depth = formation.Depth * (1 - 0.3 * (level - 1))
+		local centerX = formation.X + rng:NextNumber(-0.04, 0.04) * formation.Width
+		local centerZ = formation.Z + rng:NextNumber(-0.04, 0.04) * formation.Depth
+		local bottom = baseY + (level - 1) * levelHeight
+		local top = baseY + level * levelHeight
+		local color = ROCK_COLORS[math.min(level + 1, #ROCK_COLORS)]
+
+		buildRockPart(
+			parent,
+			`RockTier_{formation.Seed}_{level}`,
+			Vector3.new(width, levelHeight, depth),
+			CFrame.new(centerX, bottom + levelHeight * 0.5, centerZ),
+			color,
+			Enum.Material.Slate
+		)
+
+		-- A grassy ledge inset from the stone rim, like the reference cliffs.
+		buildRockPart(
+			parent,
+			`RockGrassCap_{formation.Seed}_{level}`,
+			Vector3.new(width - 3.5, 0.28, depth - 3.5),
+			CFrame.new(centerX, top + 0.14, centerZ),
+			Color3.fromRGB(82, 116, 66),
+			Enum.Material.Grass
+		)
+
+		-- Chunky rock shelves and buttresses on the tier top, kept clear of the
+		-- central stair lane so they do not block the climb.
+		local chunkCount = 3 + level
+		for chunk = 1, chunkCount do
+			local side = rng:NextInteger(1, 4)
+			local chunkWidth = rng:NextNumber(width * 0.18, width * 0.34)
+			local chunkDepth = rng:NextNumber(depth * 0.16, depth * 0.3)
+			local chunkHeight = rng:NextNumber(5, 11)
+			local cx = centerX
+			local cz = centerZ
+			if side == 1 then
+				cx = centerX - width * 0.5 + chunkWidth * 0.5 + rng:NextNumber(-1, 3)
+			elseif side == 2 then
+				cx = centerX + width * 0.5 - chunkWidth * 0.5 + rng:NextNumber(-3, 1)
+			elseif side == 3 then
+				cz = centerZ - depth * 0.5 + chunkDepth * 0.5 + rng:NextNumber(-1, 3)
+			else
+				cz = centerZ + depth * 0.5 - chunkDepth * 0.5 + rng:NextNumber(-3, 1)
+			end
+			if math.abs(cz - laneZ) < 6 and cx > centerX + width * 0.12 then
+				cz = cz + (if cz >= laneZ then 9 else -9)
+			end
+			local chunkColor, chunkMaterial = rockStyle(rng)
+			buildRockPart(
+				parent,
+				`RockShelf_{formation.Seed}_{level}_{chunk}`,
+				Vector3.new(chunkWidth, chunkHeight, chunkDepth),
+				CFrame.new(cx, bottom + levelHeight - 0.4 + chunkHeight * 0.5, cz),
+				chunkColor,
+				chunkMaterial
+			)
+		end
+
+		-- Stone stair for this level.
+		local stepCount = 10
+		local stepHeight = levelHeight / stepCount
+		if level == 1 then
+			local stepDepth = 1.5
+			for step = 1, stepCount do
+				local x = centerX + width * 0.5 + (stepCount - step + 0.5) * stepDepth
+				local h = step * stepHeight
+				buildRockPart(
+					parent,
+					`RockStair_{formation.Seed}_1_{step}`,
+					Vector3.new(stepDepth, h, 8),
+					CFrame.new(x, baseY + h * 0.5, laneZ),
+					ROCK_STAIR,
+					Enum.Material.Cobblestone
+				)
+			end
+		else
+			local previous = tiers[level - 1]
+			local stepDepth = (previous.Front - (centerX + width * 0.5)) / stepCount
+			stepDepth = math.max(stepDepth, 0.9)
+			for step = 1, stepCount do
+				local x = previous.Front - (step - 0.5) * stepDepth
+				local h = step * stepHeight
+				buildRockPart(
+					parent,
+					`RockStair_{formation.Seed}_{level}_{step}`,
+					Vector3.new(stepDepth, h, 8),
+					CFrame.new(x, bottom + h * 0.5, laneZ),
+					ROCK_STAIR,
+					Enum.Material.Cobblestone
+				)
+			end
+		end
+
+		-- Big face slabs break up the tier walls and add cliff ledges.
+		for panel = 1, 4 do
+			local panelWidth = rng:NextNumber(8, 16)
+			local panelHeight = rng:NextNumber(levelHeight * 0.3, levelHeight * 0.75)
+			local panelColor, panelMaterial = rockStyle(rng)
+			local side = rng:NextInteger(1, 3)
+			if side == 1 then
+				local z = centerZ + rng:NextNumber(-depth * 0.4, depth * 0.4)
+				if math.abs(z - laneZ) > 7 then
+					buildRockPart(
+						parent,
+						`RockFace_{formation.Seed}_{level}_{panel}`,
+						Vector3.new(1.8, panelHeight, panelWidth),
+						CFrame.new(centerX + width * 0.5 + 0.5, bottom + panelHeight * 0.5, z),
+						panelColor,
+						panelMaterial
+					)
+				end
+			elseif side == 2 then
+				buildRockPart(
+					parent,
+					`RockFace_{formation.Seed}_{level}_{panel}`,
+					Vector3.new(panelWidth, panelHeight, 1.8),
+					CFrame.new(centerX + rng:NextNumber(-width * 0.4, width * 0.4), bottom + panelHeight * 0.5, centerZ + depth * 0.5 + 0.5),
+					panelColor,
+					panelMaterial
+				)
+			else
+				buildRockPart(
+					parent,
+					`RockFace_{formation.Seed}_{level}_{panel}`,
+					Vector3.new(panelWidth, panelHeight, 1.8),
+					CFrame.new(centerX + rng:NextNumber(-width * 0.4, width * 0.4), bottom + panelHeight * 0.5, centerZ - depth * 0.5 - 0.5),
+					panelColor,
+					panelMaterial
+				)
+			end
+		end
+
+		-- Mossy vines and grass tufts on the ledge edges.
+		for vine = 1, 3 do
+			local vz = centerZ + rng:NextNumber(-depth * 0.45, depth * 0.45)
+			if math.abs(vz - laneZ) > 7 then
+				local vh = rng:NextNumber(3, levelHeight * 0.7)
+				buildRockPart(
+					parent,
+					`MossVine_{formation.Seed}_{level}_{vine}`,
+					Vector3.new(0.6, vh, 2.6),
+					CFrame.new(centerX + width * 0.5 + 1.1, bottom + vh * 0.5, vz),
+					ROCK_MOSS,
+					Enum.Material.Grass,
+					false
+				)
+			end
+		end
+		for rim = 1, 4 do
+			local angle = (rim / 4) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+			local rx = centerX + math.cos(angle) * width * 0.45
+			local rz = centerZ + math.sin(angle) * depth * 0.45
+			if math.abs(rz - laneZ) > 6 or rx < centerX - width * 0.15 then
+				local size = rng:NextNumber(2.5, 6)
+				addSphere(
+					parent,
+					"RimBoulder",
+					Vector3.new(size, size * 0.7, size * 0.9),
+					CFrame.new(rx, top + size * 0.3, rz),
+					ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)],
+					Enum.Material.Slate,
+					true
+				)
+			end
+		end
+		for tuft = 1, 3 do
+			local tx = centerX + rng:NextNumber(-width * 0.4, width * 0.4)
+			local tz = centerZ + rng:NextNumber(-depth * 0.4, depth * 0.4)
+			if math.abs(tz - laneZ) > 6 then
+				addSphere(
+					parent,
+					"LedgeGrass",
+					Vector3.new(2.2, 1.0, 2.0),
+					CFrame.new(tx, top + 0.5, tz),
+					Color3.fromRGB(74, 106, 58),
+					Enum.Material.Grass,
+					false
+				)
+			end
+		end
+
+		tiers[level] = {
+			Width = width,
+			Depth = depth,
+			CenterX = centerX,
+			CenterZ = centerZ,
+			Bottom = bottom,
+			Top = top,
+			Front = centerX + width * 0.5,
+		}
+	end
+
+	-- Base boulders.
+	for boulder = 1, 6 do
+		local angle = (boulder / 6) * math.pi * 2 + rng:NextNumber(-0.25, 0.25)
+		local size = rng:NextNumber(4, 9)
+		local x = formation.X + math.cos(angle) * formation.Width * 0.56
+		local z = formation.Z + math.sin(angle) * formation.Depth * 0.56
+		if math.abs(z - laneZ) > 7 or x < formation.X - formation.Width * 0.2 then
+			addSphere(
+				parent,
+				"BaseBoulder",
+				Vector3.new(size, size * 0.75, size * 0.9),
+				CFrame.new(x, baseY + size * 0.32, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+				ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)],
+				Enum.Material.Slate,
+				true
+			)
+		end
+	end
+
+	-- Summit rock spires.
+	local summit = tiers[#tiers]
+	if summit then
+		for spire = 1, 2 do
+			local size = rng:NextNumber(6, 10)
+			local height = rng:NextNumber(8, 14)
+			local px = summit.CenterX + rng:NextNumber(-summit.Width * 0.25, summit.Width * 0.25)
+			local pz = summit.CenterZ + rng:NextNumber(-summit.Depth * 0.25, summit.Depth * 0.25)
+			if math.abs(pz - laneZ) < 6 then
+				pz = pz + 9
+			end
+			buildRockPart(
+				parent,
+				"SummitSpire",
+				Vector3.new(size, height, size * 0.9),
+				CFrame.new(px, summit.Top + height * 0.5, pz),
+				ROCK_COLORS[(spire % #ROCK_COLORS) + 1],
+				Enum.Material.Slate
+			)
+		end
+	end
+
+	return tiers
+end
+
+local function buildDirtApproach(parent: Instance, baseY: number)
+	local points = {
+		Vector3.new(-35, 0, 17),
+		Vector3.new(-52, 0, 19),
+		Vector3.new(-68, 0, 20),
+		Vector3.new(-82, 0, 20),
+	}
+	for index = 1, #points - 1 do
+		local from = points[index]
+		local to = points[index + 1]
+		local delta = to - from
+		local mid = from + delta * 0.5
+		local cframe = CFrame.lookAt(
+			Vector3.new(mid.X, baseY + 0.06, mid.Z),
+			Vector3.new(to.X, baseY + 0.06, to.Z)
+		)
+		makePart(
+			parent,
+			"MountainPath",
+			Vector3.new(5, 0.12, delta.Magnitude + 1.2),
+			cframe,
+			Color3.fromRGB(156, 130, 94),
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		)
+	end
+end
+
+local function buildWaterfall(parent: Instance, baseY: number)
+	local fallHeight = 17
+	local fallX = -98.4
+	local fallZ = 45
+	local water = makePart(
+		parent,
+		"Waterfall",
+		Vector3.new(0.6, fallHeight, 3),
+		CFrame.new(fallX, baseY + fallHeight * 0.5, fallZ),
+		Color3.fromRGB(132, 202, 220),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	water.Transparency = 0.3
+
+	local pond = addSphere(
+		parent,
+		"WaterfallPond",
+		Vector3.new(16, 0.5, 11),
+		CFrame.new(fallX + 7, baseY + 0.2, fallZ),
+		Color3.fromRGB(92, 168, 186),
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	pond.Transparency = 0.25
+
+	addSphere(
+		parent,
+		"PondRock",
+		Vector3.new(3.2, 1.4, 2.6),
+		CFrame.new(fallX + 2, baseY + 0.5, fallZ - 4),
+		ROCK_COLORS[2],
+		Enum.Material.Slate,
+		true
+	)
+	addSphere(
+		parent,
+		"PondRock",
+		Vector3.new(2.4, 1.1, 2.0),
+		CFrame.new(fallX + 11, baseY + 0.4, fallZ + 4),
+		ROCK_COLORS[3],
+		Enum.Material.Slate,
+		true
+	)
+end
+
+-- Reference cliff ------------------------------------------------------
+-- A compact terraced landmark modelled after the rocky cliff reference:
+-- chunky grey tiers with pale stone rims, mossy grass tops, a three-step
+-- waterfall into a pond, boulders, and oversized round trees.
+
+type TierSpec = {
+	X: number,
+	Z: number,
+	Width: number,
+	Depth: number,
+	Height: number,
+}
+
+type TierInfo = {
+	Spec: TierSpec,
+	CenterX: number,
+	CenterZ: number,
+	Bottom: number,
+	Top: number,
+	EastX: number,
+	WestX: number,
+	NorthZ: number,
+	SouthZ: number,
+}
+
+local CLIFF_SPECS: { TierSpec } = {
+	{ X = -150, Z = 18, Width = 82, Depth = 68, Height = 9 },
+	{ X = -154, Z = 15, Width = 70, Depth = 58, Height = 8 },
+	{ X = -158, Z = 22, Width = 58, Depth = 48, Height = 9 },
+	{ X = -161, Z = 18, Width = 48, Depth = 40, Height = 8 },
+	{ X = -164, Z = 24, Width = 38, Depth = 32, Height = 8 },
+	{ X = -167, Z = 21, Width = 28, Depth = 24, Height = 7 },
+}
+
+local CLIFF_STONE = {
+	Color3.fromRGB(142, 140, 132),
+	Color3.fromRGB(127, 125, 118),
+	Color3.fromRGB(111, 110, 104),
+	Color3.fromRGB(158, 155, 147),
+	Color3.fromRGB(169, 165, 155),
+}
+local CLIFF_RIM = Color3.fromRGB(193, 188, 177)
+local CLIFF_RIM_DARK = Color3.fromRGB(154, 150, 141)
+local CLIFF_GRASS = {
+	Color3.fromRGB(79, 118, 60),
+	Color3.fromRGB(89, 129, 66),
+	Color3.fromRGB(70, 107, 55),
+}
+local CLIFF_MOSS = {
+	Color3.fromRGB(68, 100, 53),
+	Color3.fromRGB(80, 114, 60),
+	Color3.fromRGB(58, 89, 48),
+}
+local CLIFF_STAIR = Color3.fromRGB(168, 163, 151)
+local CLIFF_WATER = Color3.fromRGB(154, 191, 199)
+local CLIFF_FOAM = Color3.fromRGB(233, 244, 241)
+
+local function cliffStoneStyle(rng: Random): (Color3, Enum.Material)
+	local color = CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)]
+	local roll = rng:NextNumber()
+	if roll < 0.3 then
+		return color, Enum.Material.Cobblestone
+	elseif roll < 0.58 then
+		return color, Enum.Material.Concrete
+	end
+	return color, Enum.Material.Slate
+end
+
+local function addLedgeTuft(parent: Instance, position: Vector3, size: number, rng: Random)
+	addSphere(
+		parent,
+		"LedgeTuft",
+		Vector3.new(size, size * rng:NextNumber(0.32, 0.5), size * rng:NextNumber(0.8, 1.15)),
+		CFrame.new(position) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+		CLIFF_GRASS[rng:NextInteger(1, #CLIFF_GRASS)],
+		Enum.Material.Grass,
+		false
+	)
+end
+
+local function addCliffPanels(parent: Instance, tier: TierInfo, rng: Random)
+	local spec = tier.Spec
+	local stairLane = tier.CenterZ - spec.Depth * 0.34
+	for side = 1, 4 do
+		local span = if side <= 2 then spec.Width else spec.Depth
+		local rows = 2
+		local columns = if side <= 2 then 5 else 4
+		local cellWidth = span / columns
+		local cellHeight = spec.Height / rows
+		for row = 1, rows do
+			for column = 1, columns do
+				local along = (column - 0.5) * cellWidth - span * 0.5
+				along += rng:NextNumber(-cellWidth * 0.16, cellWidth * 0.16)
+				local blockWidth = cellWidth * rng:NextNumber(0.72, 0.98)
+				local blockHeight = cellHeight * rng:NextNumber(0.68, 0.95)
+				local y = tier.Bottom + (row - 0.5) * cellHeight + rng:NextNumber(-0.35, 0.35)
+				local color, material = cliffStoneStyle(rng)
+				local depth = rng:NextNumber(0.8, 1.6)
+				local onStairFace = side == 3 and math.abs(tier.CenterZ + along - stairLane) < 4.6
+				if not onStairFace then
+					if side == 1 then
+						buildRockPart(
+							parent,
+							"CliffFaceBlock",
+							Vector3.new(blockWidth, blockHeight, depth),
+							CFrame.new(tier.CenterX + along, y, tier.SouthZ + depth * 0.5),
+							color,
+							material
+						)
+					elseif side == 2 then
+						buildRockPart(
+							parent,
+							"CliffFaceBlock",
+							Vector3.new(blockWidth, blockHeight, depth),
+							CFrame.new(tier.CenterX + along, y, tier.NorthZ - depth * 0.5),
+							color,
+							material
+						)
+					elseif side == 3 then
+						buildRockPart(
+							parent,
+							"CliffFaceBlock",
+							Vector3.new(depth, blockHeight, blockWidth),
+							CFrame.new(tier.EastX + depth * 0.5, y, tier.CenterZ + along),
+							color,
+							material
+						)
+					else
+						buildRockPart(
+							parent,
+							"CliffFaceBlock",
+							Vector3.new(depth, blockHeight, blockWidth),
+							CFrame.new(tier.WestX - depth * 0.5, y, tier.CenterZ + along),
+							color,
+							material
+						)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- A few big rocks pushed out of the wall so the tiers are not flat boxes.
+local function addFaceBoulders(parent: Instance, tier: TierInfo, rng: Random)
+	local spec = tier.Spec
+	local stairLane = tier.CenterZ - spec.Depth * 0.34
+	for boulder = 1, 7 do
+		local side = rng:NextInteger(1, 4)
+		local size = rng:NextNumber(2.0, 4.8)
+		local along = rng:NextNumber(-0.42, 0.42)
+		local y = tier.Bottom + rng:NextNumber(size * 0.4, math.max(size * 0.5, spec.Height - size * 0.5))
+		local color = CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)]
+		if side == 1 then
+			addSphere(
+				parent,
+				"CliffFaceBoulder",
+				Vector3.new(size, size * 0.8, size * 0.7),
+				CFrame.new(tier.CenterX + along * spec.Width, y, tier.SouthZ + 0.4),
+				color,
+				Enum.Material.Cobblestone,
+				true
+			)
+		elseif side == 2 then
+			addSphere(
+				parent,
+				"CliffFaceBoulder",
+				Vector3.new(size, size * 0.8, size * 0.7),
+				CFrame.new(tier.CenterX + along * spec.Width, y, tier.NorthZ - 0.4),
+				color,
+				Enum.Material.Cobblestone,
+				true
+			)
+		elseif side == 3 then
+			local z = tier.CenterZ + along * spec.Depth
+			if math.abs(z - stairLane) > 5 then
+				addSphere(
+					parent,
+					"CliffFaceBoulder",
+					Vector3.new(size * 0.7, size * 0.8, size),
+					CFrame.new(tier.EastX + 0.4, y, z),
+					color,
+					Enum.Material.Cobblestone,
+					true
+				)
+			end
+		else
+			addSphere(
+				parent,
+				"CliffFaceBoulder",
+				Vector3.new(size * 0.7, size * 0.8, size),
+				CFrame.new(tier.WestX - 0.4, y, tier.CenterZ + along * spec.Depth),
+				color,
+				Enum.Material.Cobblestone,
+				true
+			)
+		end
+	end
+end
+
+-- Moss spilling over the grass lip, so the terraces read green from below.
+local function addMossDrape(parent: Instance, tier: TierInfo, rng: Random)
+	local spec = tier.Spec
+	local bandY = tier.Top - 0.2
+	for drape = 1, 6 do
+		local side = rng:NextInteger(1, 4)
+		local span = if side <= 2 then spec.Width else spec.Depth
+		local along = rng:NextNumber(-span * 0.42, span * 0.42)
+		local width = rng:NextNumber(2.2, 5.8)
+		local height = rng:NextNumber(1.2, 3.6)
+		local color = CLIFF_MOSS[rng:NextInteger(1, #CLIFF_MOSS)]
+		local part: Part?
+		if side == 1 then
+			part = makePart(parent, "CliffMossDrape", Vector3.new(width, height, 0.45), CFrame.new(tier.CenterX + along, bandY - height * 0.5, tier.SouthZ + 0.35), color, Enum.Material.Grass, nil, false, false)
+		elseif side == 2 then
+			part = makePart(parent, "CliffMossDrape", Vector3.new(width, height, 0.45), CFrame.new(tier.CenterX + along, bandY - height * 0.5, tier.NorthZ - 0.35), color, Enum.Material.Grass, nil, false, false)
+		elseif side == 3 then
+			part = makePart(parent, "CliffMossDrape", Vector3.new(0.45, height, width), CFrame.new(tier.EastX + 0.35, bandY - height * 0.5, tier.CenterZ + along), color, Enum.Material.Grass, nil, false, false)
+		else
+			part = makePart(parent, "CliffMossDrape", Vector3.new(0.45, height, width), CFrame.new(tier.WestX - 0.35, bandY - height * 0.5, tier.CenterZ + along), color, Enum.Material.Grass, nil, false, false)
+		end
+		if part then
+			part.CastShadow = false
+		end
+	end
+end
+
+local function addMossPatches(parent: Instance, tier: TierInfo, rng: Random)
+	local spec = tier.Spec
+	for patch = 1, 7 do
+		local side = rng:NextInteger(1, 4)
+		local span = if side <= 2 then spec.Width else spec.Depth
+		local along = rng:NextNumber(-span * 0.4, span * 0.4)
+		local mossWidth = rng:NextNumber(2.4, 6.5)
+		local mossHeight = rng:NextNumber(1.4, 4.2)
+		local y = tier.Top - rng:NextNumber(0.5, math.min(5, spec.Height * 0.72)) - mossHeight * 0.3
+		local color = CLIFF_MOSS[rng:NextInteger(1, #CLIFF_MOSS)]
+		if side == 1 then
+			makePart(parent, "CliffMoss", Vector3.new(mossWidth, mossHeight, 0.35), CFrame.new(tier.CenterX + along, y, tier.SouthZ + 0.2), color, Enum.Material.Grass, nil, false, false)
+		elseif side == 2 then
+			makePart(parent, "CliffMoss", Vector3.new(mossWidth, mossHeight, 0.35), CFrame.new(tier.CenterX + along, y, tier.NorthZ - 0.2), color, Enum.Material.Grass, nil, false, false)
+		elseif side == 3 then
+			makePart(parent, "CliffMoss", Vector3.new(0.35, mossHeight, mossWidth), CFrame.new(tier.EastX + 0.2, y, tier.CenterZ + along), color, Enum.Material.Grass, nil, false, false)
+		else
+			makePart(parent, "CliffMoss", Vector3.new(0.35, mossHeight, mossWidth), CFrame.new(tier.WestX - 0.2, y, tier.CenterZ + along), color, Enum.Material.Grass, nil, false, false)
+		end
+	end
+end
+
+local function addRimBoulders(parent: Instance, tier: TierInfo, rng: Random)
+	local spec = tier.Spec
+	local stairLane = tier.CenterZ - spec.Depth * 0.34
+	for boulder = 1, 3 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local x = tier.CenterX + math.cos(angle) * spec.Width * 0.42
+		local z = tier.CenterZ + math.sin(angle) * spec.Depth * 0.4
+		if math.abs(z - stairLane) > 5 or x < tier.CenterX - spec.Width * 0.1 then
+			local size = rng:NextNumber(2.2, 5.4)
+			addSphere(
+				parent,
+				"LedgeBoulder",
+				Vector3.new(size, size * 0.68, size * 0.9),
+				CFrame.new(x, tier.Top + size * 0.27, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+				CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)],
+				Enum.Material.Slate,
+				true
+			)
+		end
+	end
+end
+
+local function buildCliffTier(parent: Instance, spec: TierSpec, bottom: number, rng: Random): TierInfo
+	local top = bottom + spec.Height
+	local centerX = spec.X
+	local centerZ = spec.Z
+	local eastX = centerX + spec.Width * 0.5
+	local westX = centerX - spec.Width * 0.5
+	local northZ = centerZ - spec.Depth * 0.5
+	local southZ = centerZ + spec.Depth * 0.5
+
+	local tier: TierInfo = {
+		Spec = spec,
+		CenterX = centerX,
+		CenterZ = centerZ,
+		Bottom = bottom,
+		Top = top,
+		EastX = eastX,
+		WestX = westX,
+		NorthZ = northZ,
+		SouthZ = southZ,
+	}
+
+	local stone = CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)]
+	buildRockPart(
+		parent,
+		"CliffCore",
+		Vector3.new(spec.Width, spec.Height, spec.Depth),
+		CFrame.new(centerX, bottom + spec.Height * 0.5, centerZ),
+		stone,
+		Enum.Material.Cobblestone
+	)
+
+	-- Two stone strata bands give the wall the layered look of the reference.
+	for band = 1, 2 do
+		local bandColor = if band == 1 then CLIFF_RIM_DARK else CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)]
+		local bandY = bottom + spec.Height * (0.34 + band * 0.24)
+		buildRockPart(
+			parent,
+			"CliffBand",
+			Vector3.new(spec.Width + 0.9, 0.75, spec.Depth + 0.9),
+			CFrame.new(centerX, bandY, centerZ),
+			bandColor,
+			Enum.Material.Cobblestone
+		)
+	end
+
+	-- Grass caps overhang the stone by a stud, so every tier shows a green lip
+	-- from the ground the way the reference cliff does.
+	makePart(
+		parent,
+		"CliffLip",
+		Vector3.new(spec.Width + 2.6, 0.35, spec.Depth + 2.6),
+		CFrame.new(centerX, top + 0.12, centerZ),
+		CLIFF_RIM,
+		Enum.Material.Cobblestone,
+		nil,
+		true,
+		true
+	)
+
+	makePart(
+		parent,
+		"CliffGrassTop",
+		Vector3.new(spec.Width + 1.4, 0.7, spec.Depth + 1.4),
+		CFrame.new(centerX, top + 0.42, centerZ),
+		CLIFF_GRASS[rng:NextInteger(1, #CLIFF_GRASS)],
+		Enum.Material.Grass,
+		nil,
+		true,
+		true
+	)
+
+	-- Darker green skirt directly under the lip for a soft, mossy edge.
+	for skirt = 1, 3 do
+		local skirtColor = CLIFF_MOSS[rng:NextInteger(1, #CLIFF_MOSS)]
+		makePart(
+			parent,
+			"CliffGrassSkirt",
+			Vector3.new(spec.Width + 1.1 - skirt * 1.4, 0.55, spec.Depth + 1.1 - skirt * 1.4),
+			CFrame.new(centerX, top - 0.18 - skirt * 0.12, centerZ),
+			skirtColor,
+			Enum.Material.Grass,
+			nil,
+			false,
+			false
+		)
+	end
+
+	-- A chunky green band on each face reads as a deep grass layer from below.
+	local bandY = top - 0.72
+	local bandColor = CLIFF_MOSS[rng:NextInteger(1, #CLIFF_MOSS)]
+	makePart(parent, "CliffGrassBandSouth", Vector3.new(spec.Width + 1.2, 1.5, 0.55), CFrame.new(centerX, bandY, southZ + 0.28), bandColor, Enum.Material.Grass, nil, false, false)
+	makePart(parent, "CliffGrassBandNorth", Vector3.new(spec.Width + 1.2, 1.5, 0.55), CFrame.new(centerX, bandY, northZ - 0.28), bandColor, Enum.Material.Grass, nil, false, false)
+	makePart(parent, "CliffGrassBandEast", Vector3.new(0.55, 1.5, spec.Depth + 1.2), CFrame.new(eastX + 0.28, bandY, centerZ), bandColor, Enum.Material.Grass, nil, false, false)
+	makePart(parent, "CliffGrassBandWest", Vector3.new(0.55, 1.5, spec.Depth + 1.2), CFrame.new(westX - 0.28, bandY, centerZ), bandColor, Enum.Material.Grass, nil, false, false)
+
+	addCliffPanels(parent, tier, rng)
+	addFaceBoulders(parent, tier, rng)
+	addMossPatches(parent, tier, rng)
+	addMossDrape(parent, tier, rng)
+	addRimBoulders(parent, tier, rng)
+
+	for tuft = 1, 4 do
+		local tx = centerX + rng:NextNumber(-spec.Width * 0.4, spec.Width * 0.4)
+		local tz = centerZ + rng:NextNumber(-spec.Depth * 0.4, spec.Depth * 0.4)
+		if math.abs(tz - (centerZ - spec.Depth * 0.34)) > 5 or tx < centerX - spec.Width * 0.1 then
+			addLedgeTuft(parent, Vector3.new(tx, top + 0.5, tz), rng:NextNumber(1.6, 3.2), rng)
+		end
+	end
+
+	return tier
+end
+
+local function buildCliffStairs(parent: Instance, tier: TierInfo, lowerTop: number, lowerEastX: number)
+	local stepCount = 8
+	local stepHeight = (tier.Top - lowerTop) / stepCount
+	local run = math.max(lowerEastX - tier.EastX + 1.2, 6)
+	local stepDepth = run / stepCount
+	local laneZ = tier.CenterZ - tier.Spec.Depth * 0.34
+
+	for step = 1, stepCount do
+		local x = tier.EastX + (stepCount - step + 0.5) * stepDepth
+		local stepHeightNow = step * stepHeight
+		buildRockPart(
+			parent,
+			"CliffStep",
+			Vector3.new(stepDepth + 0.2, stepHeightNow, 6.4),
+			CFrame.new(x, lowerTop + stepHeightNow * 0.5, laneZ),
+			CLIFF_STAIR,
+			Enum.Material.Cobblestone
+		)
+		if step % 2 == 0 then
+			makePart(
+				parent,
+				"CliffStepEdge",
+				Vector3.new(stepDepth + 0.24, 0.16, 6.5),
+				CFrame.new(x, lowerTop + stepHeightNow + 0.08, laneZ),
+				CLIFF_RIM_DARK,
+				Enum.Material.Cobblestone,
+				nil,
+				false,
+				false
+			)
+		end
+	end
+
+	-- Final landing flush with the overhanging grass cap, so the last step up
+	-- is smooth instead of a knee-high lip.
+	buildRockPart(
+		parent,
+		"CliffStairLanding",
+		Vector3.new(stepDepth + 0.2, 0.82, 6.4),
+		CFrame.new(tier.EastX + stepDepth * 0.5, tier.Top + 0.4, laneZ),
+		CLIFF_STAIR,
+		Enum.Material.Cobblestone
+	)
+end
+
+local function buildCliffCascade(parent: Instance, tiers: { TierInfo }, baseY: number)
+	local t1 = tiers[1]
+	local t2 = tiers[2]
+	local t3 = tiers[3]
+	if not t1 or not t2 or not t3 then
+		return
+	end
+
+	local z = t1.CenterZ - t1.Spec.Depth * 0.085
+	local function addWater(name: string, size: Vector3, cframe: CFrame, brightness: number): Part
+		local part = makePart(parent, name, size, cframe, CLIFF_WATER, Enum.Material.SmoothPlastic, nil, false, false)
+		part.Transparency = brightness
+		part.Reflectance = 0.03
+		part.CastShadow = false
+		return part
+	end
+	local function addFoam(name: string, size: Vector3, cframe: CFrame, transparency: number?)
+		local part = makePart(parent, name, size, cframe, CLIFF_FOAM, Enum.Material.SmoothPlastic, nil, false, false)
+		part.Transparency = transparency or 0.45
+		part.CastShadow = false
+		return part
+	end
+
+	-- Spring at the top of the third tier.
+	addWater("CliffSpring", Vector3.new(14, 0.3, 9), CFrame.new(t3.EastX - 6.5, t3.Top + 0.92, z), 0.18)
+	addFoam("CliffSpringFoam", Vector3.new(8, 0.06, 4.5), CFrame.new(t3.EastX - 6, t3.Top + 1.08, z), 0.4)
+
+	-- A dark, wet groove behind every drop so the water reads as a channel.
+	local function addWetStreak(faceX: number, lowerTop: number, height: number)
+		makePart(
+			parent,
+			"CliffWetRock",
+			Vector3.new(1.1, height + 0.5, 6.6),
+			CFrame.new(faceX + 0.2, lowerTop + height * 0.5, z),
+			Color3.fromRGB(89, 92, 92),
+			Enum.Material.Slate,
+			nil,
+			false,
+			false
+		)
+		makePart(
+			parent,
+			"CliffWetRockEdgeA",
+			Vector3.new(1.8, height + 0.6, 1.2),
+			CFrame.new(faceX + 0.4, lowerTop + height * 0.5, z - 3.2),
+			CLIFF_STONE[3],
+			Enum.Material.Cobblestone,
+			nil,
+			true,
+			true
+		)
+		makePart(
+			parent,
+			"CliffWetRockEdgeB",
+			Vector3.new(1.8, height + 0.6, 1.2),
+			CFrame.new(faceX + 0.4, lowerTop + height * 0.5, z + 3.2),
+			CLIFF_STONE[3],
+			Enum.Material.Cobblestone,
+			nil,
+			true,
+			true
+		)
+	end
+
+	-- Third tier down to the second-tier shelf.
+	local fall3Height = t3.Top - t2.Top + 0.8
+	addWetStreak(t3.EastX, t2.Top, fall3Height)
+	addWater("CliffFall3", Vector3.new(1.15, fall3Height, 5.8), CFrame.new(t3.EastX + 0.7, t2.Top + fall3Height * 0.5 + 0.1, z), 0.16)
+	addWater("CliffFall3Glow", Vector3.new(0.5, fall3Height * 0.9, 2.6), CFrame.new(t3.EastX + 1.1, t2.Top + fall3Height * 0.5 + 0.1, z), 0.42)
+	addFoam("CliffShelfFoam2", Vector3.new(9, 0.08, 4.6), CFrame.new(t2.EastX - 4.2, t2.Top + 0.92, z), 0.38)
+	addWater("CliffShelfPool2", Vector3.new(12, 0.24, 7), CFrame.new(t2.EastX - 5, t2.Top + 0.8, z), 0.2)
+	addWater("CliffStream2", Vector3.new(t2.EastX - t3.EastX + 1.4, 0.18, 3.6), CFrame.new((t2.EastX + t3.EastX) * 0.5, t2.Top + 0.84, z), 0.22)
+
+	-- Second tier down to the first-tier shelf.
+	local fall2Height = t2.Top - t1.Top + 0.8
+	addWetStreak(t2.EastX, t1.Top, fall2Height)
+	addWater("CliffFall2", Vector3.new(1.15, fall2Height, 6), CFrame.new(t2.EastX + 0.7, t1.Top + fall2Height * 0.5 + 0.1, z), 0.16)
+	addWater("CliffFall2Glow", Vector3.new(0.5, fall2Height * 0.9, 2.7), CFrame.new(t2.EastX + 1.1, t1.Top + fall2Height * 0.5 + 0.1, z), 0.42)
+	addFoam("CliffShelfFoam1", Vector3.new(10, 0.08, 4.8), CFrame.new(t1.EastX + 1.8, t1.Top + 0.92, z), 0.38)
+	addWater("CliffShelfPool1", Vector3.new(13, 0.24, 7.4), CFrame.new(t1.EastX + 1.5, t1.Top + 0.8, z), 0.2)
+	addWater("CliffStream1", Vector3.new(t1.EastX - t2.EastX + 1.6, 0.18, 3.8), CFrame.new((t1.EastX + t2.EastX) * 0.5, t1.Top + 0.84, z), 0.22)
+
+	-- Main drop into the pond.
+	local mainHeight = t1.Top - baseY + 1.0
+	addWetStreak(t1.EastX, baseY, mainHeight)
+	addWater("CliffFallMain", Vector3.new(1.2, mainHeight, 6.2), CFrame.new(t1.EastX + 0.72, baseY + mainHeight * 0.5 + 0.2, z), 0.16)
+	addWater("CliffFallMainGlow", Vector3.new(0.55, mainHeight * 0.9, 2.8), CFrame.new(t1.EastX + 1.15, baseY + mainHeight * 0.5 + 0.2, z), 0.4)
+	addFoam("CliffFallMainFoam", Vector3.new(11, 0.4, 5.2), CFrame.new(t1.EastX + 1.7, baseY + 0.55, z), 0.32)
+
+	local pondX = t1.EastX + 9
+	addSphere(
+		parent,
+		"CliffPondBasin",
+		Vector3.new(24, 1.4, 17),
+		CFrame.new(pondX, baseY + 0.05, z),
+		Color3.fromRGB(103, 106, 100),
+		Enum.Material.Slate,
+		false
+	)
+	local pond = addSphere(
+		parent,
+		"CliffPond",
+		Vector3.new(22, 1.1, 15),
+		CFrame.new(pondX, baseY + 0.45, z),
+		CLIFF_WATER,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	pond.Transparency = 0.16
+	pond.Reflectance = 0.04
+	local pondRim = addSphere(
+		parent,
+		"CliffPondRim",
+		Vector3.new(23.4, 0.75, 16.3),
+		CFrame.new(pondX, baseY + 0.32, z),
+		CLIFF_FOAM,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	pondRim.Transparency = 0.48
+	addFoam("CliffPondFoam", Vector3.new(13, 0.08, 8.5), CFrame.new(t1.EastX + 4.5, baseY + 0.8, z), 0.42)
+
+	-- Bright splash lips where each sheet lands on the shelf below.
+	addFoam("CliffSplash3", Vector3.new(1.4, 0.1, 6.6), CFrame.new(t3.EastX + 0.9, t2.Top + 0.5, z), 0.34)
+	addFoam("CliffSplash2", Vector3.new(1.4, 0.1, 6.6), CFrame.new(t2.EastX + 0.9, t1.Top + 0.5, z), 0.34)
+	addFoam("CliffSplashMain", Vector3.new(1.8, 0.1, 7), CFrame.new(t1.EastX + 1.0, baseY + 0.7, z), 0.34)
+
+	-- Boulders around the pond.
+	for index, offset in { Vector3.new(-2, 0, -8), Vector3.new(8, 0, -7), Vector3.new(12, 0, 7), Vector3.new(4, 0, 9) } do
+		local size = 2.4 + index * 0.7
+		addSphere(
+			parent,
+			"PondBoulder",
+			Vector3.new(size, size * 0.7, size * 0.9),
+			CFrame.new(t1.EastX + 6.5 + offset.X, baseY + size * 0.3, z + offset.Z) * CFrame.Angles(0, index * 0.9, 0),
+			CLIFF_STONE[(index % #CLIFF_STONE) + 1],
+			Enum.Material.Slate,
+			true
+		)
+	end
+end
+
+local function buildSmallCliff(parent: Instance, specs: { TierSpec }, baseY: number, rng: Random): { TierInfo }
+	local tiers: { TierInfo } = {}
+	local bottom = baseY
+	for index, spec in specs do
+		local tier = buildCliffTier(parent, spec, bottom, rng)
+		tiers[index] = tier
+		bottom = tier.Top
+	end
+	return tiers
+end
+
+local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
+	local points = {
+		Vector3.new(-90, 0, 22),
+		Vector3.new(-94, 0, -2),
+		Vector3.new(-76, 0, 18),
+		Vector3.new(-72, 0, -3),
+		Vector3.new(-104, 0, 70),
+		Vector3.new(-112, 0, -22),
+		Vector3.new(-196, 0, -22),
+		Vector3.new(-222, 0, 24),
+		Vector3.new(-190, 0, 74),
+		Vector3.new(-122, 0, -42),
+		Vector3.new(-238, 0, -2),
+		Vector3.new(-64, 0, 40),
+	}
+	for index, point in points do
+		local size = rng:NextNumber(2.5, 6.5)
+		addSphere(
+			parent,
+			"BaseBoulder",
+			Vector3.new(size, size * 0.66, size * 0.92),
+			CFrame.new(point.X, baseY + size * 0.26, point.Z) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+			CLIFF_STONE[rng:NextInteger(1, #CLIFF_STONE)],
+			Enum.Material.Slate,
+			true
+		)
+		if index % 3 == 0 then
+			addLedgeTuft(parent, Vector3.new(point.X + 1.4, baseY + 0.6, point.Z + 0.8), rng:NextNumber(1.8, 2.8), rng)
+		end
+	end
+end
+
+local function plantReferenceTrees(parent: Instance, tiers: { TierInfo }, baseY: number, rng: Random)
+	local function ground(x: number, z: number, kind: TreeModels.TreeKind, scale: number)
+		local y = groundYAt(x, z, false)
+		TreeModels.spawnScaled(parent, Vector3.new(x, y, z), rng, kind, scale)
+	end
+	local function ledge(tierIndex: number, x: number, z: number, kind: TreeModels.TreeKind, scale: number)
+		local tier = tiers[tierIndex]
+		if tier then
+			TreeModels.spawnScaled(parent, Vector3.new(x, tier.Top + 0.32, z), rng, kind, scale)
+		end
+	end
+
+	-- Ground-level frame: oversized round broadleaf trees, palms, and pines.
+	ground(-214, 50, "broadleaf", 2.0)
+	ground(-206, -30, "broadleaf", 1.8)
+	ground(-120, 82, "broadleaf", 1.6)
+	ground(-86, 84, "broadleaf", 1.35)
+	ground(-232, 8, "broadleaf", 1.7)
+	ground(-100, -42, "broadleaf", 1.45)
+	ground(-202, 36, "broadleaf", 1.7)
+	ground(-98, 24, "broadleaf", 1.35)
+	ground(-125, 66, "broadleaf", 1.5)
+	ground(-86, 58, "palm", 1.15)
+	ground(-78, -34, "palm", 1.0)
+	ground(-204, 76, "palm", 1.05)
+	ground(-238, 46, "palm", 1.0)
+	ground(-118, -48, "palm", 0.95)
+	ground(-82, 36, "palm", 1.0)
+	ground(-150, 72, "palm", 1.0)
+	ground(-230, 66, "pine", 1.35)
+	ground(-96, 88, "pine", 1.1)
+	ground(-246, 22, "palm", 0.9)
+
+	-- Ledge trees on the exposed rings of each tier.
+	ledge(1, -118, 44, "broadleaf", 1.55)
+	ledge(1, -186, 46, "pine", 1.05)
+	ledge(2, -180, -10, "pine", 1.0)
+	ledge(2, -124, 20, "broadleaf", 1.2)
+	ledge(3, -140, 42, "broadleaf", 1.15)
+	ledge(3, -133, 0, "pine", 0.95)
+	ledge(4, -180, -4, "pine", 0.9)
+	ledge(4, -145, 30, "broadleaf", 1.0)
+	ledge(5, -150, 38, "pine", 0.85)
+	ledge(5, -146, 32, "pine", 0.8)
+	ledge(6, -176, 14, "broadleaf", 1.0)
+	ledge(6, -160, 28, "pine", 0.7)
+
+	-- Ferns and berry bushes tucked into ledge corners and around the base.
+	ledge(1, -112, 50, "fern", 1.3)
+	ledge(2, -170, -10, "fern", 1.0)
+	ledge(3, -140, 44, "fern", 0.9)
+	ledge(4, -140, 34, "fern", 0.85)
+	ledge(5, -150, 30, "fern", 0.8)
+	ledge(6, -160, 12, "fern", 0.7)
+	ground(-98, 70, "bush", 1.1)
+	ground(-200, 70, "bush", 1.2)
+	ground(-220, -10, "bush", 1.0)
+	ground(-70, 54, "bush", 1.0)
+	ground(-240, 62, "bush", 1.1)
+	ground(-84, -34, "bush", 0.9)
+	ground(-110, 90, "fern", 1.3)
+	ground(-226, -30, "fern", 1.2)
+	ground(-62, 30, "fern", 1.1)
+end
+
+local function buildReferenceCliff(folder: Folder)
+	local baseY = groundYAt(-150, 20, true)
+	Workspace.Terrain:Clear()
+
+	local stoneRng = Random.new(20261210)
+	local tiers: { TierInfo } = {}
+	local bottom = baseY
+	for index, spec in CLIFF_SPECS do
+		local tier = buildCliffTier(folder, spec, bottom, stoneRng)
+		tiers[index] = tier
+		bottom = tier.Top
+	end
+
+	local first = tiers[1]
+	if first then
+		buildCliffStairs(folder, first, baseY, first.EastX + 13)
+	end
+	for index = 2, #tiers do
+		local tier = tiers[index]
+		local lower = tiers[index - 1]
+		if tier and lower then
+			buildCliffStairs(folder, tier, lower.Top, lower.EastX)
+		end
+	end
+
+	buildCliffCascade(folder, tiers, baseY)
+
+	buildSmallCliff(folder, {
+		{ X = -224, Z = 84, Width = 42, Depth = 34, Height = 5 },
+		{ X = -228, Z = 80, Width = 31, Depth = 25, Height = 4 },
+		{ X = -231, Z = 84, Width = 20, Depth = 17, Height = 3.5 },
+	}, baseY, stoneRng)
+	buildSmallCliff(folder, {
+		{ X = -72, Z = -18, Width = 28, Depth = 24, Height = 4 },
+		{ X = -76, Z = -21, Width = 19, Depth = 16, Height = 3 },
+	}, baseY, stoneRng)
+
+	buildBaseScatter(folder, baseY, stoneRng)
+	plantReferenceTrees(folder, tiers, baseY, stoneRng)
+
+	print(`[SaltpineCove][Exploration] terraced reference cliff ready with {#tiers} ledges`)
+	return tiers
+end
+
+local function buildMountain(folder: Folder)
+	buildReferenceCliff(folder)
+end
+
+
+local function buildCoast(folder: Folder)
+	local baseY = groundYAt(0, -150, true)
+
+	makePart(
+		folder,
+		"Beach",
+		Vector3.new(180, 0.6, 55),
+		CFrame.new(0, baseY + 0.3, -135),
+		Color3.fromRGB(226, 208, 172),
+		Enum.Material.SmoothPlastic,
+		nil,
+		true,
+		true
+	)
+	makePart(
+		folder,
+		"WetSand",
+		Vector3.new(180, 0.03, 8),
+		CFrame.new(0, baseY + 0.615, -158.5),
+		Color3.fromRGB(198, 178, 140),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	makePart(
+		folder,
+		"SeaBed",
+		Vector3.new(220, 0.1, 90),
+		CFrame.new(0, baseY + 0.05, -200),
+		Color3.fromRGB(34, 70, 80),
+		Enum.Material.SmoothPlastic,
+		nil,
+		true,
+		true
+	)
+
+	local water = makePart(
+		folder,
+		"SeaWater",
+		Vector3.new(220, 0.3, 90),
+		CFrame.new(0, baseY + 0.3, -200),
+		Color3.fromRGB(64, 140, 160),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		true
+	)
+	water.Transparency = 0.3
+	water.Reflectance = 0.03
+	water.CastShadow = false
+	CollectionService:AddTag(water, "FishingZone")
+
+	makePart(
+		folder,
+		"ShoreFoam",
+		Vector3.new(180, 0.04, 2.2),
+		CFrame.new(0, baseY + 0.48, -163.4),
+		Color3.fromRGB(235, 246, 244),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	).Transparency = 0.45
+
+	makePart(
+		folder,
+		"PierDeck",
+		Vector3.new(12, 0.4, 52),
+		CFrame.new(0, baseY + 1.1, -180),
+		Color3.fromRGB(156, 119, 84),
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		true
+	)
+	for _, z in { -158, -172, -186, -200 } do
+		for _, x in { -5.2, 5.2 } do
+			makePart(
+				folder,
+				"PierPost",
+				Vector3.new(0.6, 4.2, 0.6),
+				CFrame.new(x, baseY + 0.1, z),
+				Color3.fromRGB(122, 91, 62),
+				Enum.Material.Wood,
+				nil,
+				false,
+				false
+			)
+		end
+	end
+	for _, x in { -6.1, 6.1 } do
+		makePart(
+			folder,
+			"PierRail",
+			Vector3.new(0.22, 0.8, 52),
+			CFrame.new(x, baseY + 1.6, -180),
+			Color3.fromRGB(176, 139, 98),
+			Enum.Material.Wood,
+			nil,
+			true,
+			false
+		)
+	end
+
+	-- A few decorative shells on the sand.
+	for index = 1, 6 do
+		local x = -75 + index * 24
+		local z = -120 - (index % 3) * 8
+		addSphere(
+			folder,
+			"BeachShell",
+			Vector3.new(0.8, 0.3, 0.6),
+			CFrame.new(x, groundYAt(x, z, false) + 0.15, z),
+			Color3.fromRGB(238, 224, 202),
+			Enum.Material.SmoothPlastic
+		)
+	end
+
+	-- Coastal palms and low shrubs. Kept off the central pier walkway.
+	local coastRng = Random.new(20261206)
+	for _, point in {
+		{ x = -84, z = -122 },
+		{ x = -62, z = -122 },
+		{ x = -40, z = -122 },
+		{ x = 40, z = -122 },
+		{ x = 62, z = -122 },
+		{ x = 84, z = -122 },
+		{ x = -72, z = -146 },
+		{ x = -48, z = -146 },
+		{ x = 48, z = -146 },
+		{ x = 72, z = -146 },
+	} do
+		local gy = groundYAt(point.x, point.z, false)
+		TreeModels.spawn(folder, Vector3.new(point.x, gy, point.z), coastRng, "palm")
+	end
+
+	for _, point in {
+		{ x = -78, z = -110 },
+		{ x = -55, z = -110 },
+		{ x = 55, z = -110 },
+		{ x = 78, z = -110 },
+		{ x = -30, z = -152 },
+		{ x = 30, z = -152 },
+	} do
+		local gy = groundYAt(point.x, point.z, false)
+		TreeModels.spawnMixed(folder, Vector3.new(point.x, gy, point.z), coastRng, "coast")
+	end
+end
+
+-- Trail lamps -----------------------------------------------------------
+
+local LAMP_STONE = Color3.fromRGB(136, 133, 122)
+local LAMP_WOOD = Color3.fromRGB(122, 91, 62)
+local LAMP_METAL = Color3.fromRGB(72, 68, 60)
+
+local function buildTrailLamp(parent: Instance, x: number, z: number)
+	local gy = groundYAt(x, z, false)
+	local model = Instance.new("Model")
+	model.Name = "TrailLamp"
+
+	makePart(
+		model,
+		"LampBase",
+		Vector3.new(1.15, 0.24, 1.15),
+		CFrame.new(x, gy + 0.12, z),
+		LAMP_STONE,
+		Enum.Material.Slate,
+		nil,
+		true,
+		false
+	)
+	makePart(
+		model,
+		"LampPost",
+		Vector3.new(0.28, 3.3, 0.28),
+		CFrame.new(x, gy + 1.9, z),
+		LAMP_WOOD,
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		false
+	)
+	makePart(model, "LampCap", Vector3.new(0.9, 0.12, 0.9), CFrame.new(x, gy + 3.76, z), LAMP_METAL, Enum.Material.Metal)
+	makePart(model, "LampTray", Vector3.new(0.74, 0.1, 0.74), CFrame.new(x, gy + 3.2, z), LAMP_METAL, Enum.Material.Metal)
+
+	local glass = makePart(
+		model,
+		"LampGlass",
+		Vector3.new(0.62, 0.62, 0.62),
+		CFrame.new(x, gy + 3.51, z),
+		EnvironmentConfig.LampOffColor,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	glass.CastShadow = false
+
+	for _, offset in { Vector3.new(-0.39, 0, 0), Vector3.new(0.39, 0, 0), Vector3.new(0, 0, -0.39), Vector3.new(0, 0, 0.39) } do
+		makePart(
+			model,
+			"LampCage",
+			Vector3.new(0.05, 0.74, 0.05),
+			CFrame.new(x + offset.X, gy + 3.51, z + offset.Z),
+			LAMP_METAL,
+			Enum.Material.Metal
+		)
+	end
+
+	local light = Instance.new("PointLight")
+	light.Name = "LampGlow"
+	light.Color = EnvironmentConfig.LampLightColor
+	light.Brightness = 2.8
+	light.Range = 20
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = glass
+	EnvironmentService.registerNightLamp(glass, light)
+
+	model.PrimaryPart = glass
+	model.Parent = parent
+end
+
+local function buildTrailLamps(folder: Folder)
+	-- A tidy promenade row along the top of the beach.
+	for _, x in { -84, -60, -36, -12, 12, 36, 60, 84 } do
+		buildTrailLamp(folder, x, -112)
+	end
+
+	-- Paired lanterns down the pier.
+	for _, z in { -162, -182, -202 } do
+		buildTrailLamp(folder, -5.2, z)
+		buildTrailLamp(folder, 5.2, z)
+	end
+end
+
+-- Node visuals ---------------------------------------------------------
+
+local function clearVisual(runtime: NodeRuntime)
+	if runtime.Visual then
+		runtime.Visual:Destroy()
+		runtime.Visual = nil
+	end
+end
+
+local function addRarityGlow(visual: Model, root: CFrame, item: Types.ItemDef)
+	if item.Rarity ~= "Rare" and item.Rarity ~= "Mythic" then
+		return
+	end
+	local color = ExplorationConfig.getRarityColor(item.Rarity)
+	local glow = makePart(
+		visual,
+		"NodeGlow",
+		Vector3.new(0.2, 0.2, 0.2),
+		root * CFrame.new(0, 1.0, 0),
+		color,
+		Enum.Material.Neon,
+		nil,
+		false,
+		false
+	)
+	glow.Transparency = 1
+	local light = Instance.new("PointLight")
+	light.Name = "NodeLight"
+	light.Color = color
+	light.Brightness = 0.9
+	light.Range = 7
+	light.Shadows = false
+	light.Parent = glow
+end
+
+local function buildVisual(runtime: NodeRuntime, item: Types.ItemDef)
+	clearVisual(runtime)
+	local visual = Instance.new("Model")
+	visual.Name = "Visual"
+	local root = runtime.Anchor.CFrame
+	local accent = item.AccentColor
+
+	if item.Id == "forage_pine_cone" then
+		addSphere(visual, "Cone", Vector3.new(1.2, 1.7, 1.2), root * CFrame.new(0, 0.9, 0), accent, Enum.Material.Wood)
+		for index = 1, 4 do
+			local angle = index * math.pi / 2
+			addSphere(
+				visual,
+				"ConeScale",
+				Vector3.new(0.45, 0.35, 0.45),
+				root * CFrame.new(math.cos(angle) * 0.45, 0.55 + index * 0.2, math.sin(angle) * 0.45),
+				Color3.fromRGB(112, 80, 52),
+				Enum.Material.Wood
+			)
+		end
+	elseif item.Id == "forage_chanterelle" then
+		makePart(
+			visual,
+			"Stem",
+			Vector3.new(0.9, 0.35, 0.35),
+			root * CFrame.new(0, 0.35, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color3.fromRGB(238, 224, 198),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Cylinder,
+			false,
+			false
+		)
+		addSphere(visual, "Cap", Vector3.new(2.1, 0.55, 2.1), root * CFrame.new(0, 0.75, 0), accent, Enum.Material.SmoothPlastic)
+	elseif item.Id == "forage_ginseng" then
+		addSphere(visual, "Root", Vector3.new(0.9, 0.7, 0.9), root * CFrame.new(0, 0.35, 0), Color3.fromRGB(150, 112, 74), Enum.Material.Ground)
+		for index = 1, 5 do
+			local angle = (index / 5) * math.pi * 2
+			addSphere(
+				visual,
+				"Leaf",
+				Vector3.new(0.9, 0.18, 0.45),
+				root * CFrame.new(math.cos(angle) * 0.45, 0.9 + (index % 2) * 0.2, math.sin(angle) * 0.45)
+					* CFrame.Angles(0, -angle, math.rad(18)),
+				Color3.fromRGB(96, 150, 92),
+				Enum.Material.Grass
+			)
+		end
+	elseif item.Id == "rare_quartz_crystal" then
+		for index = 1, 3 do
+			local angle = index * 1.9
+			makePart(
+				visual,
+				"Crystal",
+				Vector3.new(0.45, 2.3 - index * 0.25, 0.45),
+				root
+					* CFrame.new(math.cos(angle) * 0.45, 1.0 - index * 0.12, math.sin(angle) * 0.45)
+					* CFrame.Angles(math.rad(8), angle, math.rad(10)),
+				accent,
+				Enum.Material.Neon,
+				nil,
+				false,
+				false
+			)
+		end
+	elseif item.Id == "forage_driftwood" then
+		makePart(
+			visual,
+			"Driftwood",
+			Vector3.new(3.8, 0.75, 0.75),
+			root * CFrame.new(0, 0.38, 0) * CFrame.Angles(0, math.rad(18), 0),
+			accent,
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder,
+			false,
+			false
+		)
+		makePart(
+			visual,
+			"Branch",
+			Vector3.new(1.6, 0.3, 0.3),
+			root * CFrame.new(0.7, 0.75, 0.2) * CFrame.Angles(0, math.rad(48), math.rad(18)),
+			Color3.fromRGB(150, 126, 94),
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder,
+			false,
+			false
+		)
+	elseif item.Id == "forage_sea_glass" then
+		local colors = {
+			Color3.fromRGB(122, 190, 178),
+			Color3.fromRGB(156, 200, 150),
+			Color3.fromRGB(232, 220, 199),
+		}
+		for index = 1, 3 do
+			local shard = makePart(
+				visual,
+				"SeaGlass",
+				Vector3.new(0.75, 0.12, 0.55),
+				root
+					* CFrame.new((index - 2) * 0.55, 0.12 + index * 0.03, (index % 2) * 0.45)
+					* CFrame.Angles(math.rad(8), index * 1.2, math.rad(6)),
+				colors[index],
+				Enum.Material.Glass,
+				nil,
+				false,
+				false
+			)
+			shard.Transparency = 0.18
+		end
+	elseif item.Id == "forage_moon_shell" then
+		for index = 1, 6 do
+			local angle = index * 0.95
+			local radius = 0.12 + index * 0.1
+			local size = 0.65 - index * 0.055
+			addSphere(
+				visual,
+				"ShellWhorl",
+				Vector3.new(size, size * 0.55, size),
+				root * CFrame.new(math.cos(angle) * radius, 0.25 + index * 0.13, math.sin(angle) * radius),
+				accent,
+				Enum.Material.SmoothPlastic
+			)
+		end
+	elseif item.Id == "rare_amber_pearl" then
+		addSphere(visual, "ShellBase", Vector3.new(1.8, 0.5, 1.4), root * CFrame.new(0, 0.25, 0), Color3.fromRGB(230, 216, 194), Enum.Material.SmoothPlastic)
+		local pearl = addSphere(visual, "AmberPearl", Vector3.new(1.1, 1.1, 1.1), root * CFrame.new(0, 0.95, 0), accent, Enum.Material.Neon)
+		pearl.Transparency = 0.08
+	else
+		addSphere(visual, "Find", Vector3.new(1.0, 1.0, 1.0), root * CFrame.new(0, 0.6, 0), accent, Enum.Material.SmoothPlastic)
+	end
+
+	addRarityGlow(visual, root, item)
+	visual.Parent = runtime.Model
+	runtime.Visual = visual
+end
+
+local function rollNode(runtime: NodeRuntime)
+	local item = ExplorationConfig.rollForage(runtime.Biome, 1.0)
+	runtime.ItemId = item.Id
+	runtime.Available = true
+	runtime.Model:SetAttribute("ItemId", item.Id)
+	runtime.Model:SetAttribute("Available", true)
+	runtime.Prompt.Enabled = true
+	buildVisual(runtime, item)
+end
+
+local function createNode(parent: Instance, nodeId: string, biome: Types.Biome, x: number, z: number)
+	local surfaceY = groundYAt(x, z, false)
+	local anchor = makePart(
+		parent,
+		"NodeAnchor",
+		Vector3.new(0.3, 0.3, 0.3),
+		CFrame.new(x, surfaceY + 0.05, z),
+		Color3.fromRGB(255, 255, 255),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	anchor.Transparency = 1
+
+	local model = Instance.new("Model")
+	model.Name = `ForageNode_{nodeId}`
+	model.PrimaryPart = anchor
+	anchor.Parent = model
+	model:SetAttribute("NodeId", nodeId)
+	model:SetAttribute("Biome", biome)
+	model:SetAttribute("Available", true)
+	model.Parent = parent
+	CollectionService:AddTag(model, "ForageNode")
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ForagePrompt"
+	prompt.ActionText = "Forage"
+	prompt.ObjectText = if biome == "Mountain" then "Mountain Forage" else "Coastal Forage"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.Parent = anchor
+
+	local runtime: NodeRuntime = {
+		NodeId = nodeId,
+		Biome = biome,
+		Model = model,
+		Anchor = anchor,
+		Prompt = prompt,
+		ItemId = "",
+		Available = true,
+		Generation = 0,
+		Visual = nil,
+	}
+	nodesById[nodeId] = runtime
+	rollNode(runtime)
+end
+
+-- Public handlers ------------------------------------------------------
+
+local function handleForageRequest(player: Player, nodeId: any)
+	if typeof(nodeId) ~= "string" then
+		return
+	end
+	local runtime = nodesById[nodeId]
+	if not runtime or not runtime.Available then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastForageAt[player]
+	if last and now - last < 0.25 then
+		return
+	end
+	lastForageAt[player] = now
+
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (root.Position - runtime.Anchor.Position).Magnitude > FORAGE_DISTANCE then
+		Net.fireClient(player, Net.Events.Toast, "Move closer to forage.", "info")
+		return
+	end
+
+	local item = ItemsConfig.get(runtime.ItemId)
+	if not item then
+		return
+	end
+
+	runtime.Available = false
+	runtime.Generation += 1
+	runtime.Model:SetAttribute("Available", false)
+	runtime.Prompt.Enabled = false
+
+	if not InventoryService.add(player, item.Id, 1, false) then
+		runtime.Available = true
+		runtime.Model:SetAttribute("Available", true)
+		runtime.Prompt.Enabled = true
+		return
+	end
+
+	local basket = ToolService.GetForageStats(player)
+	local serenityLuck = player:GetAttribute("ForageLuckMultiplier")
+	local serenityDouble = player:GetAttribute("ForageDoubleDropBonus")
+	local luck = basket.LuckMultiplier
+		* (if typeof(serenityLuck) == "number" and serenityLuck > 0 then serenityLuck else 1)
+	local doubleChance = basket.DoubleDropChance
+		+ (if typeof(serenityDouble) == "number" and serenityDouble > 0 then serenityDouble else 0)
+	doubleChance = math.clamp(doubleChance, 0, 0.75)
+
+	local rng = Random.new(os.clock() * 1000 + player.UserId)
+	local bonusItem = item
+	local bonusCount = 0
+	if doubleChance > 0 and rng:NextNumber() < doubleChance then
+		bonusCount = 1
+	end
+	if luck > 1 and rng:NextNumber() < math.min(0.35, (luck - 1) * 0.5) then
+		bonusItem = ExplorationConfig.rollForage(runtime.Biome, luck)
+		bonusCount += 1
+	end
+	if bonusCount > 0 then
+		InventoryService.add(player, bonusItem.Id, bonusCount, false)
+	end
+	InventoryService.sync(player)
+
+	local isFirst = JournalService.RecordDiscovery(player, item.Id)
+	if not isFirst then
+		local rarity = if item.Rarity then ` ({item.Rarity})` else ""
+		Net.fireClient(player, Net.Events.Toast, `Found {item.DisplayName}{rarity}.`, "success")
+	end
+
+	clearVisual(runtime)
+
+	local generation = runtime.Generation
+	local respawnSeconds = ExplorationConfig.RespawnSeconds[runtime.Biome] or 40
+	task.delay(respawnSeconds + math.random() * 8, function()
+		if runtime.Generation ~= generation then
+			return
+		end
+		rollNode(runtime)
+	end)
+end
+
+function ExplorationService.init()
+	if initialised then
+		return
+	end
+	initialised = true
+
+	local existing = Workspace:FindFirstChild(ZONE_FOLDER)
+	if existing and not existing:IsA("Folder") then
+		existing:Destroy()
+		existing = nil
+	end
+	local folder: Folder
+	if existing and existing:IsA("Folder") then
+		folder = existing
+	else
+		folder = Instance.new("Folder")
+		folder.Name = ZONE_FOLDER
+		folder.Parent = Workspace
+	end
+	for _, child in folder:GetChildren() do
+		child:Destroy()
+	end
+	folder:SetAttribute("ZoneVersion", ZONE_VERSION)
+
+	local mountainFolder = Instance.new("Folder")
+	mountainFolder.Name = "MountainTrail"
+	mountainFolder.Parent = folder
+	buildMountain(mountainFolder)
+
+	local coastFolder = Instance.new("Folder")
+	coastFolder.Name = "CoastalShore"
+	coastFolder.Parent = folder
+	buildCoast(coastFolder)
+	local seaWater = coastFolder:FindFirstChild("SeaWater")
+	if seaWater then
+		seaWater.Parent = folder
+	end
+
+	buildSignpost(folder, -34, 15, "MOUNTAIN CLIFF", -90)
+	buildSignpost(folder, 0, -34, "COAST & PIER", 180)
+
+	local lampFolder = Instance.new("Folder")
+	lampFolder.Name = "TrailLamps"
+	lampFolder.Parent = folder
+	buildTrailLamps(lampFolder)
+
+	local nodeFolder = Instance.new("Folder")
+	nodeFolder.Name = "ForageNodes"
+	nodeFolder.Parent = folder
+
+	createNode(nodeFolder, "mountain_1", "Mountain", -120, 45)
+	createNode(nodeFolder, "mountain_2", "Mountain", -175, -12)
+	createNode(nodeFolder, "mountain_3", "Mountain", -150, 44)
+	createNode(nodeFolder, "mountain_4", "Mountain", -170, 0)
+	createNode(nodeFolder, "mountain_5", "Mountain", -160, 38)
+
+	createNode(nodeFolder, "coast_1", "Coast", -60, -125)
+	createNode(nodeFolder, "coast_2", "Coast", 55, -120)
+	createNode(nodeFolder, "coast_3", "Coast", -20, -140)
+	createNode(nodeFolder, "coast_4", "Coast", 22, -150)
+	createNode(nodeFolder, "coast_5", "Coast", 0, -185)
+
+	Net.on(Net.Events.ForageRequest, function(player: Player, nodeId: any)
+		handleForageRequest(player, nodeId)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastForageAt[player] = nil
+	end)
+
+	print(
+		`[SaltpineCove][Exploration] zones ready with {#nodeFolder:GetChildren()} forage nodes and {#lampFolder:GetChildren()} trail lamps`
+	)
+end
+
+return ExplorationService

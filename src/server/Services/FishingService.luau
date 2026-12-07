@@ -1,0 +1,332 @@
+--!strict
+-- Phase 3 fishing state machine. The server owns the session, the bite roll,
+-- the minigame parameters, and the reward. The client only reports a timing
+-- result, which is checked against plausible timing.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+local Config = Shared:WaitForChild("Config")
+local FishingConfig = require(Config:WaitForChild("FishingConfig"))
+local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+
+local DataService = require(script.Parent.DataService)
+local InventoryService = require(script.Parent.InventoryService)
+local ToolService = require(script.Parent.ToolService)
+local JournalService = require(script.Parent.JournalService)
+
+type FishingState = "Idle" | "Casting" | "WaitingForBite" | "Reeling"
+
+type Session = {
+	State: FishingState,
+	FishId: string?,
+	BiteStartedAt: number?,
+	Token: number,
+	SweetSpotCenter: number?,
+}
+
+local sessions: { [Player]: Session } = {}
+local initialised = false
+
+local FishingService = {}
+
+local function getSession(player: Player): Session
+	local session = sessions[player]
+	if not session then
+		session = {
+			State = "Idle",
+			FishId = nil,
+			BiteStartedAt = nil,
+			Token = 0,
+			SweetSpotCenter = nil,
+		}
+		sessions[player] = session
+	end
+	return session
+end
+
+local function resetSession(session: Session)
+	session.State = "Idle"
+	session.FishId = nil
+	session.BiteStartedAt = nil
+	session.SweetSpotCenter = nil
+end
+
+local function closestDistanceToPart(part: BasePart, point: Vector3): number
+	local localPoint = part.CFrame:PointToObjectSpace(point)
+	local half = part.Size * 0.5
+	local clamped = Vector3.new(
+		math.clamp(localPoint.X, -half.X, half.X),
+		math.clamp(localPoint.Y, -half.Y, half.Y),
+		math.clamp(localPoint.Z, -half.Z, half.Z)
+	)
+	local worldPoint = part.CFrame:PointToWorldSpace(clamped)
+	return (worldPoint - point).Magnitude
+end
+
+local function distanceToFishingZone(player: Player): number?
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return nil
+	end
+
+	local best: number? = nil
+	for _, instance in CollectionService:GetTagged("FishingZone") do
+		if instance:IsA("BasePart") then
+			local distance = closestDistanceToPart(instance, root.Position)
+			if not best or distance < best then
+				best = distance
+			end
+		end
+	end
+	return best
+end
+
+-- A cast is only valid when the topmost surface at that spot is tagged
+-- FishingZone. Checking the downward hit rejects sand, pier decks, and terrain
+-- even when they sit close to the water.
+local function isWaterPoint(point: Vector3): boolean
+	local ignore: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		if character then
+			table.insert(ignore, character)
+		end
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	local hit = Workspace:Raycast(point + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0), params)
+	return hit ~= nil
+		and hit.Instance:IsA("BasePart")
+		and CollectionService:HasTag(hit.Instance, "FishingZone")
+end
+
+-- Phase 4 rod tier luck, with a Phase 5 attribute hook that stacks cleanly.
+local function getLuckMultiplier(player: Player): number
+	local value = player:GetAttribute("LuckMultiplier")
+	local buff = if typeof(value) == "number" and value > 0 then value else 1.0
+	return ToolService.GetFishingStats(player).LuckMultiplier * buff
+end
+
+local function cancelSession(player: Player, notify: boolean, message: string?)
+	local session = sessions[player]
+	if not session or session.State == "Idle" then
+		return
+	end
+	session.Token += 1
+	resetSession(session)
+	if notify and player:IsDescendantOf(Players) then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = message or "The line went quiet.",
+		})
+	end
+end
+
+local function cast(player: Player, target: any)
+	local session = getSession(player)
+	if session.State ~= "Idle" then
+		return
+	end
+	if not DataService.getData(player) then
+		return
+	end
+	if not InventoryService.has(player, "tool_fishing_rod", 1) then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = "You need a fishing rod first.",
+		})
+		return
+	end
+	if typeof(target) ~= "Vector3" then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = "Aim at open water to cast.",
+		})
+		return
+	end
+
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	local distance = distanceToFishingZone(player)
+	if not distance or distance > FishingConfig.CastDistance then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = "Stand closer to the water to cast.",
+		})
+		return
+	end
+
+	local reach = (target - root.Position).Magnitude
+	if reach < FishingConfig.MinCastDistance or reach > FishingConfig.MaxCastDistance then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = "That cast is out of range.",
+		})
+		return
+	end
+	if not isWaterPoint(target) then
+		Net.fireClient(player, Net.Events.FishingCancelled, {
+			Message = "The line needs to land on open water.",
+		})
+		return
+	end
+
+	session.State = "WaitingForBite"
+	session.Token += 1
+	local token = session.Token
+	local biteDelay = FishingConfig.BiteMinSeconds
+		+ math.random() * (FishingConfig.BiteMaxSeconds - FishingConfig.BiteMinSeconds)
+
+	task.delay(biteDelay, function()
+		if sessions[player] ~= session or session.State ~= "WaitingForBite" or session.Token ~= token then
+			return
+		end
+		if not player:IsDescendantOf(Players) then
+			resetSession(session)
+			return
+		end
+
+		local currentDistance = distanceToFishingZone(player)
+		if not currentDistance or currentDistance > FishingConfig.CancelDistance then
+			cancelSession(player, true, "You drifted away from the water.")
+			return
+		end
+
+		local fish = FishingConfig.rollFish(getLuckMultiplier(player))
+		local rod = ToolService.GetFishingStats(player)
+		local sweetSpotCenter = 0.25 + math.random() * 0.5
+		session.State = "Reeling"
+		session.FishId = fish.Id
+		session.BiteStartedAt = os.clock()
+		session.SweetSpotCenter = sweetSpotCenter
+
+		Net.fireClient(player, Net.Events.FishingBite, {
+			FishId = fish.Id,
+			DisplayName = fish.DisplayName,
+			Rarity = fish.Rarity,
+			AccentColor = fish.AccentColor,
+			SweetSpotSize = fish.SweetSpotSize + rod.SweetSpotBonus,
+			MarkerSpeed = fish.MarkerSpeed,
+			SweetSpotCenter = sweetSpotCenter,
+		})
+	end)
+end
+
+local function finishCatch(player: Player, session: Session)
+	local fishId = session.FishId
+	local fish = if fishId then ItemsConfig.get(fishId) else nil
+	if not fish then
+		cancelSession(player, true, "The line went slack.")
+		return
+	end
+
+	if not InventoryService.add(player, fish.Id, 1, false) then
+		cancelSession(player, true, "Your satchel is too full for that catch.")
+		return
+	end
+	InventoryService.sync(player)
+	local isFirst = JournalService.RecordDiscovery(player, fish.Id)
+
+	Net.fireClient(player, Net.Events.FishingResult, {
+		Success = true,
+		FishId = fish.Id,
+		DisplayName = fish.DisplayName,
+		Rarity = fish.Rarity,
+		SellPrice = fish.SellPrice,
+		IsFirst = isFirst,
+	})
+	resetSession(session)
+end
+
+local function reelResult(player: Player, success: any)
+	local session = sessions[player]
+	if not session or session.State ~= "Reeling" or not session.FishId or not session.BiteStartedAt then
+		return
+	end
+
+	local elapsed = os.clock() - session.BiteStartedAt
+	if elapsed < FishingConfig.MinReelSeconds or elapsed > FishingConfig.MaxReelSeconds then
+		cancelSession(player, true, "The moment passed — the fish slipped away.")
+		return
+	end
+
+	local distance = distanceToFishingZone(player)
+	if not distance or distance > FishingConfig.CancelDistance then
+		cancelSession(player, true, "You moved too far from the water.")
+		return
+	end
+
+	if success == true then
+		finishCatch(player, session)
+	else
+		Net.fireClient(player, Net.Events.FishingResult, {
+			Success = false,
+			Message = "The fish slipped away. Cast again when you are ready.",
+		})
+		resetSession(session)
+	end
+end
+
+local function monitorSessions()
+	while true do
+		task.wait(1)
+		for player, session in sessions do
+			if session.State ~= "Idle" then
+				if not player:IsDescendantOf(Players) then
+					resetSession(session)
+					sessions[player] = nil
+				else
+					local distance = distanceToFishingZone(player)
+					if not distance or distance > FishingConfig.CancelDistance then
+						cancelSession(player, true, "You moved too far from the water.")
+					elseif
+						session.State == "Reeling"
+						and session.BiteStartedAt
+						and os.clock() - session.BiteStartedAt > FishingConfig.ReelTimeoutSeconds
+					then
+						cancelSession(player, true, "The fish let go. Try again.")
+					end
+				end
+			end
+		end
+	end
+end
+
+function FishingService.init()
+	if initialised then
+		return
+	end
+	initialised = true
+
+	Net.on(Net.Events.FishingCast, function(player: Player, target: any)
+		cast(player, target)
+	end)
+
+	Net.on(Net.Events.FishingReelResult, function(player: Player, success: any)
+		reelResult(player, success)
+	end)
+
+	Net.on(Net.Events.FishingCancel, function(player: Player)
+		cancelSession(player, false, nil)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		sessions[player] = nil
+	end)
+
+	task.spawn(monitorSessions)
+	print("[SaltpineCove][Fishing] state machine ready")
+end
+
+function FishingService.cancelForPlayer(player: Player, message: string?)
+	cancelSession(player, true, message)
+end
+
+return FishingService

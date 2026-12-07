@@ -27,10 +27,16 @@ Then connect the Rojo plugin to `localhost:34872` and press Play.
 
 ## 2. What should appear
 
-- Existing Phase 1 farm, Seed Shop, Selling Stand, and vendors.
-- A **shelter clearing east of the farm** at approximately `x = 44`.
-  - Tier 1 includes a raised plain-grass 24×24-stud build pad with a stone border and an open-front pitched canvas tent.
-  - A **Carpentry & Shelter** stand sits south of the clearing, facing the farm, with its physical signboard and **Bram the Carpenter** vendor behind the counter.
+- Existing Phase 1 farm, Seed Shop, Selling Stand, and vendors — now together in
+  a **market plaza** reached by a trail from the farm.
+- A **shelter clearing east of the farm** at approximately `x = 116`.
+  - Tier 1 includes a raised plain-grass 48×48-stud build pad with a stone border and an open-front pitched canvas tent.
+  - The building sits **10 studs behind the pad edge**, leaving the whole grass grid free for furniture.
+  - Walls, floors, decks, roofs, windows, and posts are solid; the doorway is open and walkable.
+  - The **Carpentry & Shelter** stand sits in the market plaza, facing south toward the trails, with its physical signboard and **Bram the Carpenter** vendor behind the counter.
+- Dirt trails connect farm → market, farm → shelter, and shelter → market.
+- Hanging lamps line the trails and market and glow automatically at night.
+- Trees, bushes, and wildflowers fill the map outside the play areas.
 - Top-right HUD: **Coins**, **Comfort 0**, and **BUILD [B]**.
 - Your shelter zone is personal; additional players get additional lanes.
 
@@ -55,7 +61,7 @@ east to the clearing.
 
 1. Press **B** or click **BUILD [B]**.
 2. The satchel is replaced by the Build Mode bar showing owned furniture, the
-   `Placed: 0 / 8` counter, and the control hints.
+   `Placed: 0 / 12` counter, and the control hints.
 3. Select a furniture slot with a click or `1`–`9`.
 4. Aim at the shelter pad. A translucent ghost follows the grid.
    - **Sage green** = valid.
@@ -100,20 +106,20 @@ east to the clearing.
 
 1. Collect at least **250 Coins** (sell crops).
 2. Open the Carpentry stand → **Shelter** tab.
-3. Confirm the next tier is **Pine Mountain Cabin**, 16×16 grid, 18 furniture.
+3. Confirm the next tier is **Pine Mountain Cabin**, 24×24 grid, 28 furniture.
 4. Click **Upgrade Shelter**.
 5. Verify:
    - Coins decrease by 250.
    - The tent is replaced by the cedar cabin.
-   - The build pad grows to 32×32 studs.
+   - The build pad grows to 72×72 studs.
    - Existing furniture is still present at the same grid positions.
-   - Capacity becomes `Placed: n / 18`.
+   - Capacity becomes `Placed: n / 28`.
 
 ### Tier 2 → Tier 3
 
 1. Collect **750 Coins**.
 2. Open the Shelter tab and upgrade to **Sea-View Coastal Cottage**.
-3. Verify the cottage visual, 20×20 grid, 40×40-stud pad, and 32-furniture cap.
+3. Verify the cottage visual, 28×28 grid, 84×84-stud pad, and 48-furniture cap.
 4. The Upgrade tab should now show **Max Tier Reached**.
 
 ## 8. Persistence
@@ -140,7 +146,32 @@ east to the clearing.
 - Re-entering Build Mode rebuilds the grid cleanly.
 - Upgrading while in Build Mode rebuilds the grid against the larger pad.
 
-## 10. Known issue
+## 10. Economy, mutation, and atmosphere checks
+
+### Coin reserve
+
+1. Spend coins on furniture until the balance is near **75**.
+2. Confirm the next furniture purchase or shelter upgrade is refused with a
+   "keep at least 75 Coins in reserve" message.
+3. Confirm Coastal Turnip seeds can still be bought and planted.
+
+### Mutations
+
+1. Plant several crops. A mutated plant shows a violet aura while it grows.
+2. Harvest it and confirm a separate **Mutated <crop>** item appears in the
+   satchel with its own slot.
+3. Open the Selling Stand and confirm the mutated harvest has its own row and
+   sells for 2.5× the normal price.
+
+### Day/night
+
+1. Watch the clock/lights for a full cycle: 8 minutes morning, 8 minutes noon,
+   8 minutes night.
+2. Confirm the hanging lamps ignite at night and go dark at dawn.
+3. Confirm the shelter/build lot has **no** automatic lights.
+4. Confirm **“Relaxed Scene”** is looping as ambient music at a comfortable volume.
+
+## 11. Known issue
 
 The held harvested-plant model can still overlap the avatar's head/bouquet.
 This is a known cosmetic issue tracked for a follow-up held-model pass and does

@@ -496,6 +496,10 @@ local function exitBuildMode()
 end
 
 local function enterBuildMode()
+	if player:GetAttribute("VisitingUserId") then
+		toast("Finish your visit before building at home.", "info")
+		return
+	end
 	local zone = findLocalZone()
 	if not zone or not getPad(zone) then
 		toast("Your shelter clearing is still being prepared.", "info")

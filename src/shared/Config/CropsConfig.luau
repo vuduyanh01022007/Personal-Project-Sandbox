@@ -29,6 +29,9 @@ local CropsConfig: { [string]: Types.CropDef } = {
 		AccentColor = Color3.fromRGB(177, 129, 163),
 		Icon = "T",
 		Order = 1,
+		MutationChance = 0.14,
+		MutationMultiplier = 2.5,
+		MutatedCropId = "crop_turnip_mutated",
 	},
 
 	mountain_mint = {
@@ -47,6 +50,9 @@ local CropsConfig: { [string]: Types.CropDef } = {
 		AccentColor = Color3.fromRGB(126, 168, 118),
 		Icon = "M",
 		Order = 2,
+		MutationChance = 0.12,
+		MutationMultiplier = 2.5,
+		MutatedCropId = "crop_mint_mutated",
 	},
 
 	sea_lavender = {
@@ -65,6 +71,9 @@ local CropsConfig: { [string]: Types.CropDef } = {
 		AccentColor = Color3.fromRGB(150, 139, 205),
 		Icon = "L",
 		Order = 3,
+		MutationChance = 0.1,
+		MutationMultiplier = 2.5,
+		MutatedCropId = "crop_lavender_mutated",
 	},
 
 	golden_tea = {
@@ -83,6 +92,31 @@ local CropsConfig: { [string]: Types.CropDef } = {
 		AccentColor = Color3.fromRGB(211, 171, 77),
 		Icon = "G",
 		Order = 4,
+		MutationChance = 0.08,
+		MutationMultiplier = 2.5,
+		MutatedCropId = "crop_tea_mutated",
+	},
+
+	moon_orchid = {
+		SeedId = "seed_moon_orchid",
+		CropId = "crop_moon_orchid",
+		DisplayName = "Moonlit Orchid",
+		SeedDisplayName = "Moonlit Orchid Seed",
+		CropDisplayName = "Moonlit Orchid",
+		Description = "A silvered night-bloom sold only by the Ferryman. It unfolds under low light.",
+		SeedPrice = 120,
+		SellPrice = 280,
+		GrowthTimeSeconds = 300,
+		WaterSpeedMultiplier = 1.8,
+		Yield = 1,
+		Stages = stageTable(),
+		AccentColor = Color3.fromRGB(188, 180, 232),
+		Icon = "O",
+		Order = 5,
+		MutationChance = 0.1,
+		MutationMultiplier = 2.5,
+		MutatedCropId = "crop_moon_orchid_mutated",
+		MerchantOnly = true,
 	},
 }
 

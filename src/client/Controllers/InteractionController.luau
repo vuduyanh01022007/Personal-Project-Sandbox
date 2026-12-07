@@ -52,6 +52,21 @@ local function handlePlotPrompt(prompt: ProximityPrompt)
 	if not plotPart or not plotPart:IsA("BasePart") then
 		return
 	end
+
+	-- Phase 3: forage nodes are collected through the server-authoritative
+	-- ForageRequest remote. The server owns the rolled item and respawn timer.
+	local nodeModel = plotPart.Parent
+	if nodeModel and nodeModel:IsA("Model") and CollectionService:HasTag(nodeModel, "ForageNode") then
+		if nodeModel:GetAttribute("Available") == false then
+			return
+		end
+		local nodeId = nodeModel:GetAttribute("NodeId")
+		if typeof(nodeId) == "string" and nodeId ~= "" then
+			Net.fireServer(Net.Events.ForageRequest, nodeId)
+		end
+		return
+	end
+
 	if not CollectionService:HasTag(plotPart, "FarmPlot") then
 		return
 	end

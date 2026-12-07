@@ -31,14 +31,14 @@ type ZoneRuntime = {
 	Items: { [string]: Model },
 }
 
-local BASE_X = 44
-local LANE_SPACING = 64
+local BASE_X = 116
+local LANE_SPACING = 92
 local ZONE_Z = 0
-local CARPENTRY_POSITION = Vector3.new(44, 0, -28)
+local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
 local CARPENTRY_VENDOR_USER_ID = 156
 local CARPENTRY_VENDOR_NAME = "Bram"
 local CARPENTRY_VENDOR_ROLE = "Carpenter"
-local CARPENTRY_VENDOR_POSITION = Vector3.new(44, 0, -31.7)
+local CARPENTRY_VENDOR_POSITION = Vector3.new(60, 0, 99.8)
 
 local zonesByUserId: { [number]: ZoneRuntime } = {}
 local laneByUserId: { [number]: number } = {}
@@ -50,6 +50,10 @@ local ShelterService = {}
 
 local function toast(player: Player, message: string, tone: Types.ToastTone?)
 	Net.fireClient(player, Net.Events.Toast, message, tone or "info")
+end
+
+local function isVisiting(player: Player): boolean
+	return player:GetAttribute("VisitingUserId") ~= nil
 end
 
 local function getTierDef(tier: number): Types.ShelterTierDef
@@ -129,6 +133,43 @@ function ShelterService.getState(player: Player): Types.ShelterState
 	}
 end
 
+-- Phase 5 hooks used by SerenityService and SocialService. These read the live
+-- runtime zone rather than trusting any client-reported position.
+function ShelterService.getComfortScore(player: Player): number
+	local data = DataService.getData(player)
+	return if data then computeComfort(data) else 0
+end
+
+function ShelterService.getRestPosition(player: Player): Vector3?
+	local runtime = zonesByUserId[player.UserId]
+	return if runtime then runtime.Pad.Position else nil
+end
+
+-- Fast-travel arrival for a player's own shelter. Kept inside the south edge of
+-- the pad so the character lands on the yard, not on the build grid or the hut.
+function ShelterService.getTravelPoint(player: Player): Vector3?
+	local runtime = zonesByUserId[player.UserId]
+	if not runtime then
+		return nil
+	end
+	local pad = runtime.Pad
+	return Vector3.new(
+		pad.Position.X,
+		pad.Position.Y + pad.Size.Y * 0.5,
+		pad.Position.Z - pad.Size.Z * 0.5 + 8
+	)
+end
+
+function ShelterService.getVisitCFrame(player: Player): CFrame?
+	local runtime = zonesByUserId[player.UserId]
+	if not runtime then
+		return nil
+	end
+	local pad = runtime.Pad
+	local offset = CFrame.new(0, pad.Size.Y * 0.5 + 3.2, -pad.Size.Z * 0.5 + 8)
+	return pad.CFrame * offset
+end
+
 local function syncState(player: Player)
 	Net.fireClient(player, Net.Events.ShelterStateSync, ShelterService.getState(player))
 end
@@ -150,6 +191,77 @@ end
 
 local function placementOrigin(runtime: ZoneRuntime): CFrame
 	return runtime.Pad.CFrame * CFrame.new(0, runtime.Pad.Size.Y / 2 + 0.02, 0)
+end
+
+local function makeDecorPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cframe
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Color = color
+	part.Material = material
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+-- Every shelter gets a small guestbook stand. The prompt only opens the social
+-- panel; the server still validates whether the player may sign the book.
+local function addGuestbookStand(runtime: ZoneRuntime)
+	local existing = runtime.Model:FindFirstChild("GuestbookStand")
+	if existing then
+		existing:Destroy()
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "GuestbookStand"
+
+	local pad = runtime.Pad
+	local origin = pad.CFrame
+		* CFrame.new(pad.Size.X * 0.5 - 5, pad.Size.Y * 0.5 - 0.4, -pad.Size.Z * 0.5 - 1.5)
+
+	makeDecorPart(model, "BookBase", Vector3.new(2.2, 0.3, 1.7), origin * CFrame.new(0, 0.15, 0), Color3.fromRGB(126, 92, 62), Enum.Material.WoodPlanks)
+	makeDecorPart(model, "BookPost", Vector3.new(0.4, 2.6, 0.4), origin * CFrame.new(0, 1.45, 0), Color3.fromRGB(101, 76, 54), Enum.Material.Wood)
+	local book = makeDecorPart(
+		model,
+		"Guestbook",
+		Vector3.new(2.1, 0.28, 1.5),
+		origin * CFrame.new(0, 2.85, 0) * CFrame.Angles(math.rad(-14), 0, 0),
+		Color3.fromRGB(247, 241, 228),
+		Enum.Material.SmoothPlastic
+	)
+	makeDecorPart(model, "BookSpine", Vector3.new(2.16, 0.12, 0.18), book.CFrame * CFrame.new(0, 0.12, -0.62), Color3.fromRGB(121, 150, 112), Enum.Material.Fabric)
+	makeDecorPart(model, "BookRibbon", Vector3.new(0.16, 0.08, 0.8), book.CFrame * CFrame.new(0.55, 0.16, 0), Color3.fromRGB(195, 158, 72), Enum.Material.Fabric)
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "GuestbookPrompt"
+	prompt.ActionText = "Open"
+	prompt.ObjectText = "Guestbook"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.Parent = book
+	prompt.Triggered:Connect(function(player: Player)
+		if player.Parent then
+			Net.fireClient(player, Net.Events.OpenPanel, "Social")
+		end
+	end)
+
+	model.Parent = runtime.Model
 end
 
 local function applyLitState(model: Model, def: Types.FurnitureDef, isLit: boolean)
@@ -337,6 +449,8 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 	}
 	zonesByUserId[player.UserId] = runtime
 
+	addGuestbookStand(runtime)
+
 	for uid, placed in data.Shelter.PlacedItems do
 		local model = spawnFurniture(runtime, uid, placed, tierDef)
 		if not model then
@@ -382,6 +496,10 @@ local function placeFurniture(player: Player, itemId: any, gridX: any, gridZ: an
 	local data = DataService.getData(player)
 	if not data then
 		toast(player, "Your shelter is still being prepared.", "info")
+		return
+	end
+	if isVisiting(player) then
+		toast(player, "Finish your visit before rearranging your own shelter.", "info")
 		return
 	end
 
@@ -458,6 +576,10 @@ local function removeFurniture(player: Player, uid: any)
 	if not data then
 		return
 	end
+	if isVisiting(player) then
+		toast(player, "Finish your visit before rearranging your own shelter.", "info")
+		return
+	end
 	local placed = data.Shelter.PlacedItems[uid]
 	if not placed then
 		toast(player, "That furniture is not in your shelter.", "error")
@@ -489,6 +611,11 @@ local function upgradeShelter(player: Player)
 		return
 	end
 
+	if isVisiting(player) then
+		toast(player, "Finish your visit before upgrading your own shelter.", "info")
+		return
+	end
+
 	local current = getTierDef(data.Shelter.Tier)
 	local nextTier = ShelterConfig.getNext(current.Tier)
 	if not nextTier then
@@ -504,6 +631,14 @@ local function upgradeShelter(player: Player)
 
 	if EconomyService.getCoins(player) < recipe.Coins then
 		toast(player, `You need {recipe.Coins} Coins to upgrade your shelter.`, "error")
+		return
+	end
+	if EconomyService.getCoins(player) - recipe.Coins < EconomyService.getMinimumCoins() then
+		toast(
+			player,
+			`You must keep at least {EconomyService.getMinimumCoins()} Coins in reserve. Sell a harvest first.`,
+			"info"
+		)
 		return
 	end
 
@@ -613,7 +748,14 @@ end
 local function ensureCarpentryVendor()
 	local existing = Workspace:FindFirstChild("CarpentryVendor")
 	if existing then
-		if existing:IsA("Model") and existing:GetAttribute("VendorVersion") == 2 then
+		if existing:IsA("Model") and existing:GetAttribute("VendorVersion") == 3 then
+			-- Older saved vendors may still have the stock Roblox nameplate on
+			-- top of our custom board. Keep the custom board as the only name.
+			local humanoid = existing:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			end
 			return
 		end
 		existing:Destroy()
@@ -656,7 +798,7 @@ local function ensureCarpentryVendor()
 		local target = Vector3.new(
 			CARPENTRY_VENDOR_POSITION.X,
 			rootY,
-			CARPENTRY_VENDOR_POSITION.Z + 1
+			CARPENTRY_VENDOR_POSITION.Z - 1
 		)
 		model:PivotTo(
 			CFrame.lookAt(
@@ -667,7 +809,7 @@ local function ensureCarpentryVendor()
 
 		model.Name = "CarpentryVendor"
 		model:SetAttribute("VendorRole", CARPENTRY_VENDOR_ROLE)
-		model:SetAttribute("VendorVersion", 2)
+		model:SetAttribute("VendorVersion", 3)
 		addCarpentryNameplate(model)
 		model.Parent = Workspace
 
@@ -689,21 +831,31 @@ end
 
 local function ensureCarpentryStand()
 	local existing = Workspace:FindFirstChild("CarpentryStand")
-	local model: Model
-	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 2 then
-		model = existing
-	else
+	local model: Model? = nil
+	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 3 then
+		local counter = existing:FindFirstChild("Counter")
+		if counter and counter:IsA("BasePart") then
+			local flatPos = Vector3.new(counter.Position.X, 0, counter.Position.Z)
+			if (flatPos - CARPENTRY_POSITION).Magnitude <= 2 then
+				model = existing
+			end
+		end
+	end
+	if not model then
 		if existing then
 			existing:Destroy()
 		end
 		model = ShelterBuilder.buildCarpentryStand(CARPENTRY_POSITION)
 	end
 
-	local mainPart: BasePart? = nil
-	for _, descendant in model:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			mainPart = descendant
-			break
+	local resolved = model :: Model
+	local mainPart: BasePart? = resolved.PrimaryPart
+	if not mainPart then
+		for _, descendant in resolved:GetDescendants() do
+			if descendant:IsA("BasePart") then
+				mainPart = descendant
+				break
+			end
 		end
 	end
 	if not mainPart then

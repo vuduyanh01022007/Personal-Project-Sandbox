@@ -6,6 +6,9 @@
 local Types = require(script.Parent.Parent.Types)
 local CropsConfig = require(script.Parent.CropsConfig)
 local FurnitureConfig = require(script.Parent.FurnitureConfig)
+local ExplorationConfig = require(script.Parent.ExplorationConfig)
+local FishingConfig = require(script.Parent.FishingConfig)
+local ToolsConfig = require(script.Parent.ToolsConfig)
 
 type ItemsModule = {
 	Items: { [string]: Types.ItemDef },
@@ -14,10 +17,14 @@ type ItemsModule = {
 	getSorted: () -> { Types.ItemDef },
 	getCrops: () -> { Types.CropDef },
 	getCropBySeed: (seedId: string) -> Types.CropDef?,
+	getJournalItems: (tab: Types.JournalTab) -> { Types.ItemDef },
+	getAllJournalItems: () -> { Types.ItemDef },
 }
 
 local items: { [string]: Types.ItemDef } = {}
 local crops: { Types.CropDef } = {}
+
+local MUTATION_ACCENT = Color3.fromRGB(201, 137, 234)
 
 for _, crop in CropsConfig do
 	table.insert(crops, crop)
@@ -32,6 +39,7 @@ for _, crop in CropsConfig do
 		Order = crop.Order,
 		BuyPrice = crop.SeedPrice,
 		CropId = crop.CropId,
+		MerchantOnly = crop.MerchantOnly,
 	}
 
 	items[crop.CropId] = {
@@ -44,20 +52,80 @@ for _, crop in CropsConfig do
 		Order = crop.Order,
 		SellPrice = crop.SellPrice,
 		SeedId = crop.SeedId,
+		MerchantOnly = crop.MerchantOnly,
 	}
+
+	-- Mutated harvests are separate items so they get their own satchel slot
+	-- and their own row in the Selling Stand.
+	if crop.MutatedCropId then
+		items[crop.MutatedCropId] = {
+			Id = crop.MutatedCropId,
+			DisplayName = `Mutated {crop.CropDisplayName}`,
+			Category = "Crop",
+			Description = `A rare mutated harvest. It sells for far more than a normal {crop.CropDisplayName}.`,
+			Icon = crop.Icon,
+			AccentColor = crop.AccentColor:Lerp(MUTATION_ACCENT, 0.55),
+			Order = crop.Order + 0.5,
+			SellPrice = math.ceil(crop.SellPrice * (crop.MutationMultiplier or 2.5)),
+			SeedId = crop.SeedId,
+			IsMutated = true,
+		}
+	end
 end
 
-items.tool_watering_can = {
-	Id = "tool_watering_can",
-	DisplayName = "Copper Watering Can",
+items.tool_forage_basket_reed = {
+	Id = "tool_forage_basket_reed",
+	DisplayName = "Woven Reed Basket",
 	Category = "Tool",
-	Description = "Water a growing crop to speed up the rest of its growth.",
-	Icon = "W",
-	AccentColor = Color3.fromRGB(104, 156, 168),
-	Order = 1,
-	SeedId = nil,
-	ToolKind = "WateringCan",
+	Description = "A light reed basket for mountain and shore foraging.",
+	Icon = "B",
+	AccentColor = Color3.fromRGB(150, 132, 92),
+	Order = 3,
+	ToolKind = "ForageBasket",
 }
+
+-- Generate every tool tier from ToolsConfig so names, icons, and upgrade stats
+-- cannot drift. Order keeps the three starter tools first.
+for _, rawLine in ToolsConfig.lines() do
+	local line = rawLine :: any
+	for _, def in (ToolsConfig.Tiers :: any)[rawLine] do
+		local accent = if line == "WateringCan"
+			then Color3.fromRGB(104, 156, 168)
+			elseif line == "FishingRod" then Color3.fromRGB(168, 146, 100)
+			else Color3.fromRGB(131, 160, 116)
+		local icon = if line == "WateringCan" then "W" elseif line == "FishingRod" then "R" else "B"
+		items[def.ItemId] = {
+			Id = def.ItemId,
+			DisplayName = def.Name,
+			Category = "Tool",
+			Description = ToolsConfig.LineBlurbs[line],
+			Icon = icon,
+			AccentColor = accent,
+			Order = def.Tier + (if line == "WateringCan" then 0 elseif line == "FishingRod" then 10 else 20),
+			ToolKind = line :: Types.ToolKind,
+		} :: Types.ItemDef
+	end
+end
+
+for _, item in ExplorationConfig.Items do
+	items[item.Id] = item
+end
+
+for _, fish in FishingConfig.Fish do
+	items[fish.Id] = {
+		Id = fish.Id,
+		DisplayName = fish.DisplayName,
+		Category = "Fish",
+		Description = fish.Description,
+		Icon = fish.Icon,
+		AccentColor = fish.AccentColor,
+		Order = fish.Order,
+		SellPrice = fish.SellPrice,
+		Rarity = fish.Rarity,
+		Biome = "Sea",
+		JournalTab = "Fish",
+	}
+end
 
 for _, furniture in FurnitureConfig.All do
 	items[furniture.ItemId] = {
@@ -69,6 +137,7 @@ for _, furniture in FurnitureConfig.All do
 		AccentColor = furniture.AccentColor,
 		Order = furniture.Order,
 		BuyPrice = furniture.Price,
+		MerchantOnly = furniture.MerchantOnly,
 	}
 end
 
@@ -80,7 +149,10 @@ local CATEGORY_RANK: { [Types.ItemCategory]: number } = {
 	Seed = 1,
 	Tool = 2,
 	Crop = 3,
-	Furniture = 4,
+	Forage = 4,
+	Fish = 5,
+	RareFind = 6,
+	Furniture = 7,
 }
 
 local function sortItems(list: { Types.ItemDef })
@@ -121,6 +193,37 @@ local ItemsConfig: ItemsModule = {
 			table.insert(result, item)
 		end
 		sortItems(result)
+		return result
+	end,
+
+	getJournalItems = function(tab: Types.JournalTab): { Types.ItemDef }
+		local result: { Types.ItemDef } = {}
+		for _, item in items do
+			if item.JournalTab == tab then
+				table.insert(result, item)
+			end
+		end
+		table.sort(result, function(a: Types.ItemDef, b: Types.ItemDef): boolean
+			local rankA = ExplorationConfig.getRarityOrder(a.Rarity)
+			local rankB = ExplorationConfig.getRarityOrder(b.Rarity)
+			if rankA ~= rankB then
+				return rankA < rankB
+			end
+			if a.Order ~= b.Order then
+				return a.Order < b.Order
+			end
+			return a.DisplayName < b.DisplayName
+		end)
+		return result
+	end,
+
+	getAllJournalItems = function(): { Types.ItemDef }
+		local result: { Types.ItemDef } = {}
+		for _, item in items do
+			if item.JournalTab then
+				table.insert(result, item)
+			end
+		end
 		return result
 	end,
 

@@ -1,0 +1,450 @@
+--!strict
+-- Phase 5 social layer: neighbour list, privacy-checked shelter visits, and a
+-- persisted guestbook. The server owns the visit relationship and teleports the
+-- guest to the host's runtime shelter pad; guests are flagged with a
+-- "VisitingUserId" attribute so farming and building reject edits while away.
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
+local Config = Shared:WaitForChild("Config")
+local TravelConfig = require(Config:WaitForChild("TravelConfig"))
+
+local DataService = require(script.Parent.DataService)
+local ShelterService = require(script.Parent.ShelterService)
+local FishingService = require(script.Parent.FishingService)
+local SerenityService = require(script.Parent.SerenityService)
+
+local SocialService = {}
+
+local visitsByGuest: { [Player]: Player } = {}
+local guestsByHost: { [number]: { [Player]: boolean } } = {}
+local lastVisitAt: { [Player]: number } = {}
+local lastSignAt: { [Player]: number } = {}
+local signCounts: { [Player]: { [number]: number } } = {}
+local initialised = false
+
+local function toast(player: Player, message: string, tone: Types.ToastTone?)
+	Net.fireClient(player, Net.Events.Toast, message, tone or "info")
+end
+
+local function privacyOf(player: Player): Types.PrivacySetting
+	local data = DataService.getData(player)
+	return if data then data.Settings.Privacy else "Nobody"
+end
+
+local function isFriend(guest: Player, host: Player): boolean
+	local ok, result = pcall(function()
+		return guest:IsFriendsWithAsync(host.UserId)
+	end)
+	return ok and result == true
+end
+
+local function canVisit(guest: Player, host: Player): (boolean, string)
+	if guest == host then
+		return false, "That is your own shelter."
+	end
+	local data = DataService.getData(host)
+	if not data then
+		return false, "Their shelter is still being unpacked."
+	end
+	local privacy = data.Settings.Privacy
+	if privacy == "Nobody" then
+		return false, "They are not accepting visitors right now."
+	end
+	if privacy == "Friends" and not isFriend(guest, host) then
+		return false, "Only friends may visit this shelter."
+	end
+	if not ShelterService.getVisitCFrame(host) then
+		return false, "Their shelter is not ready yet."
+	end
+	return true, ""
+end
+
+local function teleport(player: Player, cframe: CFrame)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	character:PivotTo(cframe)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function homeCFrame(player: Player): CFrame
+	local own = ShelterService.getVisitCFrame(player)
+	if own then
+		return own
+	end
+	local homestead = TravelConfig.get("homestead")
+	local position = if homestead then homestead.Position else Vector3.new(0, 0, 20)
+	return CFrame.new(position + Vector3.new(0, TravelConfig.ArrivalHeight, 0))
+end
+
+local function guestName(hostUserId: number): (number?, string?)
+	local set = guestsByHost[hostUserId]
+	if not set then
+		return nil, nil
+	end
+	for guest in set do
+		if guest.Parent then
+			return guest.UserId, guest.DisplayName
+		end
+	end
+	return nil, nil
+end
+
+local function sortedGuestbook(data: Types.PlayerData): { Types.GuestbookEntry }
+	local entries: { Types.GuestbookEntry } = {}
+	for _, entry in data.Guestbook do
+		table.insert(entries, entry)
+	end
+	table.sort(entries, function(a: Types.GuestbookEntry, b: Types.GuestbookEntry): boolean
+		return a.CreatedAt > b.CreatedAt
+	end)
+	return entries
+end
+
+local function trimGuestbook(data: Types.PlayerData)
+	local entries = sortedGuestbook(data)
+	for index = 51, #entries do
+		data.Guestbook[entries[index].Id] = nil
+	end
+end
+
+local function neighborsFor(player: Player): { Types.NeighborInfo }
+	local neighbors: { Types.NeighborInfo } = {}
+	for _, other in Players:GetPlayers() do
+		if other ~= player and DataService.getData(other) then
+			local comfort = ShelterService.getComfortScore(other)
+			local serenity = SerenityService.getState(other)
+			local allowed = false
+			pcall(function()
+				allowed = canVisit(player, other)
+			end)
+			local visitingId, visitingName = guestName(other.UserId)
+			table.insert(neighbors, {
+				UserId = other.UserId,
+				Name = other.Name,
+				DisplayName = other.DisplayName,
+				Comfort = comfort,
+				SerenityTier = serenity.Tier,
+				SerenityTierName = serenity.TierName,
+				Privacy = privacyOf(other),
+				CanVisit = allowed,
+				IsFriend = isFriend(player, other),
+				VisitingUserId = visitingId,
+				VisitingName = visitingName,
+			})
+		end
+	end
+	table.sort(neighbors, function(a: Types.NeighborInfo, b: Types.NeighborInfo): boolean
+		return a.DisplayName < b.DisplayName
+	end)
+	return neighbors
+end
+
+local function buildSocialState(player: Player): Types.SocialState
+	local data = DataService.getData(player)
+	local host: Player? = visitsByGuest[player]
+	local owner = host or player
+	local ownerData = DataService.getData(owner)
+	local entries: { Types.GuestbookEntry } = if ownerData then sortedGuestbook(ownerData) else {}
+	return {
+		Neighbors = neighborsFor(player),
+		Privacy = if data then data.Settings.Privacy else "Nobody",
+		VisitingUserId = if host then host.UserId else nil,
+		VisitingName = if host then host.DisplayName else nil,
+		GuestbookOwnerUserId = owner.UserId,
+		GuestbookOwnerName = owner.DisplayName,
+		Guestbook = entries,
+		CanSign = host ~= nil and owner ~= player,
+		IsOwnGuestbook = owner == player,
+	}
+end
+
+local function syncPlayer(player: Player)
+	Net.fireClient(player, Net.Events.SocialSync, buildSocialState(player))
+end
+
+local function syncGuestbook(player: Player)
+	local state = buildSocialState(player)
+	Net.fireClient(player, Net.Events.GuestbookSync, {
+		GuestbookOwnerUserId = state.GuestbookOwnerUserId,
+		GuestbookOwnerName = state.GuestbookOwnerName,
+		Guestbook = state.Guestbook,
+		CanSign = state.CanSign,
+		IsOwnGuestbook = state.IsOwnGuestbook,
+	})
+end
+
+local function syncAll()
+	DataService.forEachLoadedPlayer(function(player: Player)
+		syncPlayer(player)
+	end)
+end
+
+local function endVisit(guest: Player, message: string?, travelHome: boolean)
+	local host = visitsByGuest[guest]
+	if not host then
+		return
+	end
+	visitsByGuest[guest] = nil
+	local set = guestsByHost[host.UserId]
+	if set then
+		set[guest] = nil
+		if next(set) == nil then
+			guestsByHost[host.UserId] = nil
+		end
+	end
+	guest:SetAttribute("VisitingUserId", nil)
+	guest:SetAttribute("VisitingName", nil)
+	if travelHome and guest.Parent then
+		FishingService.cancelForPlayer(guest, "You packed up your line and headed home.")
+		teleport(guest, homeCFrame(guest))
+	end
+	if message then
+		toast(guest, message, "info")
+	end
+	syncAll()
+end
+
+local function visit(guest: Player, rawUserId: any)
+	if typeof(rawUserId) ~= "number" then
+		return
+	end
+	local host = Players:GetPlayerByUserId(rawUserId)
+	if not host then
+		toast(guest, "That neighbour is no longer here.", "info")
+		return
+	end
+	if guest == host then
+		toast(guest, "You are already home.", "info")
+		return
+	end
+
+	local now = os.clock()
+	local last = lastVisitAt[guest]
+	if last and now - last < 4 then
+		toast(guest, "Give the trail a moment before setting off again.", "info")
+		return
+	end
+
+	local allowed, reason = canVisit(guest, host)
+	if not allowed then
+		toast(guest, reason, "info")
+		return
+	end
+
+	local target = ShelterService.getVisitCFrame(host)
+	if not target then
+		toast(guest, "Their shelter is not ready yet.", "info")
+		return
+	end
+
+	if visitsByGuest[guest] then
+		endVisit(guest, nil, false)
+	end
+	lastVisitAt[guest] = now
+
+	FishingService.cancelForPlayer(guest, "You packed up your line and set off to visit.")
+	teleport(guest, target)
+	visitsByGuest[guest] = host
+	local set = guestsByHost[host.UserId]
+	if not set then
+		set = {}
+		guestsByHost[host.UserId] = set
+	end
+	set[guest] = true
+	guest:SetAttribute("VisitingUserId", host.UserId)
+	guest:SetAttribute("VisitingName", host.DisplayName)
+	signCounts[guest] = {}
+
+	toast(guest, `Visiting {host.DisplayName}'s shelter. Be a kind guest.`, "success")
+	toast(host, `{guest.DisplayName} is visiting your shelter.`, "info")
+	syncAll()
+end
+
+local function leaveVisit(player: Player)
+	if not visitsByGuest[player] then
+		toast(player, "You are already home.", "info")
+		return
+	end
+	endVisit(player, "You returned home. The cove is glad to have you back.", true)
+end
+
+local function setPrivacy(player: Player, raw: any)
+	if raw ~= "Everyone" and raw ~= "Friends" and raw ~= "Nobody" then
+		return
+	end
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	data.Settings.Privacy = raw
+	toast(player, `Visiting privacy set to {raw}.`, "info")
+	syncAll()
+end
+
+local function cleanMessage(raw: any): string?
+	if typeof(raw) ~= "string" then
+		return nil
+	end
+	local text = (string.gsub(string.sub(raw, 1, 140), "%c", ""))
+	text = string.gsub(text, "^%s*(.-)%s*$", "%1")
+	if #text < 2 then
+		return nil
+	end
+	return text
+end
+
+local function signGuestbook(player: Player, rawMessage: any)
+	local host = visitsByGuest[player]
+	if not host then
+		toast(player, "Visit a neighbour's shelter to sign their guestbook.", "info")
+		return
+	end
+	local hostData = DataService.getData(host)
+	if not hostData then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastSignAt[player]
+	if last and now - last < 6 then
+		toast(player, "You just signed. Give the ink a moment to dry.", "info")
+		return
+	end
+
+	local counts = signCounts[player]
+	if not counts then
+		counts = {}
+		signCounts[player] = counts
+	end
+	local signed = counts[host.UserId] or 0
+	if signed >= 3 then
+		toast(player, "Leave a little room for other visitors' notes.", "info")
+		return
+	end
+
+	local message = cleanMessage(rawMessage)
+	if not message then
+		toast(player, "Write a note of at least two characters.", "info")
+		return
+	end
+
+	lastSignAt[player] = now
+	counts[host.UserId] = signed + 1
+	local entryId = HttpService:GenerateGUID(false)
+	hostData.Guestbook[entryId] = {
+		Id = entryId,
+		AuthorUserId = player.UserId,
+		AuthorName = player.DisplayName,
+		Message = message,
+		CreatedAt = os.time(),
+	}
+	trimGuestbook(hostData)
+
+	toast(player, `Signed {host.DisplayName}'s guestbook.`, "success")
+	toast(host, `{player.DisplayName} left a note in your guestbook.`, "info")
+	syncGuestbook(player)
+	syncGuestbook(host)
+	syncPlayer(player)
+	syncPlayer(host)
+end
+
+local function onPlayerRemoving(player: Player)
+	lastVisitAt[player] = nil
+	lastSignAt[player] = nil
+	signCounts[player] = nil
+
+	if visitsByGuest[player] then
+		endVisit(player, nil, false)
+	end
+
+	local guests = guestsByHost[player.UserId]
+	if guests then
+		for guest in guests do
+			if visitsByGuest[guest] == player then
+				visitsByGuest[guest] = nil
+				guest:SetAttribute("VisitingUserId", nil)
+				guest:SetAttribute("VisitingName", nil)
+				toast(guest, "Your host has left. You returned home.", "info")
+				FishingService.cancelForPlayer(guest, "Your host left, so you packed up your line.")
+				teleport(guest, homeCFrame(guest))
+			end
+		end
+		guestsByHost[player.UserId] = nil
+	end
+	lastSignAt[player] = nil
+	signCounts[player] = nil
+	task.defer(syncAll)
+end
+
+function SocialService.isVisiting(player: Player): boolean
+	local host: Player? = visitsByGuest[player]
+	return host ~= nil
+end
+
+-- Fast travel and other systems can call this before moving a visitor. It clears
+-- the visiting state without teleporting so the caller keeps control of arrival.
+function SocialService.leaveForTravel(player: Player)
+	local host: Player? = visitsByGuest[player]
+	if not host then
+		return
+	end
+	endVisit(player, nil, false)
+	task.defer(syncAll)
+end
+
+function SocialService.getHost(player: Player): Player?
+	return visitsByGuest[player]
+end
+
+function SocialService.init()
+	if initialised then
+		return
+	end
+	initialised = true
+
+	Net.on(Net.Events.SocialRequest, function(player: Player)
+		syncPlayer(player)
+	end)
+	Net.on(Net.Events.VisitRequest, visit)
+	Net.on(Net.Events.LeaveVisit, leaveVisit)
+	Net.on(Net.Events.SetPrivacy, setPrivacy)
+	Net.on(Net.Events.GuestbookSign, signGuestbook)
+	Net.on(Net.Events.GuestbookRequest, function(player: Player)
+		syncGuestbook(player)
+	end)
+
+	DataService.onPlayerDataLoaded(function(player: Player)
+		syncPlayer(player)
+		syncAll()
+	end)
+	DataService.forEachLoadedPlayer(function(player: Player)
+		syncPlayer(player)
+	end)
+
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+
+	Players.PlayerAdded:Connect(function(player: Player)
+		player.CharacterAdded:Connect(function()
+			if visitsByGuest[player] then
+				endVisit(player, "Your visit ended when you respawned.", false)
+			end
+		end)
+	end)
+
+	print("[SaltpineCove][Social] neighbour visits, privacy, and guestbook ready")
+end
+
+return SocialService
