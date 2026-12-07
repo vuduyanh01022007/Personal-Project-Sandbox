@@ -45,6 +45,23 @@ Looking up or down while holding W climbs or dives. There is no roll.
 `DashDecayRate` is 0.95/s so a sonic boom dash returns to cruise in about
 5 seconds.
 
+## Ground launch
+
+Holding Space on the ground charges in place instead of jumping. The charge
+key is bound with `ContextActionService` at High priority so the default jump
+never fires while it is held. A tap released before the charge starts still
+jumps, applied as upward velocity because the default controller rewrites
+`Humanoid.Jump` every frame.
+
+Once the hold reaches `ChargeTime * MinCharge` (0.3 s) the flight starts on
+the spot in the Charge state, with no forward takeoff kick. Releasing launches
+up along the camera. The camera is pitched up by `GroundLaunchPitch` (18°)
+once, and `GroundLaunchLift` (120 studs/s) fades out over
+`GroundLaunchLiftTime` (0.9 s) so the launch climbs into open sky.
+
+The landing probe is skipped while charging, so a ground charge does not
+cancel itself by "landing" before it fills.
+
 ## Camera and HUD
 
 - FOV: 70 hovering, 66 charging, 78 cruising, and 78 to 110 by speed while
@@ -58,11 +75,17 @@ Looking up or down while holding W climbs or dives. There is no roll.
 
 ## Animation
 
-Four R15 clips generated with the Roblox Studio MCP `generate_animation` tool
-and stored in `FlightConfig.Animations`: Hover (loop), Fly (loop), Charge
-(loop), Dash (one shot, hands over to Fly when it ends). `FlightAnimator`
-loads them on the character's Animator at `Action` priority, crossfades over
-0.2 s, and disables the default `Animate` script while flying.
+Four looping R15 clips generated with the Roblox Studio MCP
+`generate_animation` tool and stored in `FlightConfig.Animations`: Hover,
+Fly, Charge, and Dash. The Dash clip (about 6 s) outlasts any dash, so the
+controller always changes state before it repeats. `FlightAnimator` loads
+them on the character's Animator at `Action` priority, crossfades over 0.2 s,
+and disables the default `Animate` script while flying.
+
+The generated Fly clip lays the body flat itself (LowerTorso about -94°), and
+the other clips are upright. The root part therefore only pitches toward the
+travel direction in Fly, tips forward by `MaxPitch` (82°) in Dash, and stays
+upright in Hover and Charge.
 
 ## Server
 

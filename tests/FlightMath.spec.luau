@@ -60,70 +60,222 @@ check("approach is frame-rate independent", (function()
 	return near(a, b, 1e-6)
 end)())
 
--- targetSpeed --------------------------------------------------------------
-
-check("boost overrides cruise", FlightMath.targetSpeed(100, 250, true, true) == 250)
-check("boost applies while idle", FlightMath.targetSpeed(100, 250, true, false) == 250)
-check("cruise when moving", FlightMath.targetSpeed(100, 250, false, true) == 100)
-check("idle settles to a slow drift", FlightMath.targetSpeed(100, 250, false, false) == 18)
-check("drift is a fraction of cruise", FlightMath.targetSpeed(100, 250, false, false) < 100)
-
 -- speedResponse ------------------------------------------------------------
 
-check("braking wins when target is lower", FlightMath.speedResponse(5, 3, 2, true, 200, 100) == 2)
-check("boost response when accelerating", FlightMath.speedResponse(5, 3, 2, true, 100, 200) == 3)
-check("normal response when accelerating", FlightMath.speedResponse(5, 3, 2, false, 100, 200) == 5)
+check("braking wins when target is lower", FlightMath.speedResponse(5, 2, 200, 100) == 2)
+check("acceleration when target is higher", FlightMath.speedResponse(5, 2, 100, 200) == 5)
 
 -- stepSpeed ----------------------------------------------------------------
 
 check("stepSpeed accelerates toward a higher target", (function()
-	local s = FlightMath.stepSpeed(0, 100, 5, 3, 2, false, 1 / 60)
+	local s = FlightMath.stepSpeed(0, 100, 5, 2, 1 / 60)
 	return s > 0 and s < 100
 end)())
 check("stepSpeed decelerates toward a lower target", (function()
-	local s = FlightMath.stepSpeed(100, 20, 5, 3, 2, false, 1 / 60)
+	local s = FlightMath.stepSpeed(100, 20, 5, 2, 1 / 60)
 	return s < 100 and s > 20
 end)())
 check("stepSpeed converges", (function()
 	local s = 0
 	for _ = 1, 1200 do
-		s = FlightMath.stepSpeed(s, 105, 4.6, 3.2, 2.4, false, 1 / 60)
+		s = FlightMath.stepSpeed(s, 105, 4.6, 2.4, 1 / 60)
 	end
 	return near(s, 105, 0.5)
-end)())
-check("boost converges above cruise", (function()
-	local s = 0
-	for _ = 1, 1200 do
-		s = FlightMath.stepSpeed(s, 245, 4.6, 3.2, 2.4, true, 1 / 60)
-	end
-	return near(s, 245, 0.5)
 end)())
 check("stepSpeed never goes negative", (function()
 	local s = 5
 	for _ = 1, 200 do
-		s = FlightMath.stepSpeed(s, 0, 4.6, 3.2, 2.4, false, 1 / 60)
+		s = FlightMath.stepSpeed(s, 0, 4.6, 2.4, 1 / 60)
 	end
 	return s >= 0
 end)())
 
--- roll ---------------------------------------------------------------------
+-- Config ---------------------------------------------------------------------
 
-check("targetRoll banks left when lateral is negative", FlightMath.targetRoll(-1, 1) > 0)
-check("targetRoll banks right when lateral is positive", FlightMath.targetRoll(1, 1) < 0)
-check("targetRoll is zero with no input", FlightMath.targetRoll(0, 1) == 0)
-check("targetRoll respects max roll", near(math.abs(FlightMath.targetRoll(-5, 0.5)), 0.5))
-check("targetRoll is antisymmetric", near(FlightMath.targetRoll(0.4, 1), -FlightMath.targetRoll(-0.4, 1)))
+local CFG: FlightMath.Config = {
+	StudsPerMph = 1.6,
+	CruiseSpeed = 192,
+	FastSpeed = 160,
+	Acceleration = 4.6,
+	BrakeRate = 2.4,
+	BoostDecayRate = 0.35,
+	BrakeMultiplier = 3.5,
+	ChargeDriftSpeed = 55,
+	GroundChargeDriftSpeed = 0,
+	NotchCharge = 0.4,
+	NotchSpeed = 240,
+	BoomSpeedOne = 480,
+	BoomSpeedTwo = 960,
+	BoomTwoEntrySpeed = 432,
+	DashRampTime = 0.2,
+	BoomRampTwo = 0.35,
+	BoomCrossing = 0.995,
+	Stage2Speed = 400,
+	Stage3Speed = 800,
+	StageBlend = 0.15,
+	LeanAtFast = 28,
+	LeanStageOne = 68,
+	LeanStageTwo = 78,
+	LeanStageThree = 88,
+}
 
--- fov ----------------------------------------------------------------------
+check("100 mph is 160 studs/s", near(FlightMath.mph(160, CFG), 100))
+check("300 mph is 480 studs/s", near(FlightMath.mph(480, CFG), 300))
 
-check("boost fov wins", FlightMath.targetFov(70, 78, 104, true, true) == 104)
-check("cruise fov when moving", FlightMath.targetFov(70, 78, 104, false, true) == 78)
-check("ground fov when idle", FlightMath.targetFov(70, 78, 104, false, false) == 70)
-check("fov increases monotonically", (function()
-	local ground = FlightMath.targetFov(70, 78, 104, false, false)
-	local cruise = FlightMath.targetFov(70, 78, 104, false, true)
-	local boost = FlightMath.targetFov(70, 78, 104, true, true)
-	return ground < cruise and cruise < boost
+-- chargeOutcome ----------------------------------------------------------------
+
+local function outcome(charge: number, speed: number, boomReady: boolean)
+	return FlightMath.chargeOutcome(charge, speed, boomReady, CFG)
+end
+
+check("below 100 mph a release before the notch does nothing", outcome(0.3, 0, true) == nil)
+check("below 100 mph a release at the notch dashes to 150 mph", (function()
+	local result = outcome(0.4, 100, true)
+	return result ~= nil and result.kind == "notch" and near(result.speed, 240) and not result.boom
+end)())
+check("below 100 mph a release past the notch still dashes to 150 mph", (function()
+	local result = outcome(0.95, 100, true)
+	return result ~= nil and result.kind == "notch" and near(result.speed, 240)
+end)())
+check("below 100 mph a full charge breaks the notch into the first boom", (function()
+	local result = outcome(1, 100, true)
+	return result ~= nil and result.kind == "boomOne" and near(result.speed, 480) and result.boom
+end)())
+check("below 100 mph a full charge on cooldown is only the 150 mph dash", (function()
+	local result = outcome(1, 100, false)
+	return result ~= nil and result.kind == "notch" and not result.boom
+end)())
+check("from 100 mph a partial charge does nothing", outcome(0.9, 170, true) == nil)
+check("from 100 mph a full charge on cooldown does nothing", outcome(1, 170, false) == nil)
+check("from 100 mph a full charge is the first boom", (function()
+	local result = outcome(1, 170, true)
+	return result ~= nil and result.kind == "boomOne" and near(result.speed, 480)
+end)())
+check("a full charge at 270 mph is the second boom", (function()
+	local result = outcome(1, 432, true)
+	return result ~= nil and result.kind == "boomTwo" and near(result.speed, 960) and result.boom
+end)())
+check("a full charge just under 270 mph is still the first boom", (function()
+	local result = outcome(1, 431, true)
+	return result ~= nil and result.kind == "boomOne"
+end)())
+check("a full charge at 300 mph is the second boom", (function()
+	local result = outcome(1, 480, true)
+	return result ~= nil and result.kind == "boomTwo"
+end)())
+check("there is nothing left to boost at 600 mph", outcome(1, 960, true) == nil)
+check("the second boom takes longer to ramp up", (function()
+	local one = outcome(1, 170, true)
+	local two = outcome(1, 480, true)
+	return one ~= nil and two ~= nil and two.ramp > one.ramp
+end)())
+check("every release is faster than where it started", (function()
+	local cases = { { 0.4, 100 }, { 1, 100 }, { 1, 170 }, { 1, 480 } }
+	for _, case in cases do
+		local result = outcome(case[1], case[2], true)
+		if result == nil or result.speed <= case[2] then
+			return false
+		end
+	end
+	return true
+end)())
+
+-- stageWeights and levelLean -----------------------------------------------------
+
+check("hovering has no arm stage", (function()
+	local back, one, both = FlightMath.stageWeights(0, CFG)
+	return back == 0 and one == 0 and both == 0
+end)())
+check("below 100 mph the arms are not back", (function()
+	local back = FlightMath.stageWeights(159, CFG)
+	return back == 0
+end)())
+check("at cruise the arms are fully back and no arm is forward", (function()
+	local back, one, both = FlightMath.stageWeights(192, CFG)
+	return near(back, 1) and one == 0 and both == 0
+end)())
+check("at 300 mph one arm is forward", (function()
+	local _, one, both = FlightMath.stageWeights(480, CFG)
+	return near(one, 1) and both == 0
+end)())
+check("at 600 mph both arms are forward", (function()
+	local _, one, both = FlightMath.stageWeights(960, CFG)
+	return near(one, 1) and near(both, 1)
+end)())
+check("the forward stages never arrive before their speed less the blend", (function()
+	local _, one = FlightMath.stageWeights(340, CFG)
+	local _, _, both = FlightMath.stageWeights(680, CFG)
+	return one == 0 and both == 0
+end)())
+check("lean is upright when hovering and grows with speed", (function()
+	local last = FlightMath.levelLean(0, CFG)
+	if last ~= 0 then
+		return false
+	end
+	for speed = 10, 960, 10 do
+		local lean = FlightMath.levelLean(speed, CFG)
+		if lean < last - 1e-9 then
+			return false
+		end
+		last = lean
+	end
+	return true
+end)())
+check("lean at the 100 mph mark is the crossed-arm lean", near(FlightMath.levelLean(160, CFG), 28))
+check("lean per stage matches the config", near(FlightMath.levelLean(192, CFG), 68) and near(FlightMath.levelLean(480, CFG), 78) and near(FlightMath.levelLean(960, CFG), 88))
+
+-- stepForwardSpeed ---------------------------------------------------------------
+
+local DT = 1 / 60
+
+local function run(speed: number, input: FlightMath.SpeedInput, seconds: number): number
+	for _ = 1, math.floor(seconds / DT) do
+		speed = FlightMath.stepForwardSpeed(speed, input, CFG, DT)
+	end
+	return speed
+end
+
+local HOLD_W = { forward = true, brake = false, charging = false, planted = false }
+local IDLE = { forward = false, brake = false, charging = false, planted = false }
+local HOLD_S = { forward = false, brake = true, charging = false, planted = false }
+local CHARGE_AIR = { forward = true, brake = false, charging = true, planted = false }
+local CHARGE_GROUND = { forward = false, brake = false, charging = true, planted = true }
+
+check("holding W reaches 120 mph", math.abs(run(0, HOLD_W, 4) - 192) < 3)
+check("holding W crosses 100 mph", run(0, HOLD_W, 1.2) > 160)
+check("a boosted speed holds while W is held", near(run(480, HOLD_W, 5), 480))
+check("a boosted speed decays slowly without W", (function()
+	local speed = run(480, IDLE, 2)
+	return speed < 480 and speed > 480 * 0.45
+end)())
+check("the slow decay hands over to braking at cruise and ends in a stop", run(480, IDLE, 60) < 3)
+check("the slow decay never undershoots cruise on its way down", (function()
+	local speed = 480
+	while speed > 192 + 1e-6 do
+		local next = FlightMath.stepForwardSpeed(speed, IDLE, CFG, DT)
+		if next < 192 - 1e-9 then
+			return false
+		end
+		speed = next
+	end
+	return true
+end)())
+check("S slows a boosted speed much faster than letting go", run(480, HOLD_S, 2) < run(480, IDLE, 2) * 0.5)
+check("S wins over W", run(480, { forward = true, brake = true, charging = false, planted = false }, 2) < 480)
+check("S stops normal flight faster than letting go", run(150, HOLD_S, 0.5) < run(150, IDLE, 0.5))
+check("letting go from cruise stops the body", run(192, IDLE, 5) < 3)
+check("charging in the air eases to a slow drift", math.abs(run(150, CHARGE_AIR, 2.5) - 55) < 5)
+check("charging in the air keeps a boosted speed", near(run(480, CHARGE_AIR, 1.5), 480))
+check("a ground charge stays planted", run(0, CHARGE_GROUND, 1.5) == 0)
+check("forward speed is the same at 30 and 240 fps", (function()
+	local function at(rate: number): number
+		local speed = 480
+		for _ = 1, math.floor(2 * rate) do
+			speed = FlightMath.stepForwardSpeed(speed, IDLE, CFG, 1 / rate)
+		end
+		return speed
+	end
+	return math.abs(at(30) - at(240)) < 0.5
 end)())
 
 -- clampSpeed ---------------------------------------------------------------

@@ -305,6 +305,7 @@ local nonFinite = 0
 local maxY = -math.huge
 local minY = math.huge
 local maxExtent = 0
+local cityExtent = 0
 for _, part in parts do
 	local p = part.Position
 	if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
@@ -316,12 +317,17 @@ for _, part in parts do
 	maxY = math.max(maxY, p.Y)
 	minY = math.min(minY, p.Y)
 	maxExtent = math.max(maxExtent, math.abs(p.X), math.abs(p.Z))
+	-- The ground deliberately reaches far past the city; measure the city itself
+	-- separately so a wide ground plane cannot mask a sprawling city.
+	if part.Name ~= "Ground" then
+		cityExtent = math.max(cityExtent, math.abs(p.X), math.abs(p.Z))
+	end
 end
 
 check("no NaN or infinite positions", nonFinite == 0, `{nonFinite} bad parts`)
-print(`  heights: minY {minY}, maxY {maxY}, extent {maxExtent}`)
+print(`  heights: minY {minY}, maxY {maxY}, city extent {cityExtent}, ground extent {maxExtent}`)
 check("world has vertical scale", maxY > 150, `maxY {maxY}`)
-check("world stays within the baseplate", maxExtent < 900, `maxExtent {maxExtent}`)
+check("city stays compact", cityExtent < 900, `city extent {cityExtent}`)
 check("nothing is buried far below ground", minY > -40, `minY {minY}`)
 check("landmark reaches high above the city", maxY > 200, `maxY {maxY}`)
 
@@ -356,6 +362,28 @@ for _, child in world:GetDescendants() do
 	end
 end
 check("street trees are planted", trees > 20, `{trees} trees`)
+
+-- Ground coverage: the player can fly off the city block, so the ground has to
+-- extend well past it. Roblox caps a single part at 2048 studs, so this also
+-- catches an untiled baseplate that physics would reject in Studio.
+local groundTiles = 0
+local groundReach = 0
+for _, part in parts do
+	if part.Name == "Ground" then
+		groundTiles += 1
+		local size = part.Size
+		groundReach = math.max(
+			groundReach,
+			math.abs(part.Position.X) + size.X * 0.5,
+			math.abs(part.Position.Z) + size.Z * 0.5
+		)
+		if size.X > 2048 or size.Z > 2048 then
+			nonFinite += 1
+		end
+	end
+end
+check("ground is tiled, not one oversized part", groundTiles > 1, `{groundTiles} tiles`)
+check("ground reaches well past the city", groundReach > 4000, `reach {groundReach}`)
 
 -- Determinism: the same seed must produce the same world every server start.
 local firstCount = created

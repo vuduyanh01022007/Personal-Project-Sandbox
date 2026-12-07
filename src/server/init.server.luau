@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 
+local AvatarService = require(script.Services.AvatarService)
 local FlightService = require(script.Services.FlightService)
 local CityBuilder = require(script.Services.CityBuilder)
 
@@ -19,6 +20,7 @@ world.Parent = workspace
 
 CityBuilder.build(world)
 
+AvatarService.init()
 FlightService.init()
 
 local function snapshotFor(player: Player)
@@ -32,7 +34,7 @@ Net.handleFunction(Net.Functions.GetSnapshot, function(player: Player)
 end)
 
 Players.PlayerAdded:Connect(function(player: Player)
-	Net.fireClient(player, Net.Events.Toast, "Press F to fly. Hold Shift to boost.", "info")
+	Net.fireClient(player, Net.Events.Toast, "Press F to fly. Hold Space to charge.", "info")
 end)
 
 print("[Skyline] Server ready: city built, flight authority online.")

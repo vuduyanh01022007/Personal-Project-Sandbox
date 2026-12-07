@@ -10,7 +10,13 @@
       },
       "Assets": {
         "$path": "src/assets"
-      }
+      },
+      "Boost": { "$path": "src/imported/ReplicatedStorage/Boost.rbxm" },
+      "lift": { "$path": "src/imported/ReplicatedStorage/lift.rbxm" },
+      "Modules": { "$path": "src/imported/ReplicatedStorage/Modules.rbxm" },
+      "Dash Wind": { "$path": "src/imported/ReplicatedStorage/Dash Wind.rbxm" },
+      "VoxBreaker": { "$path": "src/imported/ReplicatedStorage/VoxBreaker.rbxm" },
+      "Resources": { "$path": "src/imported/ReplicatedStorage/Resources.rbxm" }
     },
 
     "ServerScriptService": {
@@ -34,32 +40,36 @@
         "$className": "StarterPlayerScripts",
         "Client": {
           "$path": "src/client"
-        }
+        },
+        "XV:4.2": { "$path": "src/imported/StarterPlayerScripts/XV_4.2.rbxm" }
+      },
+      "StarterCharacterScripts": {
+        "$className": "StarterCharacterScripts"
       }
     },
 
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Ambient": [0.36, 0.4, 0.48],
-        "OutdoorAmbient": [0.5, 0.55, 0.62],
-        "Brightness": 2.6,
-        "ClockTime": 16.2,
+        "Ambient": [0.44, 0.48, 0.54],
+        "OutdoorAmbient": [0.64, 0.7, 0.78],
+        "Brightness": 3.2,
+        "ClockTime": 13.4,
         "GeographicLatitude": 45,
         "GlobalShadows": true,
-        "EnvironmentDiffuseScale": 0.5,
-        "EnvironmentSpecularScale": 0.4,
+        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentSpecularScale": 0.45,
         "ShadowSoftness": 0.24
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.32,
-          "Offset": 0.1,
-          "Color": [0.78, 0.82, 0.9],
-          "Decay": [0.42, 0.48, 0.58],
-          "Glare": 0.35,
-          "Haze": 1.6
+          "Density": 0.24,
+          "Offset": 0.05,
+          "Color": [0.8, 0.85, 0.93],
+          "Decay": [0.5, 0.56, 0.64],
+          "Glare": 0.3,
+          "Haze": 0.9
         }
       }
     },
@@ -70,6 +80,8 @@
         "Gravity": 196.2,
         "FallenPartsDestroyHeight": -260
       },
+      "Effects": { "$path": "src/imported/Workspace/Effects.rbxm" },
+      "Visuals": { "$path": "src/imported/Workspace/Visuals.rbxm" },
       "SpawnLocation": {
         "$className": "SpawnLocation",
         "$properties": {

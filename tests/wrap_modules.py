@@ -37,12 +37,19 @@ def strip_type_declarations(lines):
             i += 1
             continue
 
-        # Consume continuation lines of a multi-line union:
-        #     type TreeKind =
-        #         "broadleaf"
-        #         | "wide"
-        # Continuation lines are indented and start with a quote or a pipe.
-        if stripped.rstrip().endswith("="):
+        tail = stripped.rstrip()
+
+        # Consume the declaration body.
+        #   type X = { ... }        -> until the matching closing brace line
+        #   type X =                 -> union continuation lines
+        #   type X = SomeType        -> nothing extra
+        if tail.endswith("{"):
+            i += 1
+            depth = tail.count("{") - tail.count("}")
+            while i < len(lines) and depth > 0:
+                depth += lines[i].count("{") - lines[i].count("}")
+                i += 1
+        elif tail.endswith("="):
             i += 1
             while i < len(lines):
                 nxt = lines[i]

@@ -10,7 +10,7 @@ set -eu
 
 cd "$(dirname "$0")"
 
-GENERATED="FlightMath.luau ConfigNumbers.luau WrappedModules.luau"
+GENERATED="FlightMath.luau BodyMath.luau BodyPoses.luau ConfigNumbers.luau WrappedModules.luau"
 
 cleanup() {
 	rm -f $GENERATED
@@ -18,6 +18,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 cp ../src/shared/Utils/FlightMath.luau FlightMath.luau
+cp ../src/shared/Utils/BodyMath.luau BodyMath.luau
+cp ../src/shared/Config/BodyPoses.luau BodyPoses.luau
 
 # Roblox modules are rewritten into plain functions so the luau CLI can run
 # them with stubbed globals (see wrap_modules.py).

@@ -3,18 +3,25 @@
 --
 -- The character is driven with a LinearVelocity + AlignOrientation pair instead
 -- of teleporting the root part every frame. That keeps Roblox's character
--- physics, animation, and collision intact while still giving the player direct
--- control of direction and speed.
+-- physics and collision intact while still giving the player direct control of
+-- direction and speed.
 --
--- Controls
+-- Controls while flying
 --   F            toggle flight
---   WASD         steer relative to the camera (W also climbs)
---   Space        ascend
---   LeftControl  descend
---   Shift        boost
+--   Mouse        steer (the mouse is locked to the centre, shift-lock style)
+--   W            fly toward where the camera looks, up to 120 mph
+--   S            move back, or brake when already fast
+--   A, D         strafe, until 100 mph
+--   Space        hold to charge, release to launch
+--
+-- Below 100 mph a charge has a notch: releasing there dashes to 150 mph, and
+-- holding to full breaks it into a 300 mph sonic boom. From 100 mph a full
+-- charge boosts to 300 mph, and a second one from 270 mph or more to 600 mph.
+-- A boosted speed holds while W is held and decays slowly without it.
 --
 -- The server grants flight, caps speed, and restores ground movement on landing.
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -23,7 +30,11 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FlightConfig = require(Shared:WaitForChild("Config"):WaitForChild("FlightConfig"))
 local FlightMath = require(Shared:WaitForChild("Utils"):WaitForChild("FlightMath"))
+local BodyMath = require(Shared:WaitForChild("Utils"):WaitForChild("BodyMath"))
+local BodyPoses = require(Shared:WaitForChild("Config"):WaitForChild("BodyPoses"))
 local Net = require(Shared:WaitForChild("Net"))
+local FlightBody = require(script.Parent:WaitForChild("FlightBody"))
+local FlightVfx = require(script.Parent:WaitForChild("FlightVfx"))
 
 local FlightController = {}
 
@@ -31,26 +42,68 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local flying = false
-local boosting = false
+local state: FlightBody.State = "Hover"
 local speed = 0
-local roll = 0
-local boomArmed = true
+local charge = 0
 local boomCooldown = 0
+local boomFovTime = 0
 local flightTime = 0
+local travelDirection = Vector3.zero
+local groundHolding = false
+local groundHoldTime = 0
+local launchLiftTime = 0
+local launchingFromGround = false
+local takeoffAssistActive = false
+
+-- The launch ramp of the current dash.
+local dashStartSpeed = 0
+local dashTargetSpeed = 0
+local dashRampTime = 0
+local dashElapsed = 0
+local boomPending = false
+-- Which boom the current dash is, 1 or 2, for the view punch.
+local boomStage = 1
+local boomFovPunch = 0
+
+-- Walking sideways and backwards while slow.
+local lateralVelocity = Vector3.zero
+-- The charge has passed its notch this hold.
+local notchBroken = false
+-- Camera bank into a turn, degrees.
+local cameraRoll = 0
+
+-- Measured motion, smoothed, for the body and the effects.
+local previousVelocity = Vector3.zero
+local smoothedAccel = Vector3.zero
+local previousYaw = 0
+local yawRate = 0
 
 local humanoid: Humanoid? = nil
 local root: BasePart? = nil
 local velocityConstraint: LinearVelocity? = nil
 local orientationConstraint: AlignOrientation? = nil
 local flightFolder: Folder? = nil
-local trail: Trail? = nil
+local body: FlightBody.Handle? = nil
+local vfx: FlightVfx.Handle? = nil
+-- Kept after landing so its shake can finish once flight has ended.
+local landingShake: FlightVfx.Handle? = nil
 
 -- HUD -----------------------------------------------------------------------
+
+local CYAN = Color3.fromRGB(120, 210, 255)
+local ORANGE = Color3.fromRGB(255, 170, 90)
+local MUTED = Color3.fromRGB(140, 170, 190)
+local WHITE = Color3.fromRGB(235, 248, 255)
 
 local hud: ScreenGui? = nil
 local speedLabel: TextLabel? = nil
 local modeLabel: TextLabel? = nil
 local promptLabel: TextLabel? = nil
+local chargeBar: Frame? = nil
+local chargeFill: Frame? = nil
+local notchMarker: Frame? = nil
+local stagePips: { Frame } = {}
+local boomLabel: TextLabel? = nil
 
 local function buildHud()
 	local gui = Instance.new("ScreenGui")
@@ -75,7 +128,7 @@ local function buildHud()
 	corner.Parent = card
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(120, 210, 255)
+	stroke.Color = CYAN
 	stroke.Transparency = 0.55
 	stroke.Thickness = 1.5
 	stroke.Parent = card
@@ -99,8 +152,8 @@ local function buildHud()
 	unit.Font = Enum.Font.GothamMedium
 	unit.TextSize = 13
 	unit.TextXAlignment = Enum.TextXAlignment.Left
-	unit.TextColor3 = Color3.fromRGB(140, 170, 190)
-	unit.Text = "STUDS / SECOND"
+	unit.TextColor3 = MUTED
+	unit.Text = "MILES / HOUR"
 	unit.Parent = card
 
 	local mode = Instance.new("TextLabel")
@@ -108,12 +161,12 @@ local function buildHud()
 	mode.BackgroundTransparency = 1
 	mode.AnchorPoint = Vector2.new(1, 0)
 	mode.Position = UDim2.new(1, -18, 0, 16)
-	mode.Size = UDim2.fromOffset(110, 26)
+	mode.Size = UDim2.fromOffset(130, 26)
 	mode.Font = Enum.Font.GothamBold
 	mode.TextSize = 16
 	mode.TextXAlignment = Enum.TextXAlignment.Right
-	mode.TextColor3 = Color3.fromRGB(120, 210, 255)
-	mode.Text = "CRUISE"
+	mode.TextColor3 = CYAN
+	mode.Text = "HOVER"
 	mode.Parent = card
 
 	local hint = Instance.new("TextLabel")
@@ -125,8 +178,91 @@ local function buildHud()
 	hint.TextSize = 12
 	hint.TextXAlignment = Enum.TextXAlignment.Right
 	hint.TextColor3 = Color3.fromRGB(120, 148, 168)
-	hint.Text = "SHIFT BOOST"
+	hint.Text = "HOLD SPACE"
 	hint.Parent = card
+
+	-- Charge bar and sonic boom readout sit above the card and share its
+	-- visibility.
+	local bar = Instance.new("Frame")
+	bar.Name = "ChargeBar"
+	bar.Position = UDim2.new(0, 0, 0, -14)
+	bar.Size = UDim2.new(1, 0, 0, 6)
+	bar.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
+	bar.BackgroundTransparency = 0.3
+	bar.BorderSizePixel = 0
+	bar.Visible = false
+	bar.Parent = card
+
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = bar
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = CYAN
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fill
+
+	-- The notch below 100 mph: release here for the 150 mph dash.
+	local notch = Instance.new("Frame")
+	notch.Name = "Notch"
+	notch.AnchorPoint = Vector2.new(0.5, 0.5)
+	notch.Position = UDim2.new(FlightConfig.NotchCharge, 0, 0.5, 0)
+	notch.Size = UDim2.fromOffset(3, 14)
+	notch.BackgroundColor3 = Color3.fromRGB(235, 248, 255)
+	notch.BorderSizePixel = 0
+	notch.Visible = false
+	notch.ZIndex = 3
+	notch.Parent = bar
+
+	local boom = Instance.new("TextLabel")
+	boom.Name = "SonicBoom"
+	boom.BackgroundTransparency = 1
+	boom.Position = UDim2.new(0, 0, 0, -38)
+	boom.Size = UDim2.new(1, 0, 0, 18)
+	boom.Font = Enum.Font.GothamBold
+	boom.TextSize = 13
+	boom.TextStrokeTransparency = 0.6
+	boom.TextColor3 = ORANGE
+	boom.Text = "SONIC BOOM READY"
+	boom.Parent = card
+
+	-- Three pips for the arm stages: arms back, one arm forward, both forward.
+	local pipRow = Instance.new("Frame")
+	pipRow.Name = "Stages"
+	pipRow.BackgroundTransparency = 1
+	pipRow.AnchorPoint = Vector2.new(1, 0)
+	pipRow.Position = UDim2.new(1, 0, 0, -36)
+	pipRow.Size = UDim2.fromOffset(52, 14)
+	pipRow.Parent = card
+
+	local pipLayout = Instance.new("UIListLayout")
+	pipLayout.FillDirection = Enum.FillDirection.Horizontal
+	pipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	pipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	pipLayout.Padding = UDim.new(0, 6)
+	pipLayout.Parent = pipRow
+
+	local pips: { Frame } = {}
+	for index = 1, 3 do
+		local pip = Instance.new("Frame")
+		pip.Name = "Stage" .. index
+		pip.Size = UDim2.fromOffset(10, 10)
+		pip.BackgroundColor3 = MUTED
+		pip.BackgroundTransparency = 0.5
+		pip.BorderSizePixel = 0
+		pip.LayoutOrder = index
+		pip.Parent = pipRow
+		local pipCorner = Instance.new("UICorner")
+		pipCorner.CornerRadius = UDim.new(1, 0)
+		pipCorner.Parent = pip
+		table.insert(pips, pip)
+	end
 
 	local prompt = Instance.new("TextLabel")
 	prompt.Name = "Prompt"
@@ -138,13 +274,18 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "PRESS  F  TO FLY"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY"
 	prompt.Parent = gui
 
 	hud = gui
 	speedLabel = speedText
 	modeLabel = mode
 	promptLabel = prompt
+	chargeBar = bar
+	chargeFill = fill
+	notchMarker = notch
+	stagePips = pips
+	boomLabel = boom
 end
 
 local function hideTakeoffPrompt()
@@ -164,6 +305,58 @@ local function setHudVisible(visible: boolean)
 	end
 end
 
+local MODE_TEXT = {
+	Hover = "HOVER",
+	Fly = "CRUISE",
+	Charge = "CHARGING",
+	Dash = "DASH",
+}
+
+local function updateHud()
+	if speedLabel and root then
+		-- The readout shows the measured speed, which matches what the player
+		-- sees even while the takeoff assist or a collision changes it.
+		speedLabel.Text = string.format("%d", math.floor(FlightMath.mph(root.AssemblyLinearVelocity.Magnitude, FlightConfig)))
+	end
+	if modeLabel then
+		modeLabel.Text = MODE_TEXT[state]
+		modeLabel.TextColor3 = if state == "Dash" or state == "Charge" then ORANGE else CYAN
+	end
+
+	local boomReady = boomCooldown <= 0
+	local belowFast = speed < FlightConfig.FastSpeed
+	if chargeBar and chargeFill then
+		chargeBar.Visible = state == "Charge"
+		chargeFill.Size = UDim2.fromScale(charge, 1)
+		if charge >= 1 and boomReady then
+			chargeFill.BackgroundColor3 = ORANGE
+		elseif not belowFast and not boomReady then
+			chargeFill.BackgroundColor3 = MUTED
+		elseif belowFast and charge >= FlightConfig.NotchCharge then
+			chargeFill.BackgroundColor3 = WHITE
+		else
+			chargeFill.BackgroundColor3 = CYAN
+		end
+	end
+	if notchMarker then
+		notchMarker.Visible = belowFast
+	end
+	if #stagePips == 3 then
+		local _, oneForward, bothForward = FlightMath.stageWeights(speed, FlightConfig)
+		local lit = { speed >= FlightConfig.FastSpeed, oneForward >= 0.5, bothForward >= 0.5 }
+		for index, pip in stagePips do
+			pip.BackgroundColor3 = if lit[index] then CYAN else MUTED
+			pip.BackgroundTransparency = if lit[index] then 0 else 0.5
+		end
+	end
+	if boomLabel then
+		boomLabel.Text = if boomReady
+			then "SONIC BOOM READY"
+			else string.format("SONIC BOOM %.1fs", boomCooldown)
+		boomLabel.TextColor3 = if boomReady then ORANGE else MUTED
+	end
+end
+
 -- Rig -----------------------------------------------------------------------
 
 local function buildFlightRig(character: Model, characterRoot: BasePart)
@@ -172,76 +365,25 @@ local function buildFlightRig(character: Model, characterRoot: BasePart)
 	folder.Parent = character
 	flightFolder = folder
 
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "FlightAttachment"
+	attachment.Parent = characterRoot
+
 	local velocity = Instance.new("LinearVelocity")
 	velocity.Name = "FlightVelocity"
-	velocity.Attachment0 = (function()
-		local attachment = Instance.new("Attachment")
-		attachment.Name = "FlightAttachment"
-		attachment.Parent = characterRoot
-		return attachment
-	end)()
+	velocity.Attachment0 = attachment
 	velocity.MaxForce = math.huge
 	velocity.VectorVelocity = Vector3.zero
 	velocity.Parent = folder
 
 	local orientation = Instance.new("AlignOrientation")
 	orientation.Name = "FlightOrientation"
-	orientation.Attachment0 = velocity.Attachment0
+	orientation.Attachment0 = attachment
 	orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
 	orientation.RigidityEnabled = false
 	orientation.MaxTorque = 400000
 	orientation.Responsiveness = FlightConfig.TurnResponsiveness
 	orientation.Parent = folder
-
-	-- Speed trail. A Trail needs two attachments to render, so the anchor sits
-	-- at the character's centre and the second point trails behind the hips.
-	local trailPart = Instance.new("Part")
-	trailPart.Name = "TrailAnchor"
-	trailPart.Size = Vector3.new(0.2, 0.2, 0.2)
-	trailPart.Transparency = 1
-	trailPart.CanCollide = false
-	trailPart.CanQuery = false
-	trailPart.CanTouch = false
-	trailPart.Massless = true
-	trailPart.Anchored = false
-	trailPart.CFrame = characterRoot.CFrame
-	trailPart.Parent = folder
-
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = trailPart
-	weld.Part1 = characterRoot
-	weld.Parent = trailPart
-
-	local a0 = Instance.new("Attachment")
-	a0.Name = "TrailHead"
-	a0.Position = Vector3.new(0, 1.4, 0)
-	a0.Parent = trailPart
-
-	local a1 = Instance.new("Attachment")
-	a1.Name = "TrailTail"
-	a1.Position = Vector3.new(0, -1.6, 0)
-	a1.Parent = trailPart
-
-	local speedTrail = Instance.new("Trail")
-	speedTrail.Attachment0 = a0
-	speedTrail.Attachment1 = a1
-	speedTrail.Lifetime = 0.42
-	speedTrail.MinLength = 0
-	speedTrail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	speedTrail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.35),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	speedTrail.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(160, 225, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 150, 230)),
-	})
-	speedTrail.Enabled = false
-	speedTrail.Parent = trailPart
-	trail = speedTrail
 
 	velocityConstraint = velocity
 	orientationConstraint = orientation
@@ -252,45 +394,94 @@ local function destroyRig()
 		flightFolder:Destroy()
 		flightFolder = nil
 	end
+	if root then
+		local attachment = root:FindFirstChild("FlightAttachment")
+		if attachment then
+			attachment:Destroy()
+		end
+	end
+	if vfx then
+		vfx.destroy()
+		vfx = nil
+	end
 	velocityConstraint = nil
 	orientationConstraint = nil
-	trail = nil
 end
 
-local function bindCharacter(character: Model)
-	local newHumanoid = character:WaitForChild("Humanoid", 10)
-	local newRoot = character:WaitForChild("HumanoidRootPart", 10)
-	if not newHumanoid or not newHumanoid:IsA("Humanoid") then
+-- The mouse is locked to the centre and the camera shifted right, like
+-- Roblox's shift lock, so moving the mouse turns the camera and the flight
+-- direction with it.
+local function setMouseLock(locked: boolean)
+	UserInputService.MouseBehavior = if locked then Enum.MouseBehavior.LockCenter else Enum.MouseBehavior.Default
+	if humanoid then
+		humanoid.CameraOffset = if locked then FlightConfig.CameraOffset else Vector3.zero
+	end
+end
+
+-- State ---------------------------------------------------------------------
+
+-- The camera's heading on the horizontal plane. Falls back to the character's
+-- facing when the camera looks straight up or down.
+local function cameraHeading(characterRoot: BasePart): Vector3
+	local look = camera.CFrame.LookVector
+	local heading = Vector3.new(look.X, 0, look.Z)
+	if heading.Magnitude < 0.001 then
+		return characterRoot.CFrame.LookVector
+	end
+	return heading.Unit
+end
+
+-- Heading angle about the vertical axis. Positive turns to the left, the same
+-- way a positive Y rotation does.
+local function headingYaw(heading: Vector3): number
+	return math.atan2(-heading.X, -heading.Z)
+end
+
+local function setState(newState: FlightBody.State)
+	if newState == state then
 		return
 	end
-	if not newRoot or not newRoot:IsA("BasePart") then
-		return
+	if state == "Dash" then
+		Net.fireServer(Net.Events.BoostRequest, false)
+	elseif newState == "Dash" then
+		Net.fireServer(Net.Events.BoostRequest, true)
 	end
+	state = newState
+end
 
-	humanoid = newHumanoid
-	root = newRoot
+type Ground = { altitude: number, position: Vector3?, color: Color3 }
 
-	destroyRig()
-	flying = false
-	boosting = false
-	speed = 0
-	roll = 0
-	setHudVisible(false)
+-- What is below the body: height of the feet above it, the hit point, and
+-- its colour (dust takes the colour of the ground it comes from).
+local function probeGround(characterRoot: BasePart, characterHumanoid: Humanoid): Ground
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance }
+	params.IgnoreWater = true
 
-	newHumanoid.AutoRotate = true
-
-	newHumanoid.Died:Connect(function()
-		if flying then
-			flying = false
-			destroyRig()
-			setHudVisible(false)
-		end
-	end)
+	local feetDrop = characterHumanoid.HipHeight + characterRoot.Size.Y / 2
+	local reach = feetDrop + FlightConfig.GroundProbeDistance
+	local hit = workspace:Raycast(characterRoot.Position, Vector3.new(0, -reach, 0), params)
+	if not hit then
+		return { altitude = math.huge, position = nil, color = Color3.new(0.5, 0.5, 0.5) }
+	end
+	local color = Color3.new(0.5, 0.5, 0.5)
+	if hit.Instance:IsA("Terrain") then
+		color = workspace.Terrain:GetMaterialColor(hit.Material)
+	elseif hit.Instance:IsA("BasePart") then
+		color = hit.Instance.Color
+	end
+	return {
+		altitude = characterRoot.Position.Y - hit.Position.Y - feetDrop,
+		position = hit.Position,
+		color = color,
+	}
 end
 
 -- Flight --------------------------------------------------------------------
 
-local function startFlight()
+-- fromGround starts a charge on the spot instead of a forward takeoff kick.
+local function startFlight(fromGround: boolean)
 	if flying then
 		return
 	end
@@ -301,21 +492,60 @@ local function startFlight()
 		return
 	end
 
-	buildFlightRig(root.Parent :: Model, root)
+	local character = root.Parent :: Model
+	buildFlightRig(character, root)
+	local flightBody = FlightBody.attach(character)
+	if not fromGround then
+		flightBody.takeoff()
+	end
+	body = flightBody
+	vfx = FlightVfx.attach(character, root, FlightConfig.Vfx)
+	landingShake = nil
 
 	flying = true
-	boosting = false
-	speed = FlightConfig.CruiseSpeed * 0.35
-	roll = 0
+	state = "Hover"
+	speed = 0
+	charge = 0
+	lateralVelocity = Vector3.zero
+	notchBroken = false
+	cameraRoll = 0
 	flightTime = 0
+	dashElapsed = 0
+	boomPending = false
+	takeoffAssistActive = not fromGround
 	hideTakeoffPrompt()
+
+	-- The default camera looks down at the character, and W flies where the
+	-- camera looks. Levelling it at takeoff keeps the first push on W from
+	-- diving straight back into the ground. Roblox's camera keeps the new
+	-- angle because it rotates from the current camera CFrame each frame.
+	local cameraLook = camera.CFrame.LookVector
+	local levelLook = Vector3.new(cameraLook.X, 0, cameraLook.Z)
+	if levelLook.Magnitude > 0.001 then
+		local cameraPosition = camera.CFrame.Position
+		camera.CFrame = CFrame.lookAt(cameraPosition, cameraPosition + levelLook)
+	end
+	travelDirection = camera.CFrame.LookVector
+	previousVelocity = root.AssemblyLinearVelocity
+	smoothedAccel = Vector3.zero
+	previousYaw = headingYaw(cameraHeading(root))
+	yawRate = 0
 
 	humanoid.AutoRotate = false
 	humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+	-- A body tipped flat for flight looks "fallen over" to the Humanoid state
+	-- machine, which then ragdolls the character and fights the flight
+	-- velocity. Flight drives the body itself, so those states stay off.
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	setMouseLock(true)
 
 	-- A small upward kick so takeoff reads as a launch rather than a float.
-	local look = camera.CFrame.LookVector
-	root.AssemblyLinearVelocity = look * FlightConfig.LaunchForward + Vector3.new(0, FlightConfig.LaunchUp, 0)
+	if fromGround then
+		root.AssemblyLinearVelocity = Vector3.zero
+	else
+		root.AssemblyLinearVelocity = travelDirection * FlightConfig.LaunchForward + Vector3.new(0, FlightConfig.LaunchUp, 0)
+	end
 
 	Net.fireServer(Net.Events.FlightRequest, true)
 	setHudVisible(true)
@@ -326,14 +556,67 @@ local function stopFlight(landed: boolean)
 		return
 	end
 
+	-- How hard the body comes down, read before the momentum is dropped.
+	local impactSpeed = if root then math.max(0, -root.AssemblyLinearVelocity.Y) else 0
+
+	setState("Hover")
 	flying = false
-	boosting = false
 	speed = 0
-	roll = 0
+	charge = 0
+	lateralVelocity = Vector3.zero
+	notchBroken = false
+	groundHolding = false
+	groundHoldTime = 0
+	launchLiftTime = 0
+	launchingFromGround = false
+	takeoffAssistActive = false
+	boomPending = false
 
 	if humanoid then
 		humanoid.AutoRotate = true
 	end
+	setMouseLock(false)
+
+	-- Flying tips the body flat and can end in a fast dive. Stand the body
+	-- back up and drop the momentum before the constraints go, or the
+	-- character hits the ground and falls over.
+	if root then
+		local position = root.Position
+		-- A fast descent can carry the body below the ground within the last
+		-- frame. On touchdown the feet are on the ground, so the body is put
+		-- at standing height above the point it landed on.
+		local ground = if landed and humanoid then probeGround(root, humanoid) else nil
+		local groundPosition = ground and ground.position
+		if humanoid and groundPosition then
+			local standHeight = humanoid.HipHeight + root.Size.Y / 2
+			position = Vector3.new(position.X, groundPosition.Y + standHeight, position.Z)
+		end
+		root.CFrame = CFrame.lookAt(position, position + cameraHeading(root))
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.AssemblyLinearVelocity = Vector3.zero
+	end
+	if humanoid then
+		-- Re-enabled once the body is upright, or the state machine reads the
+		-- still-tipped body as a fall.
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+	end
+
+	-- A landing hands the body over to its own recovery (crouch, then stand)
+	-- and throws the landing dust. Any other end of flight releases the body
+	-- at once.
+	if body then
+		if landed then
+			body.land(impactSpeed)
+		else
+			body.destroy()
+		end
+		body = nil
+	end
+	if vfx and landed then
+		vfx.land(impactSpeed)
+	end
+	landingShake = vfx
 
 	destroyRig()
 	Net.fireServer(Net.Events.FlightRequest, false)
@@ -348,11 +631,37 @@ local function toggleFlight()
 	if flying then
 		stopFlight(false)
 	else
-		startFlight()
+		startFlight(false)
 	end
 end
 
--- Landing probe: if the ground is close and the player is not climbing, land.
+local function bindCharacter(character: Model)
+	local newHumanoid = character:WaitForChild("Humanoid", 10)
+	local newRoot = character:WaitForChild("HumanoidRootPart", 10)
+	if not newHumanoid or not newHumanoid:IsA("Humanoid") then
+		return
+	end
+	if not newRoot or not newRoot:IsA("BasePart") then
+		return
+	end
+
+	-- A respawn mid-flight leaves the old rig and mouse lock behind.
+	stopFlight(false)
+
+	humanoid = newHumanoid
+	root = newRoot
+	setHudVisible(false)
+
+	newHumanoid.AutoRotate = true
+	newHumanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+	newHumanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+
+	newHumanoid.Died:Connect(function()
+		stopFlight(false)
+	end)
+end
+
+-- Landing probe: if the ground is close and the player is descending, land.
 local function shouldLand(): boolean
 	if not root then
 		return false
@@ -362,81 +671,186 @@ local function shouldLand(): boolean
 	params.FilterDescendantsInstances = { player.Character :: Instance }
 	params.IgnoreWater = true
 
-	local hit = workspace:Raycast(
-		root.Position,
-		Vector3.new(0, -FlightConfig.LandProbeDistance, 0),
-		params
-	)
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -FlightConfig.LandProbeDistance, 0), params)
 	if not hit then
 		return false
 	end
-	local humanoid = humanoid
 	return root.AssemblyLinearVelocity.Y < -6
 		or (humanoid ~= nil and humanoid:GetState() == Enum.HumanoidStateType.Landed)
 end
 
--- Sonic boom: a ring that expands at the moment the player crosses the sound
--- barrier. Purely cosmetic, but it is the moment that sells the speed.
-local function spawnSonicBoom()
-	if not root then
-		return
-	end
-	local character = player.Character
-	if not character then
+-- Releasing the charge key either launches a dash or, for a short tap,
+-- cancels the charge.
+local function releaseCharge(direction: Vector3)
+	local releasedCharge = charge
+	local outcome = FlightMath.chargeOutcome(releasedCharge, speed, boomCooldown <= 0, FlightConfig)
+	charge = 0
+	if not outcome then
+		launchingFromGround = false
+		setState("Hover")
 		return
 	end
 
-	local ring = Instance.new("Part")
-	ring.Name = "SonicBoom"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.6, 8, 8)
-	ring.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(200, 240, 255)
-	ring.Transparency = 0.25
-	ring.Parent = workspace
+	-- A launch from the ground climbs into open sky. The camera is pitched up
+	-- once so the dash itself carries upward, and a short lift gives it height.
+	if launchingFromGround then
+		local level = Vector3.new(direction.X, 0, direction.Z)
+		if level.Magnitude > 0.001 then
+			local pitch = FlightConfig.GroundLaunchPitch
+			direction = level.Unit * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
+			local position = camera.CFrame.Position
+			camera.CFrame = CFrame.lookAt(position, position + direction)
+		end
+		launchLiftTime = FlightConfig.GroundLaunchLiftTime
+	end
+	local grounded = launchingFromGround
+	launchingFromGround = false
 
-	local tweenService = game:GetService("TweenService")
-	local tween = tweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.6, 120, 120),
-		Transparency = 1,
-	})
-	tween:Play()
-	tween.Completed:Connect(function()
-		ring:Destroy()
-	end)
+	-- The speed ramps up from where it is. A boom fires in stepSpeed on the
+	-- frame the ramp crosses its sound barrier.
+	dashStartSpeed = speed
+	dashTargetSpeed = outcome.speed
+	dashRampTime = outcome.ramp
+	dashElapsed = 0
+	boomPending = outcome.boom
+	boomStage = if outcome.kind == "boomTwo" then 2 else 1
+	travelDirection = direction
+	setState("Dash")
+	if outcome.boom then
+		boomCooldown = FlightConfig.SonicBoomCooldown
+	end
+	if body then
+		body.launch(outcome.speed)
+	end
+	if vfx then
+		vfx.launch(direction, outcome.speed, grounded, releasedCharge)
+	end
+end
+
+-- Holding the charge key on the ground charges in place and then launches.
+-- The delay matches the shortest charge worth launching, so a quick tap stays
+-- a normal jump.
+local function updateGroundCharge(dt: number)
+	if not groundHolding or flying then
+		return
+	end
+	groundHoldTime += dt
+	if groundHoldTime < FlightConfig.ChargeTime * FlightConfig.MinCharge then
+		return
+	end
+
+	groundHolding = false
+	launchingFromGround = true
+	startFlight(true)
+	charge = FlightConfig.MinCharge
+	setState("Charge")
 end
 
 -- Per-frame flight -----------------------------------------------------------
 
-local function computeInputDirection(): (Vector3, number)
-	local move = Vector3.zero
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-		move += Vector3.new(0, 0, -1)
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-		move += Vector3.new(0, 0, 1)
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-		move += Vector3.new(-1, 0, 0)
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-		move += Vector3.new(1, 0, 0)
+-- The movement keys held this frame.
+type Keys = { forward: boolean, back: boolean, left: boolean, right: boolean, charge: boolean }
+
+local function readKeys(): Keys
+	return {
+		forward = UserInputService:IsKeyDown(FlightConfig.ForwardKey),
+		back = UserInputService:IsKeyDown(FlightConfig.BackKey),
+		left = UserInputService:IsKeyDown(FlightConfig.LeftKey),
+		right = UserInputService:IsKeyDown(FlightConfig.RightKey),
+		charge = UserInputService:IsKeyDown(FlightConfig.ChargeKey),
+	}
+end
+
+local function updateState(dt: number, lookDirection: Vector3, keys: Keys)
+	if keys.charge then
+		if state ~= "Charge" then
+			charge = 0
+			notchBroken = false
+			setState("Charge")
+		end
+		charge = math.min(1, charge + dt / FlightConfig.ChargeTime)
+		-- Past the notch the charge breaks through it, if there is one: only a
+		-- charge that started below 100 mph has a notch.
+		if not notchBroken and charge >= FlightConfig.NotchCharge and speed < FlightConfig.FastSpeed then
+			notchBroken = true
+			if vfx then
+				vfx.notchBreak(lookDirection)
+			end
+		end
+	elseif state == "Charge" then
+		releaseCharge(lookDirection)
 	end
 
-	local look = camera.CFrame.LookVector
-	local right = camera.CFrame.RightVector
+	if state == "Dash" and dashElapsed >= dashRampTime then
+		setState(if keys.forward then "Fly" else "Hover")
+	elseif state == "Hover" or state == "Fly" then
+		setState(if keys.forward then "Fly" else "Hover")
+	end
+end
 
-	local direction = right * move.X + look * -move.Z
-	if direction.Magnitude > 0.001 then
-		direction = direction.Unit
+local function fireSonicBoom()
+	boomFovTime = FlightConfig.BoomFovDuration
+	boomFovPunch = if boomStage == 2 then FlightConfig.BoomFovPunchTwo else FlightConfig.BoomFovPunch
+	if vfx then
+		vfx.sonicBoom(travelDirection, boomStage)
+	end
+end
+
+local function stepSpeed(dt: number, keys: Keys)
+	if state == "Dash" and dashElapsed < dashRampTime then
+		local previous = speed
+		dashElapsed += dt
+		speed = BodyMath.launchRamp(dashStartSpeed, dashTargetSpeed, dashElapsed, dashRampTime)
+		local barrier = dashTargetSpeed * FlightConfig.BoomCrossing
+		if boomPending and BodyMath.crossed(previous, speed, barrier) then
+			boomPending = false
+			fireSonicBoom()
+		end
+		return
 	end
 
-	return direction, move.X
+	speed = FlightMath.stepForwardSpeed(speed, {
+		forward = keys.forward,
+		brake = keys.back,
+		charging = state == "Charge",
+		planted = launchingFromGround,
+	}, FlightConfig, dt)
+end
+
+-- Walking sideways and backwards below 100 mph. S only moves the body back
+-- once it has nearly stopped. Above that it brakes the forward speed, and
+-- from 100 mph A and D do nothing.
+local BACKWARD_SPEED_LIMIT = 8
+
+local function stepLateral(dt: number, keys: Keys, lookDirection: Vector3)
+	local target = Vector3.zero
+	local free = state ~= "Charge" and state ~= "Dash" and speed < FlightConfig.FastSpeed
+	if free then
+		local strafe = (if keys.right then 1 else 0) - (if keys.left then 1 else 0)
+		local back = if keys.back and not keys.forward and speed < BACKWARD_SPEED_LIMIT then 1 else 0
+		local direction = camera.CFrame.RightVector * strafe - lookDirection * back
+		if direction.Magnitude > 1 then
+			direction = direction.Unit
+		end
+		target = direction * FlightConfig.SideSpeed
+	end
+	lateralVelocity = lateralVelocity:Lerp(target, FlightMath.smoothing(FlightConfig.Acceleration, dt))
+end
+
+-- The view widens with speed, and holding a charge zooms it out.
+local function targetFov(): number
+	local speedFov: number
+	if speed <= FlightConfig.BoomSpeedOne then
+		local share = BodyMath.smooth(speed / FlightConfig.BoomSpeedOne)
+		speedFov = FlightConfig.GroundFov + (FlightConfig.FovAtBoomOne - FlightConfig.GroundFov) * share
+	else
+		local share = BodyMath.smooth((speed - FlightConfig.BoomSpeedOne) / (FlightConfig.BoomSpeedTwo - FlightConfig.BoomSpeedOne))
+		speedFov = FlightConfig.FovAtBoomOne + (FlightConfig.FovAtBoomTwo - FlightConfig.FovAtBoomOne) * share
+	end
+	if state == "Charge" then
+		return math.max(FlightConfig.ChargeFov, speedFov)
+	end
+	return speedFov
 end
 
 local function updateFlight(dt: number)
@@ -446,105 +860,132 @@ local function updateFlight(dt: number)
 
 	flightTime += dt
 
-	local direction, lateral = computeInputDirection()
+	local lookDirection = camera.CFrame.LookVector
+	local keys = readKeys()
+	updateState(dt, lookDirection, keys)
+	stepSpeed(dt, keys)
+	stepLateral(dt, keys, lookDirection)
 
-	local ascending = UserInputService:IsKeyDown(Enum.KeyCode.Space)
-	local descending = UserInputService:IsKeyDown(FlightConfig.DescendKey)
-
-	local boostHeld = UserInputService:IsKeyDown(FlightConfig.BoostKey)
-		or UserInputService:IsKeyDown(FlightConfig.AltBoostKey)
-	if boostHeld ~= boosting then
-		boosting = boostHeld
-		Net.fireServer(Net.Events.BoostRequest, boosting)
+	-- Flying, dashing, and charging follow the camera. Hovering keeps the last
+	-- direction so the character glides to a stop along its path.
+	if state ~= "Hover" then
+		travelDirection = lookDirection
 	end
 
-	-- Target speed: cruise when steering, faster when boosting. Holding no
-	-- input settles to a gentle hover drift rather than stopping dead.
-	local moving = direction.Magnitude > 0.001
-	local targetSpeed = FlightMath.targetSpeed(
-		FlightConfig.CruiseSpeed,
-		FlightConfig.BoostSpeed,
-		boosting,
-		moving
-	)
-	speed = FlightMath.stepSpeed(
-		speed,
-		targetSpeed,
-		FlightConfig.Acceleration,
-		FlightConfig.BoostAcceleration,
-		FlightConfig.BrakeRate,
-		boosting,
-		dt
-	)
-
-	local velocity = direction * speed
+	local ground = probeGround(root, humanoid)
+	local velocity = travelDirection * speed + lateralVelocity
 	-- A short assisted climb after takeoff keeps the launch off the ground
 	-- before the landing probe is allowed to run.
-	local assistLift = 0
-	if flightTime < FlightConfig.TakeoffAssist then
-		local t = 1 - flightTime / FlightConfig.TakeoffAssist
-		assistLift = FlightConfig.AscendSpeed * t
+	if takeoffAssistActive and flightTime < FlightConfig.TakeoffAssist then
+		local remaining = 1 - flightTime / FlightConfig.TakeoffAssist
+		velocity += Vector3.new(0, FlightConfig.TakeoffLift * remaining, 0)
 	end
-
-	if ascending then
-		velocity += Vector3.new(0, FlightConfig.AscendSpeed, 0)
-	elseif descending then
-		velocity -= Vector3.new(0, FlightConfig.DescendSpeed, 0)
+	if launchLiftTime > 0 then
+		launchLiftTime = math.max(0, launchLiftTime - dt)
+		local remaining = launchLiftTime / FlightConfig.GroundLaunchLiftTime
+		velocity += Vector3.new(0, FlightConfig.GroundLaunchLift * remaining, 0)
 	end
-	velocity += Vector3.new(0, assistLift, 0)
-
+	-- Coiling on the ground bends the legs, so the hips sink to keep the feet
+	-- planted: the root follows a height spring down to the crouch.
+	local groundPosition = ground.position
+	if launchingFromGround and state == "Charge" and groundPosition then
+		local standHeight = humanoid.HipHeight + root.Size.Y / 2
+		local crouchHeight = standHeight - humanoid.HipHeight * BodyPoses.Reaction.CrouchDepth * charge
+		local targetY = groundPosition.Y + crouchHeight
+		velocity = Vector3.new(0, math.clamp((targetY - root.Position.Y) * 12, -20, 20), 0)
+	end
 	if velocityConstraint then
 		velocityConstraint.VectorVelocity = velocity
 	end
 
-	-- Orientation: face where the camera looks, bank into lateral movement.
-	local targetRoll = FlightMath.targetRoll(lateral, FlightConfig.MaxRoll)
-	roll = FlightMath.approach(roll, targetRoll, FlightConfig.RollResponse, dt)
+	-- Measured motion: acceleration and turn rate, smoothed over a few frames.
+	local smoothing = FlightMath.smoothing(1 / FlightConfig.SignalSmoothing, dt)
+	local measuredVelocity = root.AssemblyLinearVelocity
+	local rawAccel = (measuredVelocity - previousVelocity) / math.max(dt, 1 / 240)
+	smoothedAccel = smoothedAccel:Lerp(rawAccel, smoothing)
+	previousVelocity = measuredVelocity
 
-	local lookTarget = if moving then direction else camera.CFrame.LookVector
-	local targetCFrame = CFrame.lookAt(root.Position, root.Position + lookTarget)
-		* CFrame.Angles(0, 0, roll)
+	local heading = cameraHeading(root)
+	local yaw = headingYaw(heading)
+	local yawStep = (yaw - previousYaw + math.pi) % (2 * math.pi) - math.pi
+	yawRate += (yawStep / math.max(dt, 1 / 240) - yawRate) * smoothing
+	previousYaw = yaw
+
+	-- Orientation, never rolled. The body leans into its path: hovering is
+	-- upright, the lean grows with speed through the stages, and climbing or
+	-- diving scales it so the body points along the path. It also leans into
+	-- acceleration and flares back when braking, but never past the path
+	-- itself: a hard boost from a slow speed would otherwise tip the head
+	-- below the direction of travel, which reads as falling. A charge in the
+	-- air keeps at least ChargeAirLean, so the body does not stand up. A
+	-- charge on the ground stands upright with a small forward lean.
+	local climb = math.deg(math.asin(math.clamp(travelDirection.Y, -1, 1)))
+	local levelLean = FlightMath.levelLean(speed, FlightConfig)
+	local groundCharge = state == "Charge" and launchingFromGround
+	if state == "Charge" and not groundCharge then
+		levelLean = math.max(levelLean, FlightConfig.ChargeAirLean)
+	end
+	local bodyTilt = math.clamp(levelLean * (90 - climb) / 90, 0, 180)
+	local tilt
+	if groundCharge then
+		bodyTilt = 0
+		tilt = FlightConfig.ChargeLean
+	else
+		local forwardAccel = smoothedAccel:Dot(travelDirection)
+		local lean = math.clamp(FlightConfig.AccelLean * forwardAccel, -FlightConfig.AccelLeanMax, FlightConfig.AccelLeanMax)
+		local pathTilt = math.clamp(90 - climb, 0, 180)
+		tilt = math.clamp(bodyTilt + lean, 0, pathTilt)
+	end
 
 	if orientationConstraint then
-		orientationConstraint.CFrame = targetCFrame
+		orientationConstraint.CFrame = CFrame.lookAt(Vector3.zero, heading) * CFrame.Angles(-math.rad(tilt), 0, 0)
 	end
 
-	if trail then
-		trail.Enabled = speed > FlightConfig.CruiseSpeed * 0.75
+	local armsBack, oneForward, bothForward = FlightMath.stageWeights(speed, FlightConfig)
+	local signals = {
+		state = state,
+		speed = speed,
+		velocity = measuredVelocity,
+		accel = smoothedAccel,
+		yawRate = yawRate,
+		charge = charge,
+		mach = speed / FlightConfig.SonicBoomSpeed,
+		tilt = bodyTilt,
+		cruiseSpeed = FlightConfig.CruiseSpeed,
+		armsBack = armsBack,
+		oneForward = oneForward,
+		bothForward = bothForward,
+		groundCharge = groundCharge,
+		altitude = ground.altitude,
+		groundPosition = ground.position,
+		groundColor = ground.color,
+	}
+	if body then
+		body.update(signals)
+	end
+	if vfx then
+		vfx.update(signals, dt)
 	end
 
-	-- Sonic boom crossing.
-	boomCooldown = math.max(0, boomCooldown - dt)
-	if speed >= FlightConfig.SonicBoomSpeed and boomArmed and boomCooldown <= 0 then
-		boomArmed = false
-		boomCooldown = FlightConfig.SonicBoomCooldown
-		spawnSonicBoom()
-	elseif speed < FlightConfig.SonicBoomSpeed - FlightConfig.SonicBoomRearm * 20 then
-		boomArmed = true
+	-- The boom punches the view wide and eases back out of it.
+	local fovPunch = 0
+	if boomFovTime > 0 then
+		boomFovTime = math.max(0, boomFovTime - dt)
+		local remaining = boomFovTime / FlightConfig.BoomFovDuration
+		fovPunch = boomFovPunch * remaining * remaining
 	end
 
-	-- Camera FOV punch.
-	local targetFov = FlightMath.targetFov(
-		FlightConfig.GroundFov,
-		FlightConfig.CruiseFov,
-		FlightConfig.BoostFov,
-		boosting,
-		moving
-	)
-	camera.FieldOfView = FlightMath.approach(camera.FieldOfView, targetFov, FlightConfig.FovResponse, dt)
+	-- The camera banks into a turn. The body never rolls.
+	local rollTarget = math.clamp(yawRate * FlightConfig.CameraRollGain, -FlightConfig.CameraRollMax, FlightConfig.CameraRollMax)
+	rollTarget *= BodyMath.smooth(speed / FlightConfig.FastSpeed)
+	cameraRoll = FlightMath.approach(cameraRoll, rollTarget, FlightConfig.CameraRollResponse, dt)
+	camera.FieldOfView = FlightMath.approach(camera.FieldOfView, targetFov() + fovPunch, FlightConfig.FovResponse, dt)
 
-	-- HUD.
-	if speedLabel then
-		speedLabel.Text = string.format("%d", math.floor(speed))
-	end
-	if modeLabel then
-		modeLabel.Text = if boosting then "BOOST" elseif moving then "CRUISE" else "HOVER"
-		modeLabel.TextColor3 = if boosting
-			then Color3.fromRGB(255, 170, 90)
-			else Color3.fromRGB(120, 210, 255)
-	end
+	updateHud()
 
-	if shouldLand() and not ascending and flightTime > FlightConfig.LandGrace then
+	-- A charge in place should not count as landing, or a ground charge would
+	-- cancel itself before it can fill.
+	if state ~= "Charge" and flightTime > FlightConfig.LandGrace and shouldLand() then
 		stopFlight(true)
 	end
 end
@@ -553,24 +994,69 @@ local function restoreCamera(dt: number)
 	if flying then
 		return
 	end
+	cameraRoll = FlightMath.approach(cameraRoll, 0, FlightConfig.CameraRollResponse, dt)
 	if math.abs(camera.FieldOfView - FlightConfig.GroundFov) > 0.1 then
 		camera.FieldOfView = FlightMath.approach(camera.FieldOfView, FlightConfig.GroundFov, FlightConfig.FovResponse, dt)
 	end
 end
 
--- Camera roll is applied after Roblox updates the camera so it never fights the
--- default camera controller.
-local function applyCameraRoll()
-	if not flying then
+-- Roblox's camera scripts reset the mouse behaviour every frame, so the lock is
+-- re-applied right after the camera updates. The sonic boom shake is added
+-- here too, for the same reason: it must land after the camera moves.
+local function applyCameraEffects()
+	if flying then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	end
+	if math.abs(cameraRoll) > 0.01 then
+		camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, math.rad(cameraRoll))
+	end
+	local shakeSource = vfx or landingShake
+	if shakeSource then
+		local shake = shakeSource.getShake()
+		if shake.Magnitude > 0.0001 then
+			camera.CFrame = camera.CFrame * CFrame.new(shake)
+		end
+	end
+end
+
+-- A normal jump, done by hand. The default controller keeps writing
+-- humanoid.Jump from its own input, which is sunk here, so the jump is applied
+-- as velocity instead.
+local function jumpInPlace()
+	if not humanoid or not root then
 		return
 	end
-	local share = FlightConfig.CameraRollShare
-	if math.abs(roll) < 0.001 then
-		return
+	humanoid.Jump = true
+	root.AssemblyLinearVelocity = Vector3.new(
+		root.AssemblyLinearVelocity.X,
+		FlightConfig.JumpPower,
+		root.AssemblyLinearVelocity.Z
+	)
+	humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+end
+
+-- The charge key is bound above the default jump so holding it on the ground
+-- can charge instead of jumping. A tap still jumps, because the release
+-- happens before the charge has time to start flying.
+local function onChargeKey(_, inputState: Enum.UserInputState): Enum.ContextActionResult
+	if inputState == Enum.UserInputState.Begin then
+		if not flying and humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+			groundHolding = true
+			groundHoldTime = 0
+		end
+		return Enum.ContextActionResult.Sink
+	elseif inputState == Enum.UserInputState.End then
+		if groundHolding and not flying then
+			groundHolding = false
+			jumpInPlace()
+		end
+		groundHolding = false
+		return Enum.ContextActionResult.Sink
+	elseif inputState == Enum.UserInputState.Cancel then
+		groundHolding = false
+		groundHoldTime = 0
 	end
-	local cf = camera.CFrame
-	local rolled = cf * CFrame.Angles(0, 0, roll * share)
-	camera.CFrame = rolled
+	return Enum.ContextActionResult.Pass
 end
 
 function FlightController.start()
@@ -590,12 +1076,22 @@ function FlightController.start()
 		end
 	end)
 
+	ContextActionService:BindActionAtPriority(
+		"SkylineCharge",
+		onChargeKey,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		FlightConfig.ChargeKey
+	)
+
 	RunService.RenderStepped:Connect(function(dt)
+		boomCooldown = math.max(0, boomCooldown - dt)
+		updateGroundCharge(dt)
 		updateFlight(dt)
 		restoreCamera(dt)
 	end)
 
-	RunService:BindToRenderStep("SkylineCameraRoll", Enum.RenderPriority.Camera.Value + 1, applyCameraRoll)
+	RunService:BindToRenderStep("SkylineCamera", Enum.RenderPriority.Camera.Value + 1, applyCameraEffects)
 
 	Net.on(Net.Events.Toast, function(message: string, tone: string)
 		if tone == "error" then
@@ -608,7 +1104,7 @@ function FlightController.start()
 						stroke.Color = Color3.fromRGB(255, 110, 100)
 						task.delay(0.6, function()
 							if stroke.Parent then
-								stroke.Color = Color3.fromRGB(120, 210, 255)
+								stroke.Color = CYAN
 							end
 						end)
 					end

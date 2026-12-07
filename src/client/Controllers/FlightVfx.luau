@@ -1,0 +1,592 @@
+--!strict
+-- Flight effects, each with a physical cause and a speed where it starts. Air
+-- and dust are lit by the sun like the rest of the world. The wingtip
+-- vortices off the hands and feet are faint and barely glow.
+--
+--   Ground dust     downwash from the body blows dust off the ground below,
+--                   only within GroundDustHeight, in the ground's own colour
+--   Wind streaks    the air is still and the body moves through it, so short
+--                   streaks appear ahead and slide past, as long as one frame
+--                   of motion blur (from 50 mph)
+--   Wingtip vortices from 100 mph the arms are back and act as wings, so a
+--                   thin ribbon of disturbed air twists off each hand and
+--                   foot, like the contrail off a wing
+--   Vapour collar   Prandtl-Glauert condensation forms around the shoulders
+--                   just below the speed of sound (from 0.85 Mach)
+--   Launch backwash the kick pushes air (and dust, near the ground) backward
+--   Sonic boom      at Mach 1 the pressure waves pile up into a flat front
+--                   that travels with the body and spreads at sound speed;
+--                   condensation is left hanging in the air, and the wave
+--                   reaches the ground after altitude / sound speed seconds
+--   Landing         the impact throws dust (and debris when it is hard)
+--   Notch           breaking the charge notch sends a small wave out
+--
+-- The controller creates one handle when flight starts, calls update every
+-- frame, and destroys it on landing. One-shot effects live in the workspace
+-- with their own cleanup, so they finish even after the handle is destroyed.
+
+local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
+
+local FlightVfx = {}
+
+export type Signals = {
+	state: "Hover" | "Fly" | "Charge" | "Dash",
+	speed: number,
+	velocity: Vector3,
+	charge: number,
+	mach: number,
+	altitude: number,
+	groundPosition: Vector3?,
+	groundColor: Color3,
+	cruiseSpeed: number,
+}
+
+export type Handle = {
+	update: (Signals, dt: number) -> (),
+	launch: (direction: Vector3, speed: number, grounded: boolean, charge: number) -> (),
+	sonicBoom: (direction: Vector3, stage: number) -> (),
+	notchBreak: (direction: Vector3) -> (),
+	land: (impactSpeed: number) -> (),
+	getShake: () -> Vector3,
+	destroy: () -> (),
+}
+
+export type Config = {
+	Vapour: Color3,
+	DustGrey: Color3,
+	DustGreyMix: number,
+	DustTexture: string,
+	SmokeTexture: string,
+	GroundDustHeight: number,
+	GroundDustRate: number,
+	StreakMinSpeed: number,
+	StreakMaxSpeed: number,
+	StreakCount: number,
+	StreakRate: number,
+	StreakLifetime: number,
+	StreakOpacity: number,
+	CollarStartMach: number,
+	ShockSegments: number,
+	SoundSpeed: number,
+	ShockLifetime: number,
+	BoomGroundHeight: number,
+	BoomShake: number,
+	BoomShakeDuration: number,
+	ChargeShake: number,
+	MaxDebris: number,
+	TrailColor: Color3,
+	TrailMinSpeed: number,
+	TrailFadeInSpeed: number,
+	TrailFullSpeed: number,
+	TrailLifetimeMin: number,
+	TrailLifetimeMax: number,
+	TrailWidthMin: number,
+	TrailWidthMax: number,
+	TrailOpacity: number,
+	TrailGlow: number,
+	TrailTwistRate: number,
+	NotchShake: number,
+}
+
+-- One ribbon on a hand or a foot. The two attachments sit either side of the
+-- limb, so their distance is the ribbon's width.
+type Limb = { trail: Trail, left: Attachment, right: Attachment, phase: number }
+
+local TRAIL_PARTS = { "RightHand", "LeftHand", "RightFoot", "LeftFoot", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+
+type Streak = { part: Part, born: number, active: boolean, startTransparency: number }
+
+local function smooth(x: number): number
+	local t = math.clamp(x, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function makePart(parent: Instance, name: string, size: Vector3): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Transparency = 1
+	part.Parent = parent
+	return part
+end
+
+local function makeEmitter(parent: Instance, texture: string): ParticleEmitter
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Texture = texture
+	emitter.LightEmission = 0
+	emitter.LightInfluence = 1
+	emitter.Rate = 0
+	emitter.Rotation = NumberRange.new(0, 360)
+	emitter.RotSpeed = NumberRange.new(-40, 40)
+	emitter.Parent = parent
+	return emitter
+end
+
+local function sizeSequence(from: number, to: number): NumberSequence
+	return NumberSequence.new({
+		NumberSequenceKeypoint.new(0, from),
+		NumberSequenceKeypoint.new(1, to),
+	})
+end
+
+local function fadeSequence(from: number): NumberSequence
+	return NumberSequence.new({
+		NumberSequenceKeypoint.new(0, from),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+end
+
+-- A one-shot emitter host in the workspace that removes itself.
+local function burstHost(cframe: CFrame, size: Vector3, lifetime: number): Part
+	local host = makePart(workspace, "VfxBurst", size)
+	host.CFrame = cframe
+	Debris:AddItem(host, lifetime)
+	return host
+end
+
+-- Dust thrown outward along the ground in a ring.
+local function dustRing(config: Config, position: Vector3, color: Color3, count: number, speed: NumberRange, radius: number)
+	local host = burstHost(CFrame.new(position + Vector3.new(0, 0.4, 0)), Vector3.new(radius * 2, 0.4, radius * 2), 2)
+	local emitter = makeEmitter(host, config.DustTexture)
+	emitter.Shape = Enum.ParticleEmitterShape.Cylinder
+	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	emitter.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	emitter.Lifetime = NumberRange.new(0.7, 1.3)
+	emitter.Speed = speed
+	emitter.Drag = 3
+	emitter.Acceleration = Vector3.new(0, 3, 0)
+	emitter.Size = sizeSequence(3, 9)
+	emitter.Transparency = fadeSequence(0.5)
+	emitter.Color = ColorSequence.new(color)
+	emitter:Emit(count)
+end
+
+-- Chunks of ground knocked loose by a hard push or impact.
+local function debris(config: Config, position: Vector3, color: Color3, count: number, upward: number)
+	local chunkColor = color:Lerp(Color3.new(0, 0, 0), 0.25)
+	for _ = 1, math.min(count, config.MaxDebris) do
+		local size = 0.35 + math.random() * 0.45
+		local chunk = makePart(workspace, "Debris", Vector3.new(size, size * 0.8, size))
+		chunk.Anchored = false
+		chunk.Massless = true
+		chunk.Transparency = 0
+		chunk.Material = Enum.Material.Slate
+		chunk.Color = chunkColor
+		local angle = math.random() * math.pi * 2
+		local outward = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		chunk.CFrame = CFrame.new(position + outward * (0.5 + math.random()) + Vector3.new(0, 0.5, 0))
+		chunk.AssemblyLinearVelocity = outward * (10 + math.random() * 15) + Vector3.new(0, upward * (0.6 + math.random() * 0.4), 0)
+		chunk.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 20
+		Debris:AddItem(chunk, 1.6)
+	end
+end
+
+-- A flat shock front perpendicular to the flight path. At Mach 1 the pressure
+-- waves pile up on the body, so the front moves with it while it spreads at
+-- sound speed.
+local function shockFront(config: Config, follow: BasePart, direction: Vector3, color: Color3)
+	local forward = if direction.Magnitude > 0.001 then direction.Unit else Vector3.new(0, 0, -1)
+	local right = forward:Cross(Vector3.new(0, 1, 0))
+	right = if right.Magnitude < 0.001 then Vector3.new(1, 0, 0) else right.Unit
+	local up = right:Cross(forward).Unit
+
+	local model = Instance.new("Model")
+	model.Name = "ShockFront"
+	model.Parent = workspace
+
+	local segments: { Part } = {}
+	for _ = 1, config.ShockSegments do
+		local segment = makePart(model, "Segment", Vector3.new(0.3, 0.3, 1))
+		segment.Color = color
+		table.insert(segments, segment)
+	end
+
+	local start = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.Heartbeat:Connect(function()
+		local age = os.clock() - start
+		if age >= config.ShockLifetime or not follow.Parent then
+			connection:Disconnect()
+			model:Destroy()
+			return
+		end
+		local progress = age / config.ShockLifetime
+		local radius = 4 + config.SoundSpeed * age
+		local centre = follow.Position
+		local arc = 2 * math.pi * radius / config.ShockSegments * 0.75
+		local thickness = 0.4 * (1 - progress * 0.6)
+		for index, segment in segments do
+			local angle = (index - 1) / config.ShockSegments * math.pi * 2
+			local offset = right * (math.cos(angle) * radius) + up * (math.sin(angle) * radius)
+			local tangent = right * -math.sin(angle) + up * math.cos(angle)
+			segment.Size = Vector3.new(thickness, thickness, arc)
+			segment.CFrame = CFrame.lookAt(centre + offset, centre + offset + tangent)
+			segment.Transparency = 0.3 + 0.7 * progress
+		end
+	end)
+end
+
+function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config): Handle
+	local worldFolder = Instance.new("Folder")
+	worldFolder.Name = "FlightVfx"
+	worldFolder.Parent = workspace
+
+	local function dustColor(signals: Signals): Color3
+		return signals.groundColor:Lerp(config.DustGrey, config.DustGreyMix)
+	end
+
+	-- Ground dust host, moved to the ground point under the body each frame.
+	local dustHost = makePart(worldFolder, "GroundDust", Vector3.new(8, 0.4, 8))
+	local groundDust = makeEmitter(dustHost, config.DustTexture)
+	groundDust.Shape = Enum.ParticleEmitterShape.Cylinder
+	groundDust.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	groundDust.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	groundDust.Lifetime = NumberRange.new(0.6, 1.1)
+	groundDust.Speed = NumberRange.new(8, 16)
+	groundDust.Drag = 2.5
+	groundDust.Acceleration = Vector3.new(0, 2, 0)
+	groundDust.Size = sizeSequence(2.5, 7)
+	groundDust.Transparency = fadeSequence(0.6)
+
+	-- Vapour collar around the shoulders, welded so it travels with the body.
+	local collar = makePart(worldFolder, "VapourCollar", Vector3.new(3.4, 0.5, 3.4))
+	collar.Anchored = false
+	collar.Massless = true
+	collar.CFrame = rootPart.CFrame * CFrame.new(0, 0.8, 0)
+	local collarWeld = Instance.new("WeldConstraint")
+	collarWeld.Part0 = collar
+	collarWeld.Part1 = rootPart
+	collarWeld.Parent = collar
+	local vapour = makeEmitter(collar, config.SmokeTexture)
+	vapour.Shape = Enum.ParticleEmitterShape.Cylinder
+	vapour.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	vapour.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	vapour.LockedToPart = true
+	vapour.Lifetime = NumberRange.new(0.18, 0.28)
+	vapour.Speed = NumberRange.new(1, 2)
+	vapour.Size = sizeSequence(1.4, 2.2)
+	vapour.Color = ColorSequence.new(config.Vapour)
+	vapour.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+	vapour.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+
+	-- Wind streak pool.
+	local streaks: { Streak } = {}
+	for _ = 1, config.StreakCount do
+		local part = makePart(worldFolder, "WindStreak", Vector3.new(0.07, 0.07, 1))
+		part.Color = config.Vapour
+		table.insert(streaks, { part = part, born = 0, active = false, startTransparency = 1 })
+	end
+	local streakBudget = 0
+
+	-- Wingtip vortices off the hands and feet.
+	local limbs: { Limb } = {}
+	for _, partName in TRAIL_PARTS do
+		local part = character:FindFirstChild(partName)
+		if not part or not part:IsA("BasePart") then
+			continue
+		end
+		local left = Instance.new("Attachment")
+		left.Name = "TrailLeft"
+		left.Parent = part
+		local right = Instance.new("Attachment")
+		right.Name = "TrailRight"
+		right.Parent = part
+
+		local trail = Instance.new("Trail")
+		trail.Name = "SpeedTrail"
+		trail.Attachment0 = left
+		trail.Attachment1 = right
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(240, 248, 255)),
+			ColorSequenceKeypoint.new(1, config.TrailColor),
+		})
+		trail.Transparency = fadeSequence(1)
+		-- The ribbon thins out along its length like a wake, so the old end
+		-- that trails past the camera stays a thin line.
+		trail.WidthScale = sizeSequence(1, 0.05)
+		trail.LightEmission = config.TrailGlow
+		trail.LightInfluence = 0.6
+		trail.FaceCamera = true
+		trail.MinLength = 0.05
+		trail.Lifetime = config.TrailLifetimeMin
+		trail.Enabled = false
+		trail.Parent = part
+		table.insert(limbs, { trail = trail, left = left, right = right, phase = #limbs * 1.3 })
+	end
+
+	local function updateTrails(signals: Signals)
+		local on = signals.speed >= config.TrailMinSpeed
+		local fadeIn = smooth((signals.speed - config.TrailMinSpeed) / config.TrailFadeInSpeed)
+		local share = smooth((signals.speed - config.TrailMinSpeed) / (config.TrailFullSpeed - config.TrailMinSpeed))
+		local halfWidth = config.TrailWidthMin + (config.TrailWidthMax - config.TrailWidthMin) * share
+		local lifetime = config.TrailLifetimeMin + (config.TrailLifetimeMax - config.TrailLifetimeMin) * share
+		local transparency = fadeSequence(1 - config.TrailOpacity * fadeIn)
+		local now = os.clock()
+		for _, limb in limbs do
+			limb.trail.Enabled = on
+			if on then
+				limb.trail.Lifetime = lifetime
+				limb.trail.Transparency = transparency
+				-- The two ends of the ribbon turn round the limb's long axis.
+				local angle = now * config.TrailTwistRate + limb.phase
+				local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * halfWidth
+				limb.left.Position = -offset
+				limb.right.Position = offset
+			end
+		end
+	end
+
+	local latest: Signals? = nil
+	local alive = true
+
+	local shakeStart = 0
+	local shakeEnd = 0
+	local shakeAmplitude = 0
+
+	local function startShake(amplitude: number, duration: number)
+		local now = os.clock()
+		local remaining = 0
+		if now < shakeEnd then
+			local left = (shakeEnd - now) / (shakeEnd - shakeStart)
+			remaining = shakeAmplitude * left * left
+		end
+		if amplitude >= remaining then
+			shakeStart = now
+			shakeEnd = now + duration
+			shakeAmplitude = amplitude
+		end
+	end
+
+	local function spawnStreak(signals: Signals)
+		local direction = signals.velocity.Unit
+		local right = direction:Cross(Vector3.new(0, 1, 0))
+		right = if right.Magnitude < 0.001 then Vector3.new(1, 0, 0) else right.Unit
+		local up = right:Cross(direction).Unit
+		for _, streak in streaks do
+			if streak.active then
+				continue
+			end
+			local angle = math.random() * math.pi * 2
+			local radius = 3 + math.random() * 6
+			local ahead = 4 + math.random() * 12
+			local position = rootPart.Position
+				+ direction * ahead
+				+ (right * math.cos(angle) + up * math.sin(angle)) * radius
+			local intensity = smooth((signals.speed - config.StreakMinSpeed) / (config.StreakMaxSpeed - config.StreakMinSpeed))
+			streak.part.Size = Vector3.new(0.05, 0.05, signals.speed / 30)
+			streak.part.CFrame = CFrame.lookAt(position, position + direction)
+			streak.startTransparency = 1 - config.StreakOpacity * (0.5 + 0.5 * intensity)
+			streak.part.Transparency = streak.startTransparency
+			streak.born = os.clock()
+			streak.active = true
+			return
+		end
+	end
+
+	local function updateStreaks(signals: Signals, dt: number)
+		local now = os.clock()
+		for _, streak in streaks do
+			if not streak.active then
+				continue
+			end
+			local age = (now - streak.born) / config.StreakLifetime
+			if age >= 1 then
+				streak.active = false
+				streak.part.Transparency = 1
+			else
+				streak.part.Transparency = streak.startTransparency + (1 - streak.startTransparency) * age
+			end
+		end
+
+		if signals.speed <= config.StreakMinSpeed or signals.velocity.Magnitude < 1 then
+			return
+		end
+		local intensity = smooth((signals.speed - config.StreakMinSpeed) / (config.StreakMaxSpeed - config.StreakMinSpeed))
+		streakBudget += config.StreakRate * (0.15 + 0.85 * intensity) * dt
+		while streakBudget >= 1 do
+			streakBudget -= 1
+			spawnStreak(signals)
+		end
+	end
+
+	local function updateGroundDust(signals: Signals)
+		local ground = signals.groundPosition
+		if not ground or signals.altitude >= config.GroundDustHeight then
+			groundDust.Rate = 0
+			return
+		end
+		local height = math.max(signals.altitude, 0)
+		local closeness = 1 - height / config.GroundDustHeight
+		local radius = 4 + 0.4 * height
+		dustHost.Size = Vector3.new(radius * 2, 0.4, radius * 2)
+		dustHost.CFrame = CFrame.new(ground + Vector3.new(0, 0.4, 0))
+		groundDust.Color = ColorSequence.new(dustColor(signals))
+		groundDust.Rate = config.GroundDustRate
+			* closeness
+			* (0.4 + signals.speed / signals.cruiseSpeed)
+			* (1 + signals.charge)
+	end
+
+	local function updateVapour(signals: Signals)
+		local strength = smooth((signals.mach - config.CollarStartMach) / (1 - config.CollarStartMach))
+		vapour.Rate = 120 * strength
+		vapour.Transparency = fadeSequence(0.35 + 0.6 * (1 - strength))
+	end
+
+	return {
+		update = function(signals: Signals, dt: number)
+			if not alive then
+				return
+			end
+			latest = signals
+			updateGroundDust(signals)
+			updateVapour(signals)
+			updateStreaks(signals, dt)
+			updateTrails(signals)
+		end,
+
+		launch = function(direction: Vector3, speed: number, grounded: boolean, charge: number)
+			if not alive then
+				return
+			end
+			local signals = latest
+			local position = rootPart.Position
+			local nearGround = signals ~= nil and signals.altitude < config.GroundDustHeight
+			local color = if signals and nearGround then dustColor(signals) else config.Vapour
+
+			-- Newton's third law: the kick pushes air backward.
+			local host = burstHost(CFrame.lookAt(position, position - direction), Vector3.new(2, 2, 2), 2)
+			local backwash = makeEmitter(host, if nearGround then config.DustTexture else config.SmokeTexture)
+			backwash.EmissionDirection = Enum.NormalId.Front
+			backwash.SpreadAngle = Vector2.new(22, 22)
+			backwash.Lifetime = NumberRange.new(0.4, 0.8)
+			backwash.Speed = NumberRange.new(25, 55)
+			backwash.Drag = 3.5
+			backwash.Size = sizeSequence(1.8, 6)
+			backwash.Transparency = fadeSequence(0.55)
+			backwash.Color = ColorSequence.new(color)
+			if not nearGround then
+				backwash.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+				backwash.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+			end
+			backwash:Emit(math.min(60, math.floor(8 + speed / 10)))
+
+			local ground = signals and signals.groundPosition
+			if grounded and signals and ground then
+				dustRing(config, ground, dustColor(signals), math.floor(10 + 40 * charge), NumberRange.new(18, 38), 2)
+				debris(config, ground, signals.groundColor, math.floor(config.MaxDebris * charge + 0.5), 55)
+				startShake(0.25 * charge, 0.25)
+			end
+		end,
+
+		-- The charge broke through its notch: a short tremor and a small wave.
+		notchBreak = function(direction: Vector3)
+			if not alive then
+				return
+			end
+			shockFront(config, rootPart, direction, config.Vapour)
+			startShake(config.NotchShake, 0.2)
+		end,
+
+		-- stage is 1 for the first boom and 2 for the second, which is harder
+		-- on every count: a second wave a beat later, more vapour, a bigger
+		-- shake.
+		sonicBoom = function(direction: Vector3, stage: number)
+			if not alive then
+				return
+			end
+			local position = rootPart.Position
+			shockFront(config, rootPart, direction, config.Vapour)
+			if stage >= 2 then
+				task.delay(0.12, function()
+					if alive then
+						shockFront(config, rootPart, direction, config.Vapour)
+					end
+				end)
+			end
+
+			-- Condensation left hanging in the still air where the wave formed.
+			local host = burstHost(CFrame.new(position), Vector3.new(2, 2, 2), 2)
+			local puff = makeEmitter(host, config.SmokeTexture)
+			puff.Shape = Enum.ParticleEmitterShape.Sphere
+			puff.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+			puff.Lifetime = NumberRange.new(0.5, 0.9)
+			puff.Speed = NumberRange.new(50, 70)
+			puff.Drag = 4
+			puff.Size = sizeSequence(3, 9)
+			puff.Transparency = fadeSequence(0.45)
+			puff.Color = ColorSequence.new(config.Vapour)
+			puff.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			puff.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+			puff:Emit(if stage >= 2 then 75 else 40)
+
+			-- The pressure wave reaches the ground after travelling down at
+			-- sound speed.
+			local signals = latest
+			local ground = signals and signals.groundPosition
+			if signals and ground and signals.altitude < config.BoomGroundHeight then
+				local color = dustColor(signals)
+				task.delay(math.max(signals.altitude, 0) / config.SoundSpeed, function()
+					dustRing(config, ground, color, 30, NumberRange.new(30, 50), 4)
+				end)
+			end
+
+			startShake(config.BoomShake * (if stage >= 2 then 1.6 else 1), config.BoomShakeDuration)
+		end,
+
+		land = function(impactSpeed: number)
+			local signals = latest
+			local ground = signals and signals.groundPosition
+			if signals and ground then
+				local count = math.floor(math.min(60, 10 + 0.4 * impactSpeed))
+				local spread = 8 + 0.25 * impactSpeed
+				dustRing(config, ground, dustColor(signals), count, NumberRange.new(spread * 0.6, spread), 1.5)
+				if impactSpeed > 80 then
+					debris(config, ground, signals.groundColor, math.floor((impactSpeed - 80) / 10) + 3, 30)
+				end
+			end
+			startShake(math.min(0.6, 0.004 * impactSpeed), 0.3)
+		end,
+
+		getShake = function(): Vector3
+			local now = os.clock()
+			local shake = Vector3.zero
+			if now < shakeEnd then
+				local left = (shakeEnd - now) / (shakeEnd - shakeStart)
+				local magnitude = shakeAmplitude * left * left
+				local t = (now - shakeStart) * 46
+				shake = Vector3.new(math.sin(t), math.cos(t * 1.3), math.sin(t * 0.7)) * magnitude
+			end
+			-- Straining muscles: the view trembles with the body.
+			local signals = latest
+			if alive and signals and signals.state == "Charge" then
+				local strain = config.ChargeShake * signals.charge * signals.charge
+				local t = now * 18
+				shake += Vector3.new(math.noise(t, 1), math.noise(t, 2), 0) * 2 * strain
+			end
+			return shake
+		end,
+
+		destroy = function()
+			if not alive then
+				return
+			end
+			alive = false
+			for _, limb in limbs do
+				limb.trail:Destroy()
+				limb.left:Destroy()
+				limb.right:Destroy()
+			end
+			worldFolder:Destroy()
+		end,
+	}
+end
+
+return FlightVfx

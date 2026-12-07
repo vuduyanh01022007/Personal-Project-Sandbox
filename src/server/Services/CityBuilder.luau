@@ -1,8 +1,10 @@
 --!strict
 -- Procedural skyline. The world is built at runtime from a fixed seed so every
--- server is identical and the place file stays small. The city is deliberately
--- laid out as a grid with a clear central plaza and a few tall landmarks, which
--- gives flight a readable horizon and somewhere to aim.
+-- server is identical and the place file stays small.
+--
+-- Towers are built as a podium, a stack of setback segments, a crown, and a
+-- spire, rather than as one extruded box. That gives every building a readable
+-- silhouette from the air: a wider base, a tapering shaft, and a lit top.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -17,21 +19,57 @@ local CELL = BLOCK + STREET
 local GRID = 4 -- cells from the centre in each direction
 local SEED = 20261207
 
-local PALETTE = {
-	Color3.fromRGB(214, 214, 206),
-	Color3.fromRGB(188, 192, 198),
-	Color3.fromRGB(160, 168, 178),
-	Color3.fromRGB(196, 184, 168),
-	Color3.fromRGB(142, 150, 160),
-	Color3.fromRGB(178, 170, 158),
-	Color3.fromRGB(120, 132, 146),
+-- Facade sets: body glass, structural trim, lit window band, and metal crown.
+type Facade = {
+	Body: Color3,
+	BodyMaterial: Enum.Material,
+	Trim: Color3,
+	TrimMaterial: Enum.Material,
+	Glow: Color3,
+	Metal: Color3,
 }
 
-local GLASS = {
-	Color3.fromRGB(96, 140, 168),
-	Color3.fromRGB(84, 118, 146),
-	Color3.fromRGB(112, 158, 176),
-	Color3.fromRGB(72, 104, 126),
+local FACADES: { Facade } = {
+	{
+		Body = Color3.fromRGB(58, 78, 98),
+		BodyMaterial = Enum.Material.Glass,
+		Trim = Color3.fromRGB(206, 208, 204),
+		TrimMaterial = Enum.Material.Concrete,
+		Glow = Color3.fromRGB(216, 224, 228),
+		Metal = Color3.fromRGB(126, 132, 140),
+	},
+	{
+		Body = Color3.fromRGB(74, 92, 112),
+		BodyMaterial = Enum.Material.SmoothPlastic,
+		Trim = Color3.fromRGB(228, 224, 214),
+		TrimMaterial = Enum.Material.Concrete,
+		Glow = Color3.fromRGB(232, 226, 214),
+		Metal = Color3.fromRGB(150, 146, 138),
+	},
+	{
+		Body = Color3.fromRGB(46, 66, 74),
+		BodyMaterial = Enum.Material.Glass,
+		Trim = Color3.fromRGB(178, 186, 190),
+		TrimMaterial = Enum.Material.Slate,
+		Glow = Color3.fromRGB(206, 216, 220),
+		Metal = Color3.fromRGB(110, 118, 126),
+	},
+	{
+		Body = Color3.fromRGB(96, 84, 74),
+		BodyMaterial = Enum.Material.SmoothPlastic,
+		Trim = Color3.fromRGB(222, 210, 190),
+		TrimMaterial = Enum.Material.Concrete,
+		Glow = Color3.fromRGB(228, 218, 204),
+		Metal = Color3.fromRGB(140, 126, 112),
+	},
+	{
+		Body = Color3.fromRGB(64, 68, 84),
+		BodyMaterial = Enum.Material.Glass,
+		Trim = Color3.fromRGB(198, 202, 210),
+		TrimMaterial = Enum.Material.Concrete,
+		Glow = Color3.fromRGB(214, 220, 230),
+		Metal = Color3.fromRGB(120, 126, 138),
+	},
 }
 
 local function makePart(parent: Instance, props: { [string]: any }): Part
@@ -46,30 +84,101 @@ local function makePart(parent: Instance, props: { [string]: any }): Part
 	return part
 end
 
-local function buildBaseplate(parent: Instance)
-	local ground = makePart(parent, {
-		Name = "Ground",
-		Size = Vector3.new(GRID * 2 * CELL + CELL, 2, GRID * 2 * CELL + CELL),
-		Position = Vector3.new(0, -1, 0),
-		Material = Enum.Material.Asphalt,
-		Color = Color3.fromRGB(58, 60, 64),
+local function box(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	position: Vector3,
+	material: Enum.Material,
+	color: Color3,
+	destructible: boolean?
+): Part
+	local part = makePart(parent, {
+		Name = name,
+		Size = size,
+		Position = position,
+		Material = material,
+		Color = color,
 	})
-	ground:SetAttribute("Destructible", false)
+	part:SetAttribute("Destructible", destructible ~= false)
+	return part
+end
+
+-- Roblox caps a single part at 2048 studs per axis, so the ground is a grid of
+-- tiles. Without this the player flies off the city block within seconds and
+-- falls into empty space.
+local GROUND_TILE = 2048
+local GROUND_TILES = 2
+
+local function buildBaseplate(parent: Instance)
+	for tileX = -GROUND_TILES, GROUND_TILES do
+		for tileZ = -GROUND_TILES, GROUND_TILES do
+			local ground = makePart(parent, {
+				Name = "Ground",
+				Size = Vector3.new(GROUND_TILE, 2, GROUND_TILE),
+				Position = Vector3.new(tileX * GROUND_TILE, -1, tileZ * GROUND_TILE),
+				Material = Enum.Material.Asphalt,
+				Color = Color3.fromRGB(52, 54, 58),
+			})
+			ground:SetAttribute("Destructible", false)
+		end
+	end
 end
 
 local function buildSidewalk(parent: Instance, centre: Vector3, width: number, depth: number)
 	local pad = makePart(parent, {
 		Name = "Sidewalk",
-		Size = Vector3.new(width, 1.2, depth),
-		Position = centre + Vector3.new(0, 0.6, 0),
+		Size = Vector3.new(width, 1.4, depth),
+		Position = centre + Vector3.new(0, 0.7, 0),
 		Material = Enum.Material.Concrete,
-		Color = Color3.fromRGB(146, 146, 142),
+		Color = Color3.fromRGB(138, 138, 134),
 	})
 	pad:SetAttribute("Destructible", false)
+
+	-- A darker inset kerb reads as a pavement edge from the air.
+	local kerb = makePart(parent, {
+		Name = "Kerb",
+		Size = Vector3.new(width - 6, 0.2, depth - 6),
+		Position = centre + Vector3.new(0, 1.45, 0),
+		Material = Enum.Material.Concrete,
+		Color = Color3.fromRGB(168, 168, 162),
+		CanCollide = false,
+	})
+	kerb:SetAttribute("Destructible", false)
 end
 
--- One tower: a stack of setback floors plus a lit crown. Setbacks make the
--- silhouette read from the air and give the eye a sense of scale.
+-- Lane markings down the middle of each street. One long thin part per street
+-- segment is cheap and makes the grid read as roads from altitude.
+local function buildLaneMarkings(parent: Instance)
+	local span = (GRID * 2 + 1) * CELL
+	for line = -GRID, GRID do
+		local offset = line * CELL + CELL * 0.5
+
+		local alongZ = makePart(parent, {
+			Name = "LaneMarking",
+			Size = Vector3.new(1.6, 0.08, span),
+			Position = Vector3.new(offset, 0.06, 0),
+			Material = Enum.Material.SmoothPlastic,
+			Color = Color3.fromRGB(210, 206, 176),
+			CanCollide = false,
+			CanQuery = false,
+		})
+		alongZ:SetAttribute("Destructible", false)
+
+		local alongX = makePart(parent, {
+			Name = "LaneMarking",
+			Size = Vector3.new(span, 0.08, 1.6),
+			Position = Vector3.new(0, 0.06, offset),
+			Material = Enum.Material.SmoothPlastic,
+			Color = Color3.fromRGB(210, 206, 176),
+			CanCollide = false,
+			CanQuery = false,
+		})
+		alongX:SetAttribute("Destructible", false)
+	end
+end
+
+-- One tower. Podium, tapering segments, lit bands, crown, spire, rooftop units.
 local function buildTower(
 	parent: Instance,
 	centre: Vector3,
@@ -80,75 +189,153 @@ local function buildTower(
 	local model = Instance.new("Model")
 	model.Name = "Tower"
 
-	local floors = math.clamp(math.floor(height / 26), 3, 14)
-	local currentFootprint = footprint
-	local y = 0
-	local bodyColor = PALETTE[rng:NextInteger(1, #PALETTE)]
-	local glassColor = GLASS[rng:NextInteger(1, #GLASS)]
+	local facade = FACADES[rng:NextInteger(1, #FACADES)]
 
-	for floor = 1, floors do
-		local floorHeight = height / floors
-		local width = currentFootprint.X
-		local depth = currentFootprint.Y
+	-- Podium: a wider base so towers do not look like bare poles.
+	local podiumHeight = math.clamp(height * 0.06, 6, 15)
+	local podiumWidth = footprint.X + rng:NextNumber(12, 22)
+	local podiumDepth = footprint.Y + rng:NextNumber(12, 22)
+	local podium = box(
+		model,
+		"Podium",
+		Vector3.new(podiumWidth, podiumHeight, podiumDepth),
+		centre + Vector3.new(0, podiumHeight / 2, 0),
+		facade.TrimMaterial,
+		facade.Trim
+	)
+	podium:SetAttribute("StructureKind", "Podium")
 
-		local body = makePart(model, {
-			Name = "Floor",
-			Size = Vector3.new(width, floorHeight, depth),
-			Position = centre + Vector3.new(0, y + floorHeight / 2, 0),
-			Material = Enum.Material.Concrete,
-			Color = bodyColor,
-		})
-		body:SetAttribute("Destructible", true)
-		body:SetAttribute("StructureKind", "Floor")
+	-- Shaft: four tapering segments with a lit band at each step.
+	local bodyHeight = height - podiumHeight
+	local fractions = { 0.40, 0.29, 0.19, 0.12 }
+	local y = podiumHeight
+	local width = footprint.X
+	local depth = footprint.Y
 
-		-- Window band: a slightly inset glass slab on every side of the floor.
-		local band = makePart(model, {
-			Name = "Glass",
-			Size = Vector3.new(width + 0.6, floorHeight * 0.62, depth + 0.6),
-			Position = centre + Vector3.new(0, y + floorHeight * 0.55, 0),
-			Material = Enum.Material.Glass,
-			Color = glassColor,
-			Transparency = 0.18,
-			Reflectance = 0.18,
-			CanCollide = false,
-		})
-		band:SetAttribute("Destructible", true)
-		band:SetAttribute("StructureKind", "Glass")
+	for index, fraction in fractions do
+		local segmentHeight = bodyHeight * fraction
+		local segmentWidth = width
+		local segmentDepth = depth
 
-		y += floorHeight
-
-		-- Every other floor pulls in a little, which reads as a setback tower.
-		if floor % 2 == 0 and floor < floors - 1 then
-			currentFootprint = Vector2.new(
-				math.max(currentFootprint.X - rng:NextNumber(2, 6), footprint.X * 0.55),
-				math.max(currentFootprint.Y - rng:NextNumber(2, 6), footprint.Y * 0.55)
-			)
+		local body = box(
+			model,
+			"Shaft",
+			Vector3.new(segmentWidth, segmentHeight, segmentDepth),
+			centre + Vector3.new(0, y + segmentHeight / 2, 0),
+			facade.BodyMaterial,
+			facade.Body
+		)
+		body:SetAttribute("StructureKind", "Shaft")
+		if facade.BodyMaterial == Enum.Material.Glass then
+			body.Transparency = 0.12
+			body.Reflectance = 0.16
 		end
+
+		-- Lit band at the top of every segment except the last (the crown caps it).
+		if index < #fractions then
+			local bandHeight = math.clamp(segmentHeight * 0.06, 1.2, 3.4)
+			local band = box(
+				model,
+				"WindowBand",
+				Vector3.new(segmentWidth + 1.6, bandHeight, segmentDepth + 1.6),
+				centre + Vector3.new(0, y + segmentHeight - bandHeight / 2, 0),
+				Enum.Material.Concrete,
+				facade.Glow
+			)
+			band.Transparency = 0
+			band.CanCollide = false
+			band:SetAttribute("StructureKind", "WindowBand")
+		end
+
+		-- Corner mullions give the facade vertical structure.
+		local mullionHeight = segmentHeight * 0.94
+		for _, sign in { Vector2.new(1, 1), Vector2.new(-1, 1), Vector2.new(1, -1), Vector2.new(-1, -1) } do
+			local mullion = box(
+				model,
+				"Mullion",
+				Vector3.new(1.4, mullionHeight, 1.4),
+				centre
+					+ Vector3.new(
+						sign.X * (segmentWidth / 2 - 0.4),
+						y + mullionHeight / 2,
+						sign.Y * (segmentDepth / 2 - 0.4)
+					),
+				Enum.Material.Metal,
+				facade.Metal
+			)
+			mullion.CanCollide = false
+			mullion:SetAttribute("StructureKind", "Mullion")
+		end
+
+		y += segmentHeight
+		width = math.max(segmentWidth * 0.86, footprint.X * 0.52)
+		depth = math.max(segmentDepth * 0.86, footprint.Y * 0.52)
 	end
 
-	local crownHeight = rng:NextNumber(6, 16)
-	local crown = makePart(model, {
-		Name = "Crown",
-		Size = Vector3.new(currentFootprint.X * 0.6, crownHeight, currentFootprint.Y * 0.6),
-		Position = centre + Vector3.new(0, y + crownHeight / 2, 0),
-		Material = Enum.Material.Metal,
-		Color = Color3.fromRGB(120, 124, 132),
-	})
-	crown:SetAttribute("Destructible", true)
+	-- Crown.
+	local crownHeight = rng:NextNumber(5, 13)
+	local crownWidth = width * 0.72
+	local crown = box(
+		model,
+		"Crown",
+		Vector3.new(crownWidth, crownHeight, depth * 0.72),
+		centre + Vector3.new(0, y + crownHeight / 2, 0),
+		Enum.Material.Metal,
+		facade.Metal
+	)
 	crown:SetAttribute("StructureKind", "Crown")
+	y += crownHeight
 
-	local beacon = makePart(model, {
-		Name = "Beacon",
-		Size = Vector3.new(1.6, 1.6, 1.6),
-		Position = centre + Vector3.new(0, y + crownHeight + 1, 0),
-		Material = Enum.Material.Neon,
-		Color = Color3.fromRGB(255, 96, 84),
-		Shape = Enum.PartType.Ball,
-		CanCollide = false,
-	})
-	beacon:SetAttribute("Destructible", false)
+	-- Rooftop units break up the flat top.
+	for _ = 1, rng:NextInteger(1, 2) do
+		local unitSize = Vector3.new(
+			rng:NextNumber(3, 7),
+			rng:NextNumber(1.5, 3.5),
+			rng:NextNumber(3, 7)
+		)
+		local unit = box(
+			model,
+			"RoofUnit",
+			unitSize,
+			centre
+				+ Vector3.new(
+					rng:NextNumber(-crownWidth * 0.25, crownWidth * 0.25),
+					y + unitSize.Y / 2,
+					rng:NextNumber(-crownWidth * 0.25, crownWidth * 0.25)
+				),
+			Enum.Material.Metal,
+			facade.Trim,
+			false
+		)
+		unit.CanCollide = false
+	end
 
-	model:SetAttribute("Height", y + crownHeight)
+	-- Spire on the taller towers.
+	if height > 120 then
+		local spireHeight = rng:NextNumber(16, 34)
+		local spire = box(
+			model,
+			"Spire",
+			Vector3.new(1.6, spireHeight, 1.6),
+			centre + Vector3.new(0, y + spireHeight / 2, 0),
+			Enum.Material.Metal,
+			facade.Metal
+		)
+		spire:SetAttribute("StructureKind", "Spire")
+
+		local beacon = makePart(model, {
+			Name = "Beacon",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(2.2, 2.2, 2.2),
+			Position = centre + Vector3.new(0, y + spireHeight + 1.2, 0),
+			Material = Enum.Material.SmoothPlastic,
+			Color = Color3.fromRGB(196, 74, 68),
+			CanCollide = false,
+		})
+		beacon:SetAttribute("Destructible", false)
+	end
+
+	model:SetAttribute("Height", y)
 	model.Parent = parent
 	return model
 end
@@ -156,49 +343,64 @@ end
 local function buildLandmark(parent: Instance)
 	local model = Instance.new("Model")
 	model.Name = "Landmark"
+	local baseZ = -CELL * 2
 
-	local base = makePart(model, {
-		Name = "Base",
-		Size = Vector3.new(58, 8, 58),
-		Position = Vector3.new(0, 4, -CELL * 2),
-		Material = Enum.Material.Marble,
-		Color = Color3.fromRGB(226, 224, 216),
-	})
-	base:SetAttribute("Destructible", true)
+	local base = box(
+		model,
+		"Base",
+		Vector3.new(64, 10, 64),
+		Vector3.new(0, 5, baseZ),
+		Enum.Material.Marble,
+		Color3.fromRGB(226, 224, 216)
+	)
+	base:SetAttribute("StructureKind", "Base")
 
-	local shaft = makePart(model, {
-		Name = "Shaft",
-		Size = Vector3.new(20, 210, 20),
-		Position = Vector3.new(0, 113, -CELL * 2),
-		Material = Enum.Material.Marble,
-		Color = Color3.fromRGB(238, 236, 228),
-	})
-	shaft:SetAttribute("Destructible", true)
-	shaft:SetAttribute("StructureKind", "Shaft")
+	-- Tapering shaft: three stacked sections that narrow toward the tip.
+	local sections = {
+		{ size = Vector3.new(26, 90, 26), y = 95 },
+		{ size = Vector3.new(18, 70, 18), y = 175 },
+		{ size = Vector3.new(11, 50, 11), y = 235 },
+	}
+	for _, section in sections do
+		local part = box(
+			model,
+			"Shaft",
+			section.size,
+			Vector3.new(0, section.y, baseZ),
+			Enum.Material.Marble,
+			Color3.fromRGB(238, 236, 228)
+		)
+		part:SetAttribute("StructureKind", "Shaft")
+	end
 
-	local collar = makePart(model, {
-		Name = "Collar",
-		Size = Vector3.new(30, 5, 30),
-		Position = Vector3.new(0, 214, -CELL * 2),
-		Material = Enum.Material.Metal,
-		Color = Color3.fromRGB(198, 168, 96),
-	})
-	collar:SetAttribute("Destructible", true)
+	for _, ringY in { 142, 212 } do
+		local ring = box(
+			model,
+			"Collar",
+			Vector3.new(4, 4, 4),
+			Vector3.new(0, ringY, baseZ),
+			Enum.Material.Metal,
+			Color3.fromRGB(198, 168, 96)
+		)
+		ring.CanCollide = false
+		ring:SetAttribute("StructureKind", "Collar")
+	end
 
-	local spire = makePart(model, {
-		Name = "Spire",
-		Size = Vector3.new(6, 44, 6),
-		Position = Vector3.new(0, 238, -CELL * 2),
-		Material = Enum.Material.Metal,
-		Color = Color3.fromRGB(214, 184, 108),
-	})
-	spire:SetAttribute("Destructible", true)
+	local spire = box(
+		model,
+		"Spire",
+		Vector3.new(5, 46, 5),
+		Vector3.new(0, 283, baseZ),
+		Enum.Material.Metal,
+		Color3.fromRGB(214, 184, 108)
+	)
+	spire:SetAttribute("StructureKind", "Spire")
 
 	local halo = Instance.new("PointLight")
-	halo.Color = Color3.fromRGB(255, 224, 150)
-	halo.Range = 90
-	halo.Brightness = 1.4
-	halo.Parent = collar
+	halo.Color = Color3.fromRGB(255, 226, 160)
+	halo.Range = 120
+	halo.Brightness = 1.6
+	halo.Parent = spire
 
 	model.Parent = parent
 	return model
@@ -214,16 +416,22 @@ local function scatterTrees(parent: Instance, rng: Random)
 			if gx == 0 and gz == 0 then
 				continue
 			end
-			-- Plant a couple of street trees on the sidewalk corners.
-			for _ = 1, 2 do
-				local offsetX = rng:NextNumber(-BLOCK * 0.42, BLOCK * 0.42)
-				local offsetZ = rng:NextNumber(-BLOCK * 0.42, BLOCK * 0.42)
-				if math.abs(offsetX) < 12 and math.abs(offsetZ) < 12 then
-					continue
-				end
-				local base = Vector3.new(gx * CELL + offsetX, 1.2, gz * CELL + offsetZ)
-				TreeModels.spawn(treeFolder, base, rng, if rng:NextNumber() < 0.5 then "broadleaf" else "pine")
+			-- Street trees on some corners only, so the avenues stay readable.
+			if rng:NextNumber() < 0.45 then
+				continue
 			end
+			local offsetX = rng:NextNumber(-BLOCK * 0.4, BLOCK * 0.4)
+			local offsetZ = rng:NextNumber(-BLOCK * 0.4, BLOCK * 0.4)
+			if math.abs(offsetX) < 14 and math.abs(offsetZ) < 14 then
+				continue
+			end
+			local base = Vector3.new(gx * CELL + offsetX, 1.5, gz * CELL + offsetZ)
+			TreeModels.spawn(
+				treeFolder,
+				base,
+				rng,
+				if rng:NextNumber() < 0.6 then "broadleaf" else "pine"
+			)
 		end
 	end
 end
@@ -239,6 +447,7 @@ function CityBuilder.build(parent: Instance)
 	cityFolder.Parent = root
 
 	buildBaseplate(cityFolder)
+	buildLaneMarkings(cityFolder)
 
 	for gx = -GRID, GRID do
 		for gz = -GRID, GRID do
@@ -252,24 +461,46 @@ function CityBuilder.build(parent: Instance)
 				continue
 			end
 
-			-- A cell holds one to four towers around a small courtyard.
-			local slots = rng:NextInteger(1, 4)
-			if slots == 1 then
-				local footprint = Vector2.new(rng:NextNumber(34, 58), rng:NextNumber(34, 58))
-				local height = rng:NextNumber(70, 260)
-				buildTower(cityFolder, centre, footprint, height, rng)
-			else
-				for sx = -1, 1, 2 do
-					for sz = -1, 1, 2 do
-						if rng:NextNumber() < 0.28 then
-							continue
-						end
-						local footprint = Vector2.new(rng:NextNumber(18, 30), rng:NextNumber(18, 30))
-						local height = rng:NextNumber(45, 190)
-						local spot = centre + Vector3.new(sx * BLOCK * 0.26, 0, sz * BLOCK * 0.26)
-						buildTower(cityFolder, spot, footprint, height, rng)
-					end
+			-- Downtown sits at the centre; heights fall off toward the edges.
+			local distance = math.sqrt(gx * gx + gz * gz)
+			local centrality = math.clamp(1 - distance / (GRID + 1.4), 0, 1)
+			local height = 40 + centrality ^ 1.5 * 210 + rng:NextNumber(0, 34)
+
+			-- One main tower, plus a shorter companion on some blocks.
+			local mainWidth = math.clamp(34 - centrality * 6, 22, 38)
+			local mainDepth = math.clamp(34 - centrality * 6, 22, 38)
+			local mainCentre = centre + Vector3.new(
+				rng:NextNumber(-BLOCK * 0.08, BLOCK * 0.08),
+				0,
+				rng:NextNumber(-BLOCK * 0.08, BLOCK * 0.08)
+			)
+			buildTower(
+				cityFolder,
+				mainCentre,
+				Vector2.new(mainWidth, mainDepth),
+				height,
+				rng
+			)
+
+			if rng:NextNumber() < 0.34 then
+				local side = rng:NextInteger(1, 4)
+				local offset = Vector3.zero
+				if side == 1 then
+					offset = Vector3.new(-BLOCK * 0.28, 0, 0)
+				elseif side == 2 then
+					offset = Vector3.new(BLOCK * 0.28, 0, 0)
+				elseif side == 3 then
+					offset = Vector3.new(0, 0, -BLOCK * 0.28)
+				else
+					offset = Vector3.new(0, 0, BLOCK * 0.28)
 				end
+				buildTower(
+					cityFolder,
+					centre + offset,
+					Vector2.new(rng:NextNumber(16, 24), rng:NextNumber(16, 24)),
+					rng:NextNumber(28, 78),
+					rng
+				)
 			end
 		end
 	end
