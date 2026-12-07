@@ -3,13 +3,21 @@
 **Repository:** `C:\Users\Admin\Documents\Personal-Project-Sandbox`
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`
 **Branch:** `main`
-**Latest code commit:** `1854de0` — “Fix tent entrance, rotate carpentry stand with vendor, and use grass build pads” (session 3 world/economy update is in the working tree, not yet committed)
-**Latest repo commit:** `152078d` — “Update handoff and Phase 2 checklist for latest fixes”
+**Latest code commit:** `28ace35` - "Add Phases 3-5 and fix world layout spacing"
+**Latest repo commit:** `28ace35` - Phase 3-5 release plus the latest layout play-test fixes
 **Previous milestones:** `30bf0c3` Phase 2, `dfcf9c7` initial handoff
-**Status:** Phase 3 is implemented in code, typechecks clean, and builds. Phase 1/2 remain intact. Interactive Studio verification of the new biomes, foraging, fishing, journal, and selling is pending.
-**Clean test build:** rebuild with `.\scripts\test-latest.ps1`.
+**Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
+**Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
-### Phase 3 session changes (current working tree)
+### Phase 5 play-test fixes (`28ace35`)
+
+- Widened the market plaza to 64 studs and spaced the three stalls 24 studs apart, so vendor nameplates and prompts no longer overlap.
+- Moved the expansion farms away from the coast, made `LandService` honour `LandConfig.PlotSpacing`, and added a stone rim to the Coastal Orchard.
+- Rebuilt the farm-to-market fork 24 studs east of the planters, shortened the kerbs around it, and filled the join with a rounded pad so no trail clips a plot frame.
+- Added `TravelCameraController` so the camera faces forward after travel, visits, and respawns; corrected the Homestead and Mountain yaws and resolved `Shelter & Guestbook` to the player's own lane.
+- Hid the stock avatar nameplate on the carpentry vendor so it no longer overlaps the custom `Bram / Carpenter` board.
+
+### Phase 3 session changes
 
 - **Biomes:** `ExplorationService` generates `Workspace.ExplorationZones` with a compact terraced **Mountain Cliff** (6 stacked rock ledges, stepped waterfall, 5 nodes, giant broadleaf trees, palms, pines) and a **Coastal Shore & Pier** (beach, `SeaWater` tagged `FishingZone`, pier, 5 nodes).
 - **Mountain cliff:** modelled after the reference — ~82×68-stud base, six stacked tiers, Cobblestone faces with pale rims, deep grass tops/mossy bands, oversized round broadleaf trees, palms, pines, boulders, and a segmented waterfall into a round pond. Stone stairs reach every ledge. `Workspace.Terrain:Clear()` removes older terrain.
@@ -48,7 +56,7 @@
   - `AtmosphereConfig` + `AtmosphereService`: authoritative 24-minute clock,
     five lighting presets, four weighted weather states, rain auto-watering,
     dynamic `Atmosphere` fog/haze, and day/night lamp control.
-  - `AtmosphereController`: client lighting, rain particles, ambience, thunder,
+  - `AtmosphereController`: client lighting, procedural rain streaks, clouds, ambience, thunder,
     weather toasts, and the HUD clock/weather chip.
   - `SerenityConfig` + `SerenityService`: shelter rest detection, still/sit
     charging, decay grace, and three comfort-gated buff tiers. Growth, fishing
