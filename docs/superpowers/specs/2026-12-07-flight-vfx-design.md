@@ -24,12 +24,16 @@ Colours live in `FlightConfig.Vfx`: core 120/210/255, hot 255/170/90.
 | Phase | Effect |
 | --- | --- |
 | Takeoff | Ground particle burst plus a short upward streak |
-| Hover | Feet emitter, rate 6, slow upward drift, point light 0.6 |
-| Cruise | Plasma trail plus four wind-streak emitters around the torso |
-| Charge | 12 neon spheres spiral from a 2.2 stud ring into the centre, a neon sphere grows 0.5 to 1.4 studs, point light rises to 2.4 and turns hot at full charge |
-| Dash | Plasma beam behind the character plus a fast spark emitter |
-| Sonic boom | Existing ring, 48-particle shockwave, white light flash for 0.2 s, camera shake of 0.4 studs decaying over 0.25 s |
-| Landing | Energy dust ring at the feet, lights fade over 0.4 s |
+| Hover | Feet haze drifting up |
+| Cruise | Thin white vapour wake plus two wind-streak emitters at the shoulders |
+| Charge | 12 thin air streaks spiral from a 2.4 stud ring into a compressed air shell, with no emission |
+| Dash | A fast white air burst behind the body |
+| Sonic boom | Two vapour rings (90 and 46 studs), a 130-particle air burst, camera shake of 0.9 studs over 0.4 s, and a 22 degree view punch |
+| Landing | A dust burst at the feet |
+
+Everything is air: near-white, no light emission, no point lights. Holding the
+charge key slows the character to 55 studs/s instead of stopping, and widens
+the view to 92 degrees so the charge reads as a zoom out.
 
 Budget: at most 10 emitters per character, rate under 120, lifetime under
 1.2 s. Everything is client-side and is destroyed on landing.
