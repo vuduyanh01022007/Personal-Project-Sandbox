@@ -68,8 +68,14 @@ All air and dust, LightEmission 0, LightInfluence 1.
 ## Fixes
 
 - Charging on the ground does not drift.
-- During a ground charge the root lowers by HipHeight * 0.45 * charge so the
-  feet stay planted.
+- During a ground charge the root lowers by HipHeight * 0.26 * charge so the
+  feet stay planted. 0.26 was measured on an R15 body in the Charge pose
+  (0.45 pushed the feet 0.39 studs into the ground).
+- On touchdown the root is placed at standing height above the landing point,
+  because a fast descent can carry it below the ground within the last frame.
+- The landing crouch is held for 0.08 + 0.002 * impact seconds (capped at
+  0.3), so a harder landing takes longer to absorb. The default animations
+  return once the joints settle, at most 0.6 s after the hold.
 
 ## Testing
 
