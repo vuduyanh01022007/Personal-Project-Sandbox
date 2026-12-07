@@ -51,7 +51,7 @@ local Destinations: { Destination } = {
 		Icon = "T",
 		AccentColor = Color3.fromRGB(104, 128, 88),
 		Position = Vector3.new(-70, 0, 20),
-		Yaw = -90,
+		Yaw = 90,
 		Order = 4,
 	},
 	{

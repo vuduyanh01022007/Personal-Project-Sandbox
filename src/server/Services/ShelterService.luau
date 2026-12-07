@@ -167,6 +167,7 @@ function ShelterService.getVisitCFrame(player: Player): CFrame?
 	end
 	local pad = runtime.Pad
 	local offset = CFrame.new(0, pad.Size.Y * 0.5 + 3.2, -pad.Size.Z * 0.5 + 8)
+		* CFrame.Angles(0, math.rad(180), 0)
 	return pad.CFrame * offset
 end
 

@@ -72,6 +72,15 @@ local function teleport(player: Player, cframe: CFrame)
 		return
 	end
 	character:PivotTo(cframe)
+	-- Social teleports all arrive on a shelter pad facing the building. The pad
+	-- offset places the player on the south side, so yaw 180 looks north at the
+	-- shelter and the guestbook.
+	player:SetAttribute("ArrivalYaw", 180)
+	task.delay(2, function()
+		if player.Parent and player:GetAttribute("ArrivalYaw") == 180 then
+			player:SetAttribute("ArrivalYaw", nil)
+		end
+	end)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
 		root.AssemblyLinearVelocity = Vector3.zero

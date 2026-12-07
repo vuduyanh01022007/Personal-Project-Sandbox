@@ -15,6 +15,17 @@ local lastAlign = 0
 local JUMP_DISTANCE = 35
 local ALIGN_COOLDOWN = 1
 
+local function arrivalForward(player: Player, root: BasePart): Vector3
+	local yaw = player:GetAttribute("ArrivalYaw")
+	if typeof(yaw) == "number" then
+		local radians = math.rad(yaw)
+		return Vector3.new(-math.sin(radians), 0, -math.cos(radians))
+	end
+
+	local look = root.CFrame.LookVector
+	return Vector3.new(look.X, 0, look.Z)
+end
+
 function TravelCameraController.start()
 	RunService.RenderStepped:Connect(function()
 		local player = Players.LocalPlayer
@@ -31,8 +42,13 @@ function TravelCameraController.start()
 			lastAlign = os.clock()
 			local camera = Workspace.CurrentCamera
 			if camera and camera.CameraType ~= Enum.CameraType.Scriptable then
-				local look = root.CFrame.LookVector
-				local eye = position - look * 16 + Vector3.new(0, 7, 0)
+				local forward = arrivalForward(player, root)
+				if forward.Magnitude < 0.1 then
+					forward = Vector3.new(0, 0, -1)
+				else
+					forward = forward.Unit
+				end
+				local eye = position - forward * 16 + Vector3.new(0, 7, 0)
 				camera.CFrame = CFrame.lookAt(eye, position + Vector3.new(0, 3, 0))
 			end
 		end

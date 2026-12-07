@@ -80,8 +80,18 @@ local function travelTo(player: Player, destinationId: any)
 	local x = arrivalPosition.X
 	local z = arrivalPosition.Z
 	local y = groundYAt(x, z) + TravelConfig.ArrivalHeight
-	local arrival = CFrame.new(Vector3.new(x, y, z)) * CFrame.Angles(0, math.rad(destination.Yaw), 0)
+	local arrivalYaw = if destination.Id == "shelter" then 180 else destination.Yaw
+	local arrival = CFrame.new(Vector3.new(x, y, z)) * CFrame.Angles(0, math.rad(arrivalYaw), 0)
 	character:PivotTo(arrival)
+
+	-- The client camera uses this to face the arrival point instead of keeping
+	-- the yaw it had before the jump.
+	player:SetAttribute("ArrivalYaw", arrivalYaw)
+	task.delay(2, function()
+		if player.Parent and player:GetAttribute("ArrivalYaw") == arrivalYaw then
+			player:SetAttribute("ArrivalYaw", nil)
+		end
+	end)
 
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then

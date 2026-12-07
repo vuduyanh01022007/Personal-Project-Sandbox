@@ -110,9 +110,10 @@ Serenity buffs, neighbour visits, privacy controls, and a physical guestbook.
   shortened the kerbs around the fork, and added a rounded fork pad so the three
   trails meet without a hard square edge or a path through the south-east plot.
 - Added `TravelCameraController`: after fast travel, visits, or respawns, the
-  camera swings behind the character instead of keeping its old yaw.
-- Corrected the Homestead and Mountain travel yaws so the camera faces the farm
-  and the cliff, and made `Shelter & Guestbook` resolve to the traveller's own
-  shelter lane rather than a fixed point in lane 0.
+  camera swings behind the character instead of keeping its old yaw. The server
+  publishes an `ArrivalYaw` hint so shelter arrivals and visits face the shelter
+  instead of looking away from it.
+- Made `Shelter & Guestbook` resolve to the traveller's own shelter lane rather
+  than a fixed point in lane 0, and oriented the arrival toward the shelter.
 - Hides the stock avatar nameplate on the carpentry vendor so it no longer
   overlaps the custom `Bram / Carpenter` board.
