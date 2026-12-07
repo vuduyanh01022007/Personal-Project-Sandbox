@@ -1,73 +1,26 @@
 --!strict
--- Centralised remote plumbing. Server creates one RemoteEvent per channel and
--- one RemoteFunction for the initial snapshot; clients wait for the folder.
+-- Centralised remote plumbing. The server creates one RemoteEvent per channel
+-- and the client waits for the folder. Each channel has a clear direction.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local FOLDER_NAME = "SaltpineCoveNet"
+local FOLDER_NAME = "SkylineNet"
 
 export type EventCallback = (...any) -> ()
 export type FunctionHandler = (Player, ...any) -> ...any
 
 local EVENTS: { [string]: string } = {
-	-- Server -> client
-	DataSync = "DataSync",
-	CoinsChanged = "CoinsChanged",
-	InventoryChanged = "InventoryChanged",
-	PlotUpdated = "PlotUpdated",
-	ShelterStateSync = "ShelterStateSync",
-	Toast = "Toast",
-	OpenPanel = "OpenPanel",
-	JournalSync = "JournalSync",
-	DiscoveryUnlocked = "DiscoveryUnlocked",
-	ToolsSync = "ToolsSync",
-	ZonesSync = "ZonesSync",
-	MerchantStateSync = "MerchantStateSync",
-	MerchantStockSync = "MerchantStockSync",
-	FishingBite = "FishingBite",
-	FishingResult = "FishingResult",
-	FishingCancelled = "FishingCancelled",
-	AtmosphereSync = "AtmosphereSync",
-	WeatherChanged = "WeatherChanged",
-	SerenitySync = "SerenitySync",
-	SocialSync = "SocialSync",
-	GuestbookSync = "GuestbookSync",
+	-- Client -> server: intent only. The server validates and owns the result.
+	FlightRequest = "FlightRequest",
+	BoostRequest = "BoostRequest",
 
-	-- Client -> server
-	EquipItem = "EquipItem",
-	PlantRequest = "PlantRequest",
-	WaterRequest = "WaterRequest",
-	HarvestRequest = "HarvestRequest",
-	BuySeed = "BuySeed",
-	SellCrop = "SellCrop",
-	SellAll = "SellAll",
-	BuyFurniture = "BuyFurniture",
-	PlaceFurniture = "PlaceFurniture",
-	RemoveFurniture = "RemoveFurniture",
-	UpgradeShelter = "UpgradeShelter",
-	ForageRequest = "ForageRequest",
-	FishingCast = "FishingCast",
-	FishingReelResult = "FishingReelResult",
-	FishingCancel = "FishingCancel",
-	TeleportRequest = "TeleportRequest",
-	ToolUpgradeRequest = "ToolUpgradeRequest",
-	LandUnlockRequest = "LandUnlockRequest",
-	MerchantBuy = "MerchantBuy",
-	MerchantSell = "MerchantSell",
-	MerchantSellAll = "MerchantSellAll",
-	MerchantOpenRequest = "MerchantOpenRequest",
-	SocialRequest = "SocialRequest",
-	VisitRequest = "VisitRequest",
-	LeaveVisit = "LeaveVisit",
-	SetPrivacy = "SetPrivacy",
-	GuestbookSign = "GuestbookSign",
-	GuestbookRequest = "GuestbookRequest",
+	-- Server -> client: feedback and rejection messages.
+	Toast = "Toast",
 }
 
 local FUNCTIONS: { [string]: string } = {
 	GetSnapshot = "GetSnapshot",
-	GetAtmosphere = "GetAtmosphere",
 }
 
 local Net = {

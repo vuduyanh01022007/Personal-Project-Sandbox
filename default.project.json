@@ -1,5 +1,5 @@
 {
-  "name": "SaltpineCove",
+  "name": "Skyline",
   "tree": {
     "$className": "DataModel",
 
@@ -23,10 +23,10 @@
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "$properties": {
-        "CameraMaxZoomDistance": 48,
+        "CameraMaxZoomDistance": 220,
         "CameraMinZoomDistance": 6,
-        "CharacterWalkSpeed": 14,
-        "CharacterJumpPower": 45,
+        "CharacterWalkSpeed": 20,
+        "CharacterJumpPower": 52,
         "EnableMouseLockOption": false,
         "AutoJumpEnabled": false
       },
@@ -41,15 +41,26 @@
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Ambient": [0.42, 0.45, 0.5],
-        "OutdoorAmbient": [0.56, 0.6, 0.66],
-        "Brightness": 2.4,
-        "ClockTime": 15.5,
+        "Ambient": [0.36, 0.4, 0.48],
+        "OutdoorAmbient": [0.5, 0.55, 0.62],
+        "Brightness": 2.6,
+        "ClockTime": 16.2,
         "GeographicLatitude": 45,
         "GlobalShadows": true,
-        "EnvironmentDiffuseScale": 0.45,
-        "EnvironmentSpecularScale": 0.35,
-        "ShadowSoftness": 0.3
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.4,
+        "ShadowSoftness": 0.24
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.32,
+          "Offset": 0.1,
+          "Color": [0.78, 0.82, 0.9],
+          "Decay": [0.42, 0.48, 0.58],
+          "Glare": 0.35,
+          "Haze": 1.6
+        }
       }
     },
 
@@ -57,30 +68,17 @@
       "$className": "Workspace",
       "$properties": {
         "Gravity": 196.2,
-        "FallenPartsDestroyHeight": -150
-      },
-      "Baseplate": {
-        "$className": "Part",
-        "$properties": {
-          "Size": [512, 2, 512],
-          "Position": [0, -1, 0],
-          "Anchored": true,
-          "CanCollide": true,
-          "Material": "Grass",
-          "Color": [0.42, 0.55, 0.34],
-          "TopSurface": "Smooth",
-          "BottomSurface": "Smooth"
-        }
+        "FallenPartsDestroyHeight": -260
       },
       "SpawnLocation": {
         "$className": "SpawnLocation",
         "$properties": {
-          "Size": [8, 1, 8],
+          "Size": [10, 1, 10],
           "Position": [0, 1, 0],
           "Anchored": true,
           "CanCollide": true,
-          "Material": "WoodPlanks",
-          "Color": [0.55, 0.42, 0.3],
+          "Material": "Concrete",
+          "Color": [0.62, 0.64, 0.66],
           "Duration": 0,
           "Neutral": true,
           "TopSurface": "Smooth",
@@ -92,8 +90,7 @@
     "SoundService": {
       "$className": "SoundService",
       "$properties": {
-        "RespectFilteringEnabled": true,
-        "AmbientReverb": "Forest"
+        "RespectFilteringEnabled": true
       }
     }
   }

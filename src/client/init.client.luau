@@ -1,18 +1,6 @@
 --!strict
--- Phase 1 client bootstrap.
+-- Client bootstrap.
 
-local UIController = require(script.Controllers.UIController)
-local InteractionController = require(script.Controllers.InteractionController)
-local BuildController = require(script.Controllers.BuildController)
-local FishingController = require(script.Controllers.FishingController)
-local MusicController = require(script.Controllers.MusicController)
-local AtmosphereController = require(script.Controllers.AtmosphereController)
-local TravelCameraController = require(script.Controllers.TravelCameraController)
+local FlightController = require(script.Controllers.FlightController)
 
-UIController.start()
-InteractionController.start()
-BuildController.start()
-FishingController.start()
-MusicController.start()
-AtmosphereController.start()
-TravelCameraController.start()
+FlightController.start()
