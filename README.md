@@ -30,10 +30,10 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   vortices and condensation at high speed.
 - **Server authority** over who may fly, the speed cap, and ground movement
   restoration on landing.
-- **Crash destruction.** Fly into a tagged tower or the landmark above about
-  44 mph and a burst of random small-to-medium burning boxes blows out of the
-  side you hit, with a bright blast, layered explosion sound, camera shake, and
-  falling debris. The building stays standing.
+- **Boom-only destruction.** During a sonic boom, fly into a tagged tower or
+  the landmark and a burst of random small-to-medium burning boxes blows out of
+  the side you hit, with a bright blast, layered explosion sound, camera shake,
+  and falling debris. The building stays standing.
 - **Sonic boom fire.** Every sonic boom leaves a meteor-like fire trail in the
   direction the body is facing. After three booms the next one is **enhanced**:
   a bigger fireball and an area explosion that demolishes nearby buildings.
@@ -165,8 +165,13 @@ Every tower floor, window band, crown, and the landmark is tagged
 `Destructible`, with a `StructureKind` attribute. The spawn plaza, ground, and
 sidewalks are explicitly `Destructible = false`.
 
-- **Crash.** A player who touches a tagged building while flying above
-  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) only blasts a
+- **Boom-only explosions.** Only a sonic-boom impact explodes something.
+  The boost opens a short window (`SonicBoomImpactWindow`) or, on the first
+  frame, qualifies by speed (`BoomImpactSpeed`); a notch dash is far too slow.
+  Any other high-speed bump just shakes the screen, bounces the body, and
+  leaves the building or ground intact.
+- **Boom crash.** A player who touches a tagged building during a sonic boom
+  and is above `DestructionConfig.CrashSpeed` (70 studs/s) only blasts a
   cluster out of the struck face. The nearest point on the part is found, a
   disc of random small-to-medium boxes is spawned facing away from the player,
   and the building itself stays standing. Blocks inherit a share of the impact
@@ -191,11 +196,12 @@ sidewalks are explicitly `Destructible = false`.
   recoil pose, glides backward a little, and landing checks pause for
   `FlightConfig.CrashGrace`; control then resumes, including after a ground
   dive.
-- **Ground.** A dive into the road or land above `GroundCrashSpeed` with at
-  least `GroundCrashDownSpeed` downward speed blows a crater decal, throws
-  ground-coloured chunks, and fires the same visual blast. The impact is
-  detected from `Touched` and from a per-frame altitude check, so a very fast
-  dive cannot tunnel through the ground unseen.
+- **Ground.** A sonic-boom dive into the road or land above `GroundCrashSpeed`
+  with at least `GroundCrashDownSpeed` downward speed blows a crater decal,
+  throws ground-coloured chunks, and fires the same visual blast. Without a
+  boom the same dive only bumps. The impact is detected from `Touched` and
+  from a per-frame altitude check, so a very fast dive cannot tunnel through
+  the ground unseen.
 - **Steering trails.** The client draws a wind ribbon and white-blue spray
   while climbing, and a burning trail with embers and an orange light while
   diving. Both fade in past `ClimbTrailStart` / `DiveTrailStart` degrees and

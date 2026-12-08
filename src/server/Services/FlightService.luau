@@ -267,6 +267,13 @@ function FlightService.isFlying(player: Player): boolean
 	return record ~= nil and record.Flying
 end
 
+-- True while the client is in its sonic-boom dash. Destruction uses this so
+-- only a boom impact explodes something.
+function FlightService.isBoosting(player: Player): boolean
+	local record = records[player]
+	return record ~= nil and record.Flying and record.Boosting
+end
+
 -- Used by a city reset. The client also receives CityReset so its local flight
 -- state and mouse lock stop at the same time.
 function FlightService.resetFlight(player: Player)

@@ -50,6 +50,21 @@ local function buildingFor(part: BasePart): Model?
 	return nil
 end
 
+local function inSonicBoomWindow(player: Player): boolean
+	local last = lastSonicBoomAt[player]
+	return last ~= nil and os.clock() - last <= DestructionConfig.SonicBoomImpactWindow
+end
+
+-- Explosions are a sonic-boom impact effect. The fallback handles the first
+-- frame of a boom before its event reaches the server; a notch dash is far
+-- below BoomImpactSpeed, so it never qualifies.
+local function boomImpactAllowed(player: Player, velocity: Vector3): boolean
+	if inSonicBoomWindow(player) then
+		return true
+	end
+	return FlightService.isBoosting(player) and velocity.Magnitude >= DestructionConfig.BoomImpactSpeed
+end
+
 local function debrisFolder(): Folder
 	local existing = Workspace:FindFirstChild("CityDebris")
 	if existing and existing:IsA("Folder") then
@@ -511,7 +526,12 @@ local function onGroundTouched(part: BasePart, other: BasePart)
 
 	lastGroundCrashAt[player] = now
 	local groundTop = part.Position.Y + part.Size.Y / 2
-	groundExplosion(part, Vector3.new(root.Position.X, groundTop, root.Position.Z), velocity)
+	local hitPosition = Vector3.new(root.Position.X, groundTop, root.Position.Z)
+	if not boomImpactAllowed(player, velocity) then
+		Net.fireAll(Net.Events.CityCrash, hitPosition, 0.7, "bump")
+		return
+	end
+	groundExplosion(part, hitPosition, velocity)
 end
 
 -- The client stops flight a probe-distance above the ground, so the server
@@ -550,6 +570,9 @@ local function onGroundCrashRequest(player: Player, position: any, velocity: any
 	local now = os.clock()
 	local last = lastGroundCrashAt[player]
 	if last and now - last < DestructionConfig.GroundCrashCooldown then
+		return
+	end
+	if not boomImpactAllowed(player, velocity) then
 		return
 	end
 
@@ -593,6 +616,12 @@ local function onTouched(part: BasePart, other: BasePart)
 	end
 
 	lastCrashAt[player] = now
+	-- Only a sonic-boom impact explodes something. A normal high-speed bump
+	-- still shakes and bounces the body, but leaves the building intact.
+	if not boomImpactAllowed(player, velocity) then
+		Net.fireAll(Net.Events.CityCrash, part.Position, 0.7, "bump")
+		return
+	end
 	explodeBuildingSide(model, part, root.Position, velocity)
 end
 
@@ -856,6 +885,9 @@ function DestructionService.init(world: Instance)
 				continue
 			end
 			if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
+				continue
+			end
+			if not boomImpactAllowed(player, velocity) then
 				continue
 			end
 			local now = os.clock()

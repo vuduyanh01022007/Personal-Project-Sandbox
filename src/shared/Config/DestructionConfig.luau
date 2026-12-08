@@ -85,6 +85,11 @@ DestructionConfig.EnhancedBoomExplosionRadius = 70
 DestructionConfig.EnhancedBoomExplosionLift = 8
 DestructionConfig.EnhancedBoomCooldown = 2
 DestructionConfig.SonicBoomCooldown = 0.8
+-- Impacts only explode during a sonic boom. The window starts when the boom
+-- event arrives; the speed fallback covers the frame the event is still in
+-- flight, and a notch dash (about 240 studs/s) never reaches it.
+DestructionConfig.SonicBoomImpactWindow = 1.4
+DestructionConfig.BoomImpactSpeed = 400
 -- Boom events arrive after replication lag; at 600 mph the server's copy of
 -- the root can trail the client by well over 40 studs.
 DestructionConfig.SonicBoomMaxPositionError = 220
