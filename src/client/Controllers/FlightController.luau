@@ -57,6 +57,9 @@ local launchingFromGround = false
 -- while the request is pending.
 local flightPending = false
 local pendingSince = 0
+-- True when the pending request came from a ground charge; the grant then
+-- starts the planted charge instead of a normal takeoff.
+local pendingFromGround = false
 -- Set by releaseCharge so the pitched launch direction survives the release
 -- frame; camera steering resumes on the next frame.
 local steerLock = false
@@ -529,6 +532,9 @@ local function startFlight(fromGround: boolean)
 	flightTime = 0
 	dashElapsed = 0
 	boomPending = false
+	-- A boom punch from the previous flight must not resume here.
+	boomFovTime = 0
+	boomFovPunch = 0
 	steerLock = false
 	takeoffAssistActive = not fromGround
 	hideTakeoffPrompt()
@@ -650,7 +656,7 @@ end
 
 -- The server owns flight permission: send the request and stay grounded
 -- until the FlightState grant arrives.
-local function requestFlight()
+local function requestFlight(fromGround: boolean?)
 	if flying or flightPending then
 		return
 	end
@@ -661,8 +667,20 @@ local function requestFlight()
 		return
 	end
 	flightPending = true
+	pendingFromGround = fromGround == true
 	pendingSince = os.clock()
 	Net.fireServer(Net.Events.FlightRequest, true)
+end
+
+-- Drop a pending request and release any server state it may still earn, so
+-- a late grant cannot leave WalkSpeed at zero on a grounded client.
+local function cancelPendingFlight()
+	if not flightPending then
+		return
+	end
+	flightPending = false
+	pendingFromGround = false
+	Net.fireServer(Net.Events.FlightRequest, false)
 end
 
 local function toggleFlight()
@@ -670,7 +688,7 @@ local function toggleFlight()
 		stopFlight(false)
 	elseif flightPending then
 		-- Cancel before the server grants anything.
-		flightPending = false
+		cancelPendingFlight()
 	else
 		requestFlight()
 	end
@@ -791,10 +809,18 @@ local function updateGroundCharge(dt: number)
 	end
 
 	groundHolding = false
-	launchingFromGround = true
-	startFlight(true)
-	charge = FlightConfig.MinCharge
-	setState("Charge")
+	-- The request only goes to the server; the planted charge starts on the
+	-- grant, never before permission.
+	if flightPending then
+		return
+	end
+	-- Walking off a ledge before the charge commits: drop the hold so
+	-- releasing Space cannot trigger the manual jump.
+	if not humanoid or humanoid.FloorMaterial == Enum.Material.Air then
+		groundHoldTime = 0
+		return
+	end
+	requestFlight(true)
 end
 
 -- Per-frame flight -----------------------------------------------------------
@@ -907,6 +933,11 @@ local function updateFlight(dt: number)
 		return
 	end
 
+	-- Roblox can replace CurrentCamera; never steer through a stale one.
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+	end
+
 	flightTime += dt
 
 	-- Probe the ground before effects so a launch or boom on this frame uses
@@ -921,6 +952,7 @@ local function updateFlight(dt: number)
 	if UserInputService:GetFocusedTextBox() ~= nil then
 		if state == "Charge" then
 			charge = 0
+			launchingFromGround = false
 			setState("Hover")
 		end
 		keys = { forward = false, back = false, left = false, right = false, charge = false }
@@ -929,16 +961,18 @@ local function updateFlight(dt: number)
 	end
 
 	updateState(dt, lookDirection, keys, ground)
-	stepSpeed(dt, keys, ground)
-	stepLateral(dt, keys, lookDirection)
 
-	-- Flying, dashing, and charging follow the camera. Hovering keeps the last
-	-- direction so the character glides to a stop along its path. The frame
-	-- that released a charge keeps the pitched launch direction instead.
+	-- Resolve steering before the speed step so a boom fired on the
+	-- barrier-crossing frame uses this frame's direction. The frame that
+	-- released a charge keeps the pitched launch direction instead, and
+	-- camera steering resumes on the next one.
 	if state ~= "Hover" and not steerLock then
 		travelDirection = lookDirection
 	end
 	steerLock = false
+
+	stepSpeed(dt, keys, ground)
+	stepLateral(dt, keys, lookDirection)
 	local velocity = travelDirection * speed + lateralVelocity
 	-- A short assisted climb after takeoff keeps the launch off the ground
 	-- before the landing probe is allowed to run.
@@ -1080,6 +1114,9 @@ end
 -- re-applied right after the camera updates. The sonic boom shake is added
 -- here too, for the same reason: it must land after the camera moves.
 local function applyCameraEffects()
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+	end
 	if flying then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
@@ -1163,7 +1200,7 @@ function FlightController.start()
 	RunService.RenderStepped:Connect(function(dt)
 		boomCooldown = math.max(0, boomCooldown - dt)
 		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
-			flightPending = false
+			cancelPendingFlight()
 		end
 		updateGroundCharge(dt)
 		updateFlight(dt)
@@ -1193,12 +1230,30 @@ function FlightController.start()
 	end)
 
 	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean)
-		if userId ~= player.UserId or not flightPending then
+		if userId ~= player.UserId then
 			return
 		end
-		flightPending = false
-		if isFlying then
-			startFlight(false)
+		if not isFlying then
+			flightPending = false
+			pendingFromGround = false
+			return
+		end
+		if flightPending and not flying then
+			flightPending = false
+			local fromGround = pendingFromGround
+			pendingFromGround = false
+			if fromGround then
+				launchingFromGround = true
+				startFlight(true)
+				charge = FlightConfig.MinCharge
+				setState("Charge")
+			else
+				startFlight(false)
+			end
+		elseif not flying then
+			-- A grant for a request this client already cancelled or timed
+			-- out: ask the server to release the state it just applied.
+			Net.fireServer(Net.Events.FlightRequest, false)
 		end
 	end)
 end

@@ -1188,17 +1188,21 @@ with:
 pieces.append(
     """
 function M.build(g)
-    local args = {
+    local TreeModels = M.TreeModelsModule(
+        g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game
+    )
+    local CityConfig = M.CityConfigModule(
+        g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game
+    )
+    local CityBuilder = M.CityBuilderModule(
         g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game,
-    }
-    local TreeModels = M.TreeModelsModule(table.unpack(args))
-    local CityConfig = M.CityConfigModule(table.unpack(args))
-    local CityBuilder = M.CityBuilderModule(table.unpack(args, 1, #args), function(child)
-        if child and child.Name == "CityConfig" then
-            return CityConfig
+        function(child)
+            if child and child.Name == "CityConfig" then
+                return CityConfig
+            end
+            return TreeModels
         end
-        return TreeModels
-    end)
+    )
     return CityBuilder, TreeModels
 end
 
@@ -1206,6 +1210,10 @@ return M
 """
 )
 ```
+
+Note: pass the nine globals explicitly before the dispatcher. A mid-list
+`table.unpack(args)` before another argument is truncated to its first result
+in Lua, which would leave `game` nil inside the wrapped module.
 
 The instance stub's `WaitForChild(name)` returns an object whose `Name` is `name`, so the dispatcher can tell the two require chains apart.
 

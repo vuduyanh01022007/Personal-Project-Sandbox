@@ -133,6 +133,11 @@ local function onFlightRequest(player: Player, wanted: any)
 			Net.fireClient(player, Net.Events.FlightState, player.UserId, false)
 			return
 		end
+		if not getRoot(player) then
+			-- Without a root the guard cannot track the character.
+			Net.fireClient(player, Net.Events.FlightState, player.UserId, false)
+			return
+		end
 	end
 
 	setFlying(player, wanted)

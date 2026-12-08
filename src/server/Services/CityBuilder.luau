@@ -376,17 +376,19 @@ local function buildLandmark(parent: Instance)
 		part:SetAttribute("StructureKind", "Shaft")
 	end
 
-	for _, ringY in { 142, 212 } do
-		local ring = box(
+	-- Collars sit just wider than the shaft section they wrap, so the metal
+	-- band reads from the air instead of hiding inside the marble.
+	for _, ring in { { y = 142, width = 24 }, { y = 212, width = 17 } } do
+		local part = box(
 			model,
 			"Collar",
-			Vector3.new(4, 4, 4),
-			Vector3.new(0, ringY, baseZ),
+			Vector3.new(ring.width, 4, ring.width),
+			Vector3.new(0, ring.y, baseZ),
 			Enum.Material.Metal,
 			Color3.fromRGB(198, 168, 96)
 		)
-		ring.CanCollide = false
-		ring:SetAttribute("StructureKind", "Collar")
+		part.CanCollide = false
+		part:SetAttribute("StructureKind", "Collar")
 	end
 
 	local spire = box(
@@ -420,7 +422,7 @@ local function scatterTrees(parent: Instance, rng: Random)
 				continue
 			end
 			-- Street trees on some corners only, so the avenues stay readable.
-			if rng:NextNumber() < CityConfig.TreeChance then
+			if rng:NextNumber() > CityConfig.TreeChance then
 				continue
 			end
 			local offsetX = rng:NextNumber(-BLOCK * 0.4, BLOCK * 0.4)

@@ -94,7 +94,9 @@ end
 
 local function hasUsableCharacter(player: Player): boolean
 	local character = player.Character
-	return character ~= nil and character:FindFirstChildOfClass("Humanoid") ~= nil
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	-- A corpse does not count: the respawn path must be able to replace it.
+	return humanoid ~= nil and humanoid.Health > 0
 end
 
 spawnCharacter = function(player: Player)
@@ -120,9 +122,21 @@ spawnCharacter = function(player: Player)
 end
 
 local function onPlayerAdded(player: Player)
-	player.CharacterAdded:Connect(function(character)
+	local seen: { [Model]: boolean } = {}
+	local function bind(character: Model)
+		if seen[character] then
+			return
+		end
+		seen[character] = true
 		watchCharacter(player, character)
-	end)
+	end
+
+	player.CharacterAdded:Connect(bind)
+	-- A character that already exists needs the same watch, or it keeps its
+	-- accessories and never schedules a respawn.
+	if player.Character then
+		bind(player.Character)
+	end
 	spawnCharacter(player)
 end
 
