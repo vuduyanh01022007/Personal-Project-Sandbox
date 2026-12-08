@@ -171,6 +171,9 @@ sidewalks are explicitly `Destructible = false`.
 - **Burning debris.** Each block carries a `Fire` that goes out after
   `DebrisFireDuration` seconds, so the wreckage burns and then smoulders while
   the pieces finish falling.
+- **Crash recovery.** A crash no longer ends flight. The body bounces away
+  from the impact, landing checks pause for `FlightConfig.CrashGrace`, and
+  control resumes, including after a hard ground dive.
 - **Ground.** A dive into the road or land above `GroundCrashSpeed` with at
   least `GroundCrashDownSpeed` downward speed blows a crater decal, throws
   ground-coloured chunks, and fires the same visual blast. The impact is

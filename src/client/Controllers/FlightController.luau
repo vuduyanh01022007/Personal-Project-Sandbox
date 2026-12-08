@@ -74,6 +74,11 @@ local notchBroken = false
 local cameraRoll = 0
 -- Impact shake from a nearby building collapse, in studs.
 local crashShake = 0
+-- Crash recovery: landing checks pause, and the body follows a bounce
+-- velocity for a moment so a collision does not end flight.
+local crashGrace = 0
+local crashBounceTime = 0
+local crashBounceVelocity = Vector3.zero
 
 -- Measured motion, smoothed, for the body and the effects.
 local previousVelocity = Vector3.zero
@@ -552,6 +557,9 @@ local function startFlight(fromGround: boolean)
 	notchBroken = false
 	cameraRoll = 0
 	flightTime = 0
+	crashGrace = 0
+	crashBounceTime = 0
+	crashBounceVelocity = Vector3.zero
 	dashElapsed = 0
 	boomPending = false
 	takeoffAssistActive = not fromGround
@@ -625,6 +633,9 @@ local function stopFlight(landed: boolean)
 	launchingFromGround = false
 	takeoffAssistActive = false
 	boomPending = false
+	crashGrace = 0
+	crashBounceTime = 0
+	crashBounceVelocity = Vector3.zero
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -729,7 +740,22 @@ local function shouldLand(): boolean
 	if not hit then
 		return false
 	end
-	return root.AssemblyLinearVelocity.Y < -6
+
+	-- Skimming a building at speed is a crash, not a landing. Slow down to
+	-- set down on a roof; the server still shatters the building on impact.
+	local velocity = root.AssemblyLinearVelocity
+	local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+	if horizontal.Magnitude > FlightConfig.LandSpeed then
+		local current: Instance? = hit.Instance
+		while current do
+			if current:IsA("Model") and current:GetAttribute("Building") == true then
+				return false
+			end
+			current = current.Parent
+		end
+	end
+
+	return velocity.Y < -6
 		or (humanoid ~= nil and humanoid:GetState() == Enum.HumanoidStateType.Landed)
 end
 
@@ -913,6 +939,7 @@ local function updateFlight(dt: number)
 	end
 
 	flightTime += dt
+	crashGrace = math.max(0, crashGrace - dt)
 
 	local lookDirection = camera.CFrame.LookVector
 	local keys = readKeys()
@@ -928,6 +955,12 @@ local function updateFlight(dt: number)
 
 	local ground = probeGround(root, humanoid)
 	local velocity = travelDirection * speed + lateralVelocity
+	-- A crash bounce briefly overrides normal flight so the body separates
+	-- from the thing it hit before control resumes.
+	if crashBounceTime > 0 then
+		crashBounceTime = math.max(0, crashBounceTime - dt)
+		velocity = crashBounceVelocity
+	end
 	-- A short assisted climb after takeoff keeps the launch off the ground
 	-- before the landing probe is allowed to run.
 	if takeoffAssistActive and flightTime < FlightConfig.TakeoffAssist then
@@ -1039,9 +1072,29 @@ local function updateFlight(dt: number)
 	updateHud()
 
 	-- A charge in place should not count as landing, or a ground charge would
-	-- cancel itself before it can fill.
-	if state ~= "Charge" and flightTime > FlightConfig.LandGrace and shouldLand() then
-		stopFlight(true)
+	-- cancel itself before it can fill. A crash grace window also suppresses
+	-- landing so a building hit does not end flight.
+	if state ~= "Charge" and flightTime > FlightConfig.LandGrace and crashGrace <= 0 and shouldLand() then
+		local impactVelocity = if root then root.AssemblyLinearVelocity else Vector3.zero
+		local downSpeed = math.max(0, -impactVelocity.Y)
+		if
+			root
+			and downSpeed >= DestructionConfig.GroundCrashDownSpeed
+			and impactVelocity.Magnitude >= DestructionConfig.GroundCrashSpeed
+		then
+			-- A hard ground impact is a crash: report it and bounce instead of
+			-- handing the body back to the ground controller.
+			Net.fireServer(Net.Events.GroundCrashRequest, root.Position, impactVelocity)
+			crashGrace = FlightConfig.CrashGrace
+			local horizontal = Vector3.new(impactVelocity.X, 0, impactVelocity.Z)
+			crashBounceVelocity = horizontal * 0.5 + Vector3.new(0, FlightConfig.CrashBounceUp, 0)
+			crashBounceTime = FlightConfig.CrashBounceDuration
+			if humanoid then
+				humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+			end
+		else
+			stopFlight(true)
+		end
 	end
 end
 
@@ -1179,9 +1232,50 @@ function FlightController.start()
 		end
 	end)
 
-	Net.on(Net.Events.CityCrash, function(_position: Vector3, magnitude: number)
+	Net.on(Net.Events.CityCrash, function(position: Vector3, magnitude: number)
 		if typeof(magnitude) == "number" then
 			crashShake = math.max(crashShake, math.clamp(magnitude, 0, 2))
+		end
+		if typeof(position) ~= "Vector3" or not flying or not root then
+			return
+		end
+		if (root.Position - position).Magnitude > FlightConfig.CrashBounceRadius then
+			return
+		end
+
+		-- Refresh the grace window first. If the player is already recovering,
+		-- the landing check is already paused and one bounce is enough.
+		local recovering = crashGrace > 0
+		crashGrace = math.max(crashGrace, FlightConfig.CrashGrace)
+		if recovering then
+			return
+		end
+
+		local away = root.Position - position
+		away = Vector3.new(away.X, 0, away.Z)
+		if away.Magnitude < 0.01 then
+			local look = camera.CFrame.LookVector
+			away = Vector3.new(-look.X, 0, -look.Z)
+		end
+		if away.Magnitude > 0.01 then
+			away = away.Unit
+		else
+			away = Vector3.zero
+		end
+
+		-- Keep some of the impact momentum, but push away and up so the body
+		-- clears the wreckage instead of staying wedged against it.
+		local current = root.AssemblyLinearVelocity
+		local horizontal = Vector3.new(current.X, 0, current.Z)
+		local bounce = horizontal * 0.6 + away * FlightConfig.CrashBounceAway
+		bounce += Vector3.new(0, FlightConfig.CrashBounceUp, 0)
+		if bounce.Magnitude > FlightConfig.CrashBounceMax then
+			bounce = bounce.Unit * FlightConfig.CrashBounceMax
+		end
+		crashBounceVelocity = bounce
+		crashBounceTime = FlightConfig.CrashBounceDuration
+		if humanoid then
+			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 		end
 	end)
 
@@ -1189,6 +1283,9 @@ function FlightController.start()
 		stopFlight(false)
 		landingShake = nil
 		crashShake = 0
+		crashGrace = 0
+		crashBounceTime = 0
+		crashBounceVelocity = Vector3.zero
 	end)
 end
 

@@ -137,6 +137,14 @@ FlightConfig.LandProbeDistance = 4.5
 FlightConfig.LandSpeed = 24
 -- How far down the ground is probed for altitude and ground colour.
 FlightConfig.GroundProbeDistance = 60
+-- Crash recovery. Hitting a building or the ground at speed keeps flight
+-- alive: the body bounces away, and landing checks pause for CrashGrace.
+FlightConfig.CrashGrace = 1.2
+FlightConfig.CrashBounceDuration = 0.35
+FlightConfig.CrashBounceAway = 120
+FlightConfig.CrashBounceUp = 80
+FlightConfig.CrashBounceMax = 280
+FlightConfig.CrashBounceRadius = 120
 
 -- Flight effects. Everything is air and dust, each starting at the speed where
 -- its physical cause starts. In mph (1.6 studs/s each):
