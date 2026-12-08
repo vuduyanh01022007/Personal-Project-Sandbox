@@ -11,6 +11,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local AvatarService = require(script.Services.AvatarService)
 local FlightService = require(script.Services.FlightService)
 local CityBuilder = require(script.Services.CityBuilder)
+local DestructionService = require(script.Services.DestructionService)
 
 Net.init()
 
@@ -22,6 +23,7 @@ CityBuilder.build(world)
 
 AvatarService.init()
 FlightService.init()
+DestructionService.init(world)
 
 local function snapshotFor(player: Player)
 	return {

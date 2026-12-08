@@ -1,13 +1,14 @@
 # Skyline
 
-A Roblox flying game. You have a city, you can fly over it, and soon you will be
-able to knock it down.
+A Roblox flying game. You have a city, you can fly over it, and you can knock
+it down.
 
 This repository used to hold **Saltpine Cove**, a cozy farming and homestead
 game. That work is preserved on the `legacy/saltpine-cove` branch and the
 `legacy-saltpine-cove` tag. The current `main` branch is Skyline.
 
-> **Status:** flight is implemented and tested. Destruction is not built yet.
+> **Status:** flight and crash destruction are implemented and tested. A reset
+> button rebuilds the city.
 
 ---
 
@@ -29,7 +30,12 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   vortices and condensation at high speed.
 - **Server authority** over who may fly, the speed cap, and ground movement
   restoration on landing.
-- **A 163-test suite** that runs without Roblox Studio, including a headless
+- **Crash destruction.** Fly into a tagged tower or the landmark above about
+  44 mph and it shatters into physics debris with a blast, camera shake, and
+  falling chunks. Debris is server-owned, capped, and cleaned up.
+- **City reset.** The **RESET CITY** button (or `R`) rebuilds the city and
+  returns everyone to the spawn plaza.
+- **A 164-test suite** that runs without Roblox Studio, including a headless
   world-generation pass over the real city code.
 
 ## Controls
@@ -46,6 +52,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Strafe | `A` and `D`, only below 100 mph |
 | Charge | Hold `Space` while flying |
 | Launch | Release `Space` |
+| Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |
 
 On the ground, a tap of `Space` still jumps. Holding it charges in place, and
@@ -143,6 +150,25 @@ the pure math in `src/shared/Utils/BodyMath.luau`.
   the hips sink so the feet stay planted, then the body stands back up and the
   default animations return.
 
+## Crash destruction and reset
+
+Every tower floor, window band, crown, and the landmark is tagged
+`Destructible`, with a `StructureKind` attribute. The spawn plaza, ground, and
+sidewalks are explicitly `Destructible = false`.
+
+- **Crash.** A player who touches a tagged building while flying above
+  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) shatters it. Tall
+  shafts split into stacked chunks, each inherits a share of the impact
+  velocity, and a visual-only `Explosion` (zero pressure, no damage) sells the
+  hit. Nearby clients get a short camera shake.
+- **Debris.** Pieces are server-owned, non-query, and removed after 12 s. A
+  global cap of 240 active chunks culls the oldest so a long session cannot
+  flood the server.
+- **Reset.** **RESET CITY** or `R` asks the server to rebuild the deterministic
+  city, clear debris and crash cooldowns, stop every player's flight, and put
+  everyone back on the spawn plaza. Reset requests have a 5 s cooldown.
+- Tuning lives in `src/shared/Config/DestructionConfig.luau`.
+
 ## Invincible flight package
 
 `Extra_source/InvicibleSystemDivine4.2.rbxm` is imported unchanged into
@@ -165,6 +191,7 @@ src/
   shared/
     Config/FlightConfig.luau      all flight tuning
     Config/BodyPoses.luau         poses, springs, ranges of motion
+    Config/DestructionConfig.luau crash, debris, and reset tuning
     Utils/FlightMath.luau         pure flight math (unit tested)
     Utils/BodyMath.luau           springs and joint maths (unit tested)
     Models/TreeModels.luau        low-poly street trees
@@ -174,6 +201,7 @@ src/
     Services/FlightService.luau   flight authority and speed guard
     Services/AvatarService.luau   plain R15 avatars without accessories
     Services/CityBuilder.luau     procedural city
+    Services/DestructionService.luau crash shatter, debris, city reset
     init.server.luau              bootstrap
   client/
     Controllers/FlightController.luau  input, physics rig, camera, HUD, VFX
@@ -236,7 +264,6 @@ stubbed Roblox API, so a broken generator fails here rather than in Studio.
 
 ## Roadmap
 
-Destruction is the next phase. The city is already tagged: every tower floor,
-window band, crown, and the landmark are marked `Destructible`, with a
-`StructureKind` attribute to tell them apart. The spawn plaza, ground, and
-sidewalks are explicitly marked `Destructible = false`.
+Destruction is in: crashes shatter tagged buildings, and the reset button
+rebuilds the city. Next steps could be structural collapse (floors above the
+impact falling), scoring for demolition, and debris that can be swept up.

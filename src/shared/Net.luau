@@ -14,9 +14,14 @@ local EVENTS: { [string]: string } = {
 	-- Client -> server: intent only. The server validates and owns the result.
 	FlightRequest = "FlightRequest",
 	BoostRequest = "BoostRequest",
+	ResetCityRequest = "ResetCityRequest",
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
+	-- A building was shattered, with the impact point and a shake magnitude.
+	CityCrash = "CityCrash",
+	-- The city was rebuilt; clients stop flight and let the server reposition.
+	CityReset = "CityReset",
 }
 
 local FUNCTIONS: { [string]: string } = {

@@ -262,4 +262,17 @@ function FlightService.getState(player: Player)
 	}
 end
 
+function FlightService.isFlying(player: Player): boolean
+	local record = records[player]
+	return record ~= nil and record.Flying
+end
+
+-- Used by a city reset. The client also receives CityReset so its local flight
+-- state and mouse lock stop at the same time.
+function FlightService.resetFlight(player: Player)
+	if records[player] then
+		setFlying(player, false)
+	end
+end
+
 return FlightService

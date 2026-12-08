@@ -336,6 +336,7 @@ local function buildTower(
 	end
 
 	model:SetAttribute("Height", y)
+	model:SetAttribute("Building", true)
 	model.Parent = parent
 	return model
 end
@@ -343,6 +344,7 @@ end
 local function buildLandmark(parent: Instance)
 	local model = Instance.new("Model")
 	model.Name = "Landmark"
+	model:SetAttribute("Building", true)
 	local baseZ = -CELL * 2
 
 	local base = box(

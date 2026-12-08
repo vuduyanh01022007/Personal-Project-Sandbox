@@ -71,6 +71,8 @@ local lateralVelocity = Vector3.zero
 local notchBroken = false
 -- Camera bank into a turn, degrees.
 local cameraRoll = 0
+-- Impact shake from a nearby building collapse, in studs.
+local crashShake = 0
 
 -- Measured motion, smoothed, for the body and the effects.
 local previousVelocity = Vector3.zero
@@ -276,6 +278,45 @@ local function buildHud()
 	prompt.TextStrokeTransparency = 0.6
 	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY"
 	prompt.Parent = gui
+
+	-- Reset lives in the top-right corner, clear of the flight card and the
+	-- Roblox menu. R does the same thing for keyboard players.
+	local reset = Instance.new("TextButton")
+	reset.Name = "ResetCity"
+	reset.AnchorPoint = Vector2.new(0, 1)
+	reset.Position = UDim2.new(0, 24, 1, -120)
+	reset.Size = UDim2.fromOffset(140, 38)
+	reset.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
+	reset.BackgroundTransparency = 0.15
+	reset.BorderSizePixel = 0
+	reset.AutoButtonColor = true
+	reset.Font = Enum.Font.GothamBold
+	reset.TextSize = 13
+	reset.TextColor3 = WHITE
+	reset.Text = "RESET CITY"
+	reset.Parent = gui
+
+	local resetCorner = Instance.new("UICorner")
+	resetCorner.CornerRadius = UDim.new(0, 10)
+	resetCorner.Parent = reset
+
+	local resetStroke = Instance.new("UIStroke")
+	resetStroke.Color = CYAN
+	resetStroke.Transparency = 0.45
+	resetStroke.Thickness = 1.5
+	resetStroke.Parent = reset
+
+	local resetClickAt = 0
+	local function requestReset()
+		local now = os.clock()
+		if now - resetClickAt < 1 then
+			return
+		end
+		resetClickAt = now
+		Net.fireServer(Net.Events.ResetCityRequest)
+	end
+	reset.Activated:Connect(requestReset)
+	reset.MouseButton1Click:Connect(requestReset)
 
 	hud = gui
 	speedLabel = speedText
@@ -1017,6 +1058,14 @@ local function applyCameraEffects()
 			camera.CFrame = camera.CFrame * CFrame.new(shake)
 		end
 	end
+	if crashShake > 0.001 then
+		local t = os.clock()
+		camera.CFrame = camera.CFrame * CFrame.new(
+			math.noise(t * 41) * crashShake,
+			math.noise(t * 37 + 11) * crashShake,
+			math.noise(t * 33 + 23) * crashShake * 0.5
+		)
+	end
 end
 
 -- A normal jump, done by hand. The default controller keeps writing
@@ -1073,6 +1122,8 @@ function FlightController.start()
 		end
 		if input.KeyCode == FlightConfig.ToggleKey then
 			toggleFlight()
+		elseif input.KeyCode == Enum.KeyCode.R then
+			Net.fireServer(Net.Events.ResetCityRequest)
 		end
 	end)
 
@@ -1086,6 +1137,7 @@ function FlightController.start()
 
 	RunService.RenderStepped:Connect(function(dt)
 		boomCooldown = math.max(0, boomCooldown - dt)
+		crashShake = math.max(0, crashShake - dt * 2.8)
 		updateGroundCharge(dt)
 		updateFlight(dt)
 		restoreCamera(dt)
@@ -1111,6 +1163,18 @@ function FlightController.start()
 				end
 			end
 		end
+	end)
+
+	Net.on(Net.Events.CityCrash, function(_position: Vector3, magnitude: number)
+		if typeof(magnitude) == "number" then
+			crashShake = math.max(crashShake, math.clamp(magnitude, 0, 2))
+		end
+	end)
+
+	Net.on(Net.Events.CityReset, function()
+		stopFlight(false)
+		landingShake = nil
+		crashShake = 0
 	end)
 end
 
