@@ -53,6 +53,16 @@ local groundHolding = false
 local groundHoldTime = 0
 local launchLiftTime = 0
 local launchingFromGround = false
+-- Flight only begins when the server grants it; movement stays grounded
+-- while the request is pending.
+local flightPending = false
+local pendingSince = 0
+-- Set by releaseCharge so the pitched launch direction survives the release
+-- frame; camera steering resumes on the next frame.
+local steerLock = false
+-- A FlightBody recovering from a landing. Kept so it can be destroyed before
+-- a new attach instead of both writing the same joints.
+local recoveringBody: FlightBody.Handle? = nil
 local takeoffAssistActive = false
 
 -- The launch ramp of the current dash.
@@ -627,11 +637,31 @@ local function stopFlight(landed: boolean)
 	end
 end
 
+-- The server owns flight permission: send the request and stay grounded
+-- until the FlightState grant arrives.
+local function requestFlight()
+	if flying or flightPending then
+		return
+	end
+	if not humanoid or not root then
+		return
+	end
+	if humanoid.Health <= 0 then
+		return
+	end
+	flightPending = true
+	pendingSince = os.clock()
+	Net.fireServer(Net.Events.FlightRequest, true)
+end
+
 local function toggleFlight()
 	if flying then
 		stopFlight(false)
+	elseif flightPending then
+		-- Cancel before the server grants anything.
+		flightPending = false
 	else
-		startFlight(false)
+		requestFlight()
 	end
 end
 
@@ -647,6 +677,12 @@ local function bindCharacter(character: Model)
 
 	-- A respawn mid-flight leaves the old rig and mouse lock behind.
 	stopFlight(false)
+	if recoveringBody then
+		recoveringBody.destroy()
+		recoveringBody = nil
+	end
+	flightPending = false
+	steerLock = false
 
 	humanoid = newHumanoid
 	root = newRoot
@@ -1086,6 +1122,9 @@ function FlightController.start()
 
 	RunService.RenderStepped:Connect(function(dt)
 		boomCooldown = math.max(0, boomCooldown - dt)
+		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
+			flightPending = false
+		end
 		updateGroundCharge(dt)
 		updateFlight(dt)
 		restoreCamera(dt)
@@ -1110,6 +1149,16 @@ function FlightController.start()
 					end
 				end
 			end
+		end
+	end)
+
+	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean)
+		if userId ~= player.UserId or not flightPending then
+			return
+		end
+		flightPending = false
+		if isFlying then
+			startFlight(false)
 		end
 	end)
 end
