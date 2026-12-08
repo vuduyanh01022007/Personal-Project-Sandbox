@@ -346,6 +346,38 @@ for _, part in parts do
 end
 check("spawn plaza is clear of towers", blockersNearSpawn == 0, `{blockersNearSpawn} blockers`)
 
+-- The landmark owns cell (0, -2): no towers or trees may grow in it, and its
+-- shaft must stand on its base (base top is at Y 10).
+local landmarkParts: { [any]: boolean } = {}
+local shaftMinY = math.huge
+for _, child in world:GetDescendants() do
+	if child.Name == "Landmark" then
+		for _, part in child:GetDescendants() do
+			landmarkParts[part] = true
+			if part:GetAttribute("StructureKind") == "Shaft" then
+				shaftMinY = math.min(shaftMinY, part.Position.Y - part.Size.Y * 0.5)
+			end
+		end
+	end
+end
+
+local CELL = 130 -- BlockSize 96 + StreetWidth 34
+local cellHalf = CELL * 0.5
+local landmarkCenterZ = -CELL * 2
+local landmarkIntruders = 0
+for _, part in parts do
+	if not landmarkParts[part] then
+		local p = part.Position
+		if p.Y > 12
+			and math.abs(p.X) < cellHalf + part.Size.X * 0.5
+			and math.abs(p.Z - landmarkCenterZ) < cellHalf + part.Size.Z * 0.5 then
+			landmarkIntruders += 1
+		end
+	end
+end
+check("landmark cell is free of towers and trees", landmarkIntruders == 0, `{landmarkIntruders} intruding parts`)
+check("landmark shaft connects to its base", shaftMinY <= 11, `shaft bottom at Y {shaftMinY}`)
+
 -- Destructible tagging: the whole point of the game.
 local destructible = 0
 for _, part in parts do

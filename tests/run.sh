@@ -25,6 +25,7 @@ cp ../src/shared/Config/BodyPoses.luau BodyPoses.luau
 # them with stubbed globals (see wrap_modules.py).
 python3 wrap_modules.py WrappedModules.luau \
 	TreeModels=../src/shared/Models/TreeModels.luau \
+	CityConfig=../src/shared/Config/CityConfig.luau \
 	CityBuilder=../src/server/Services/CityBuilder.luau
 
 # Turn `FlightConfig.Key = 12.5` and `FlightConfig.Key = math.rad(58)` lines

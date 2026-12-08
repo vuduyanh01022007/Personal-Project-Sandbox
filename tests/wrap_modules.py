@@ -121,9 +121,13 @@ def main(argv):
     if "TreeModels" in specs:
         pieces.append(wrap("TreeModelsModule", specs["TreeModels"], roblox_globals))
 
+    if "CityConfig" in specs:
+        pieces.append(wrap("CityConfigModule", specs["CityConfig"], roblox_globals))
+
     if "CityBuilder" in specs:
-        # CityBuilder requires TreeModels through ReplicatedStorage; the extra
-        # `require` parameter shadows that lookup.
+        # CityBuilder requires TreeModels and CityConfig through
+        # ReplicatedStorage; the extra `require` parameter shadows those
+        # lookups and dispatches on the child's Name.
         pieces.append(
             wrap("CityBuilderModule", specs["CityBuilder"], roblox_globals, "require")
         )
@@ -134,9 +138,15 @@ function M.build(g)
     local TreeModels = M.TreeModelsModule(
         g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game
     )
+    local CityConfig = M.CityConfigModule(
+        g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game
+    )
     local CityBuilder = M.CityBuilderModule(
         g.Instance, g.Vector3, g.Vector2, g.Color3, g.CFrame, g.Enum, g.Random, g.workspace, g.game,
-        function()
+        function(child)
+            if child and child.Name == "CityConfig" then
+                return CityConfig
+            end
             return TreeModels
         end
     )
