@@ -27,6 +27,7 @@
 
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local FlightVfx = {}
 
@@ -49,7 +50,7 @@ export type Signals = {
 export type Handle = {
 	update: (Signals, dt: number) -> (),
 	launch: (direction: Vector3, speed: number, grounded: boolean, charge: number) -> (),
-	sonicBoom: (direction: Vector3, stage: number) -> (),
+	sonicBoom: (direction: Vector3, stage: number, enhanced: boolean?) -> (),
 	notchBreak: (direction: Vector3) -> (),
 	land: (impactSpeed: number) -> (),
 	getShake: () -> Vector3,
@@ -104,6 +105,23 @@ export type Config = {
 	DiveTrailColor: Color3,
 	DiveTrailGlow: number,
 	DiveTrailRate: number,
+	ExplosionSoundId: string,
+	ExplosionWhooshId: string,
+	ExplosionSoundVolume: number,
+	ExplosionFireCount: number,
+	ExplosionSmokeCount: number,
+	ExplosionSparkCount: number,
+	ExplosionFireSize: number,
+	ExplosionFlashBrightness: number,
+	ExplosionFlashRange: number,
+	BoomFireCount: number,
+	BoomFireSpeed: number,
+	BoomFireLifetime: number,
+	BoomFireSize: number,
+	BoomFireColor: Color3,
+	BoomFireCore: Color3,
+	BoomFireballSize: number,
+	BoomFireballDistance: number,
 	NotchShake: number,
 }
 
@@ -249,6 +267,178 @@ local function shockFront(config: Config, follow: BasePart, direction: Vector3, 
 			segment.Transparency = 0.3 + 0.7 * progress
 		end
 	end)
+end
+
+local function playExplosionSound(position: Vector3, scale: number, config: Config)
+	local host = makePart(workspace, "ExplosionSound", Vector3.new(0.1, 0.1, 0.1))
+	host.CFrame = CFrame.new(position)
+	local function layer(id: string, volume: number, speed: number)
+		if id == "" then
+			return
+		end
+		local sound = Instance.new("Sound")
+		sound.SoundId = id
+		sound.Volume = volume * scale
+		sound.PlaybackSpeed = speed
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = 25
+		sound.RollOffMaxDistance = 700
+		sound.Parent = host
+		sound:Play()
+	end
+	layer(config.ExplosionSoundId, config.ExplosionSoundVolume, 0.72)
+	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * 1.2, 0.48)
+	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * 0.45, 1.35)
+	layer(config.ExplosionWhooshId, config.ExplosionSoundVolume * 0.6, 0.8)
+	Debris:AddItem(host, 6)
+end
+
+local function sonicBoomFire(config: Config, rootPart: BasePart, direction: Vector3, stage: number, enhanced: boolean)
+	local power = if enhanced then 3 else if stage >= 2 then 1.5 else 1
+	local forward = if direction.Magnitude > 0.001 then direction.Unit else Vector3.new(0, 0, -1)
+	local origin = rootPart.Position + forward * 4
+	local host = burstHost(CFrame.lookAt(origin, origin + forward), Vector3.new(1, 1, 1), 1.2)
+	local fire = makeEmitter(host, config.SmokeTexture)
+	fire.EmissionDirection = Enum.NormalId.Front
+	fire.SpreadAngle = Vector2.new(18, 18)
+	fire.Lifetime = NumberRange.new(0.3, config.BoomFireLifetime)
+	fire.Speed = NumberRange.new(config.BoomFireSpeed * 0.7 * power, config.BoomFireSpeed * 1.3 * power)
+	fire.Drag = 1.5
+	fire.Size = sizeSequence(config.BoomFireSize * 0.35 * power, config.BoomFireSize * power)
+	fire.Transparency = fadeSequence(0.05)
+	fire.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, config.BoomFireCore),
+		ColorSequenceKeypoint.new(0.45, config.BoomFireColor),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+	})
+	fire.LightEmission = 1
+	fire.LightInfluence = 0
+	fire:Emit(math.floor(config.BoomFireCount * power))
+
+	local glow = makePart(workspace, "BoomGlow", Vector3.new(1, 1, 1))
+	glow.CFrame = CFrame.new(origin)
+	local light = Instance.new("PointLight")
+	light.Color = config.BoomFireColor
+	light.Range = 45 * power
+	light.Brightness = 5 * power
+	light.Parent = glow
+	TweenService:Create(light, TweenInfo.new(0.5), { Brightness = 0 }):Play()
+	Debris:AddItem(glow, 0.6)
+
+	if enhanced then
+		local ball = makePart(workspace, "BoomFireball", Vector3.new(1, 1, 1))
+		ball.Shape = Enum.PartType.Ball
+		ball.Material = Enum.Material.Neon
+		ball.Color = config.BoomFireColor
+		ball.Transparency = 0.1
+		ball.Size = Vector3.new(config.BoomFireballSize, config.BoomFireballSize, config.BoomFireballSize)
+		ball.CFrame = CFrame.new(rootPart.Position + forward * 8)
+		local trail = makeEmitter(ball, config.SmokeTexture)
+		trail.EmissionDirection = Enum.NormalId.Back
+		trail.Rate = 160
+		trail.Lifetime = NumberRange.new(0.25, 0.55)
+		trail.Speed = NumberRange.new(20, 55)
+		trail.Drag = 2
+		trail.Size = sizeSequence(config.BoomFireSize * 0.5, config.BoomFireSize * 1.4)
+		trail.Transparency = fadeSequence(0.2)
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, config.BoomFireCore),
+			ColorSequenceKeypoint.new(0.5, config.BoomFireColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+		})
+		trail.LightEmission = 1
+		trail.LightInfluence = 0
+		TweenService:Create(ball, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(rootPart.Position + forward * config.BoomFireballDistance),
+			Size = Vector3.new(config.BoomFireballSize * 2.2, config.BoomFireballSize * 2.2, config.BoomFireballSize * 2.2),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(ball, 0.7)
+	end
+end
+
+function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, config: Config)
+	local scale = math.clamp(magnitude, 0.6, 4)
+	if kind == "enhanced" then
+		scale *= 2.2
+	end
+	playExplosionSound(position, scale, config)
+
+	local flash = makePart(workspace, "ExplosionFlash", Vector3.new(1, 1, 1))
+	flash.CFrame = CFrame.new(position)
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 170, 80)
+	light.Brightness = config.ExplosionFlashBrightness * scale
+	light.Range = config.ExplosionFlashRange * scale
+	light.Parent = flash
+	TweenService:Create(light, TweenInfo.new(0.35), { Brightness = 0 }):Play()
+	Debris:AddItem(flash, 0.45)
+
+	local core = makePart(workspace, "ExplosionCore", Vector3.new(1, 1, 1))
+	core.Shape = Enum.PartType.Ball
+	core.Material = Enum.Material.Neon
+	core.Color = Color3.fromRGB(255, 190, 90)
+	core.Transparency = 0.1
+	core.Size = Vector3.new(5, 5, 5) * scale
+	core.CFrame = CFrame.new(position)
+	TweenService:Create(core, TweenInfo.new(0.3), {
+		Size = Vector3.new(22, 22, 22) * scale,
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(core, 0.35)
+
+	local host = burstHost(CFrame.new(position), Vector3.new(1, 1, 1), 3)
+	local fire = makeEmitter(host, config.SmokeTexture)
+	fire.Shape = Enum.ParticleEmitterShape.Sphere
+	fire.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	fire.Lifetime = NumberRange.new(0.5, 1.1)
+	fire.Speed = NumberRange.new(70 * scale, 140 * scale)
+	fire.Drag = 2.5
+	fire.Size = sizeSequence(config.ExplosionFireSize * 0.35 * scale, config.ExplosionFireSize * scale)
+	fire.Transparency = fadeSequence(0.05)
+	fire.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, config.BoomFireCore),
+		ColorSequenceKeypoint.new(0.4, config.BoomFireColor),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+	})
+	fire.LightEmission = 1
+	fire.LightInfluence = 0
+	fire:Emit(math.floor(config.ExplosionFireCount * scale))
+
+	local smoke = makeEmitter(host, config.SmokeTexture)
+	smoke.Shape = Enum.ParticleEmitterShape.Sphere
+	smoke.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	smoke.Lifetime = NumberRange.new(1.0, 2.0)
+	smoke.Speed = NumberRange.new(20 * scale, 45 * scale)
+	smoke.Drag = 4
+	smoke.Size = sizeSequence(config.ExplosionFireSize * 0.6 * scale, config.ExplosionFireSize * 1.6 * scale)
+	smoke.Transparency = fadeSequence(0.55)
+	smoke.Color = ColorSequence.new(Color3.fromRGB(60, 55, 52))
+	smoke.LightEmission = 0
+	smoke:Emit(math.floor(config.ExplosionSmokeCount * scale))
+
+	local sparks = makeEmitter(host, config.DustTexture)
+	sparks.Shape = Enum.ParticleEmitterShape.Sphere
+	sparks.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	sparks.Speed = NumberRange.new(90 * scale, 180 * scale)
+	sparks.Drag = 1
+	sparks.Lifetime = NumberRange.new(0.3, 0.7)
+	sparks.Size = sizeSequence(0.4 * scale, 1.2 * scale)
+	sparks.Color = ColorSequence.new(config.BoomFireCore)
+	sparks.LightEmission = 1
+	sparks:Emit(math.floor(config.ExplosionSparkCount * scale))
+
+	local ring = makePart(workspace, "ExplosionRing", Vector3.new(0.4, 2, 2))
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(255, 220, 170)
+	ring.Transparency = 0.35
+	ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.pi / 2)
+	TweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.4, config.ExplosionFireSize * 2.2 * scale, config.ExplosionFireSize * 2.2 * scale),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ring, 0.6)
 end
 
 function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config): Handle
@@ -683,12 +873,13 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 		-- stage is 1 for the first boom and 2 for the second, which is harder
 		-- on every count: a second wave a beat later, more vapour, a bigger
 		-- shake.
-		sonicBoom = function(direction: Vector3, stage: number)
+		sonicBoom = function(direction: Vector3, stage: number, enhanced: boolean?)
 			if not alive then
 				return
 			end
 			local position = rootPart.Position
 			shockFront(config, rootPart, direction, config.Vapour)
+			sonicBoomFire(config, rootPart, direction, stage, enhanced == true)
 			if stage >= 2 then
 				task.delay(0.12, function()
 					if alive then
@@ -723,7 +914,7 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 				end)
 			end
 
-			startShake(config.BoomShake * (if stage >= 2 then 1.6 else 1), config.BoomShakeDuration)
+			startShake(config.BoomShake * (if enhanced then 2.5 elseif stage >= 2 then 1.6 else 1), config.BoomShakeDuration)
 		end,
 
 		land = function(impactSpeed: number)

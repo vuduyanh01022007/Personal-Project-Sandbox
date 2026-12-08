@@ -17,11 +17,15 @@ local EVENTS: { [string]: string } = {
 	ResetCityRequest = "ResetCityRequest",
 	-- Client -> server: the client is about to land hard and reports where.
 	GroundCrashRequest = "GroundCrashRequest",
+	-- Client -> server: a sonic boom fired, with where and which way.
+	SonicBoom = "SonicBoom",
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
-	-- A building was shattered, with the impact point and a shake magnitude.
+	-- A building or the ground was hit, with the point, shake and kind.
 	CityCrash = "CityCrash",
+	-- The enhanced sonic boom detonated at a point.
+	SonicBoomEnhanced = "SonicBoomEnhanced",
 	-- The city was rebuilt; clients stop flight and let the server reposition.
 	CityReset = "CityReset",
 }

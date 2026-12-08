@@ -69,6 +69,8 @@ FlightConfig.DashRampTime = 0.2
 FlightConfig.BoomRampTwo = 0.35
 FlightConfig.BoomCrossing = 0.995
 FlightConfig.SonicBoomCooldown = 8
+-- Normal sonic booms before the next one is enhanced into an area blast.
+FlightConfig.BoomStreakToEnhance = 3
 -- Extra field of view punched in at the moment of a boom.
 FlightConfig.BoomFovPunch = 22
 FlightConfig.BoomFovPunchTwo = 30
@@ -191,6 +193,27 @@ FlightConfig.Vfx = {
 	BoomGroundHeight = 80,
 	BoomShake = 0.9,
 	BoomShakeDuration = 0.4,
+	-- Explosion audio and visuals. The sound is layered by FlightVfx.explode.
+	ExplosionSoundId = "rbxassetid://9118617342",
+	-- Layered under the main hit at a higher pitch. Same asset keeps both
+	-- layers on a sound the place is allowed to use.
+	ExplosionWhooshId = "rbxassetid://9118617342",
+	ExplosionSoundVolume = 3.5,
+	ExplosionFireCount = 80,
+	ExplosionSmokeCount = 28,
+	ExplosionSparkCount = 90,
+	ExplosionFireSize = 22,
+	ExplosionFlashBrightness = 12,
+	ExplosionFlashRange = 90,
+	-- Sonic boom fire, fired along the flight direction.
+	BoomFireCount = 70,
+	BoomFireSpeed = 120,
+	BoomFireLifetime = 0.7,
+	BoomFireSize = 11,
+	BoomFireColor = Color3.fromRGB(255, 132, 34),
+	BoomFireCore = Color3.fromRGB(255, 236, 160),
+	BoomFireballSize = 10,
+	BoomFireballDistance = 90,
 	-- Camera tremor at full charge, studs.
 	ChargeShake = 0.05,
 	MaxDebris = 12,

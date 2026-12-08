@@ -31,9 +31,12 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Server authority** over who may fly, the speed cap, and ground movement
   restoration on landing.
 - **Crash destruction.** Fly into a tagged tower or the landmark above about
-  44 mph and it breaks into random small-to-medium burning boxes with a blast,
-  camera shake, and falling debris. Debris is server-owned, capped, and
-  cleaned up.
+  44 mph and a burst of random small-to-medium burning boxes blows out of the
+  side you hit, with a bright blast, layered explosion sound, camera shake, and
+  falling debris. The building stays standing.
+- **Sonic boom fire.** Every sonic boom leaves a meteor-like fire trail in the
+  direction the body is facing. After three booms the next one is **enhanced**:
+  a bigger fireball and an area explosion that demolishes nearby buildings.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and
@@ -57,6 +60,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Strafe | `A` and `D`, only below 100 mph |
 | Charge | Hold `Space` while flying |
 | Launch | Release `Space` |
+| Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |
 
@@ -162,14 +166,24 @@ Every tower floor, window band, crown, and the landmark is tagged
 sidewalks are explicitly `Destructible = false`.
 
 - **Crash.** A player who touches a tagged building while flying above
-  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) shatters it. Each
-  structural part is split into a grid of cells, and every cell spawns a
-  random rectangular box. About **70%** are small (`ChunkSmallShare`) and the
-  rest medium, with independent random dimensions per axis, so the debris is
-  small-to-medium boxes rather than a few long slabs or rounded shapes.
-  Blocks inherit a share of the impact velocity, every block catches fire, and
-  a visual-only `Explosion` (zero pressure, no damage) sells the hit. Nearby
-  clients get a short camera shake.
+  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) only blasts a
+  cluster out of the struck face. The nearest point on the part is found, a
+  disc of random small-to-medium boxes is spawned facing away from the player,
+  and the building itself stays standing. Blocks inherit a share of the impact
+  velocity, every block catches fire, a scorch mark is left on the wall, and a
+  bright visual blast with a short point light sells the hit.
+- **Explosion sound.** Every building, ground or enhanced blast layers the
+  same impact sound at low, mid and high pitch through `FlightVfx.explode`, so
+  it reads as a deep boom rather than one flat sample. The sound and particle
+  tuning lives in `FlightConfig.Vfx`.
+- **Sonic boom fire.** Each boom fires a short meteor-like flame burst and a
+  point light along the flight direction. From the third stage the burst
+  doubles. After `BoomStreakToEnhance` normal booms the next boom is enhanced:
+  the client fires a larger fireball that streaks forward, and the server
+  detonates a cluster of explosions and demolishes every tagged building
+  within `EnhancedBoomRadius` (`DestructionConfig`); if the player is already
+  outside the city it reaches for the nearest buildings instead. The HUD reads
+  **ENHANCED BOOM READY** when the next boom will be the big one.
 - **Burning debris.** Each block carries a `Fire` that goes out after
   `DebrisFireDuration` seconds, so the wreckage burns and then smoulders while
   the pieces finish falling.

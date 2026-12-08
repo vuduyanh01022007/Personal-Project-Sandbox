@@ -64,6 +64,7 @@ local dashElapsed = 0
 local boomPending = false
 -- Which boom the current dash is, 1 or 2, for the view punch.
 local boomStage = 1
+local boomStreak = 0
 local boomFovPunch = 0
 
 -- Walking sideways and backwards while slow.
@@ -102,6 +103,7 @@ local landingShake: FlightVfx.Handle? = nil
 
 local CYAN = Color3.fromRGB(120, 210, 255)
 local ORANGE = Color3.fromRGB(255, 170, 90)
+local ENHANCED = Color3.fromRGB(255, 96, 64)
 local MUTED = Color3.fromRGB(140, 170, 190)
 local WHITE = Color3.fromRGB(235, 248, 255)
 
@@ -399,10 +401,12 @@ local function updateHud()
 		end
 	end
 	if boomLabel then
-		boomLabel.Text = if boomReady
-			then "SONIC BOOM READY"
-			else string.format("SONIC BOOM %.1fs", boomCooldown)
-		boomLabel.TextColor3 = if boomReady then ORANGE else MUTED
+		local enhancedReady = boomReady and boomStreak >= FlightConfig.BoomStreakToEnhance
+		boomLabel.Text = if not boomReady
+			then string.format("SONIC BOOM %.1fs", boomCooldown)
+			elseif enhancedReady then "ENHANCED BOOM READY"
+			else "SONIC BOOM READY"
+		boomLabel.TextColor3 = if enhancedReady then ENHANCED elseif boomReady then ORANGE else MUTED
 	end
 end
 
@@ -875,8 +879,16 @@ end
 local function fireSonicBoom()
 	boomFovTime = FlightConfig.BoomFovDuration
 	boomFovPunch = if boomStage == 2 then FlightConfig.BoomFovPunchTwo else FlightConfig.BoomFovPunch
+	boomStreak += 1
+	local enhanced = boomStreak > FlightConfig.BoomStreakToEnhance
+	if enhanced then
+		boomStreak = 0
+	end
+	if root then
+		Net.fireServer(Net.Events.SonicBoom, root.Position, travelDirection, boomStage)
+	end
 	if vfx then
-		vfx.sonicBoom(travelDirection, boomStage)
+		vfx.sonicBoom(travelDirection, boomStage, enhanced)
 	end
 end
 
@@ -1239,9 +1251,12 @@ function FlightController.start()
 		end
 	end)
 
-	Net.on(Net.Events.CityCrash, function(position: Vector3, magnitude: number)
+	Net.on(Net.Events.CityCrash, function(position: Vector3, magnitude: number, kind: string?)
 		if typeof(magnitude) == "number" then
-			crashShake = math.max(crashShake, math.clamp(magnitude, 0, 2))
+			crashShake = math.max(crashShake, math.clamp(magnitude, 0, 4))
+		end
+		if typeof(position) == "Vector3" then
+			FlightVfx.explode(position, magnitude, kind or "building", FlightConfig.Vfx)
 		end
 		if typeof(position) ~= "Vector3" or not flying or not root then
 			return
@@ -1287,6 +1302,14 @@ function FlightController.start()
 		end
 	end)
 
+	Net.on(Net.Events.SonicBoomEnhanced, function(position: Vector3, _direction: Vector3, _radius: number)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		crashShake = math.max(crashShake, 4)
+		FlightVfx.explode(position, 4, "enhanced", FlightConfig.Vfx)
+	end)
+
 	Net.on(Net.Events.CityReset, function()
 		stopFlight(false)
 		landingShake = nil
@@ -1295,6 +1318,7 @@ function FlightController.start()
 		crashBounceTime = 0
 		crashBounceVelocity = Vector3.zero
 		crashPose = 0
+		boomStreak = 0
 	end)
 end
 

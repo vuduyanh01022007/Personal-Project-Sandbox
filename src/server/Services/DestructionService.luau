@@ -29,6 +29,9 @@ local registeredGround: { [BasePart]: boolean } = {}
 local groundSource: BasePart? = nil
 local lastCrashAt: { [Player]: number } = {}
 local lastGroundCrashAt: { [Player]: number } = {}
+local lastClusterAt: { [Model]: number } = {}
+local sonicBoomCounts: { [Player]: number } = {}
+local lastSonicBoomAt: { [Player]: number } = {}
 local lastResetAt = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
 -- server cannot accumulate unbounded physics parts.
@@ -170,15 +173,46 @@ local function randomChunkSize(cell: Vector3, partSize: Vector3, rng: Random): V
 	return Vector3.new(axis(cell.X, partSize.X), axis(cell.Y, partSize.Y), axis(cell.Z, partSize.Z))
 end
 
--- Ground chunks have no grid, so their size comes from absolute ranges.
-local function randomGroundChunkSize(rng: Random): Vector3
-	local small = rng:NextNumber() < DestructionConfig.GroundDebrisSmallShare
-	local minSize = if small then DestructionConfig.GroundDebrisSmallMin else DestructionConfig.GroundDebrisMediumMin
-	local maxSize = if small then DestructionConfig.GroundDebrisSmallMax else DestructionConfig.GroundDebrisMediumMax
+-- Random box size from absolute ranges, rolled per axis.
+local function randomBoxSize(
+	rng: Random,
+	smallShare: number,
+	smallMin: number,
+	smallMax: number,
+	mediumMin: number,
+	mediumMax: number
+): Vector3
+	local small = rng:NextNumber() < smallShare
+	local minSize = if small then smallMin else mediumMin
+	local maxSize = if small then smallMax else mediumMax
 	return Vector3.new(
 		rng:NextNumber(minSize, maxSize),
 		rng:NextNumber(minSize, maxSize),
 		rng:NextNumber(minSize, maxSize)
+	)
+end
+
+-- Ground chunks have no grid, so their size comes from absolute ranges.
+local function randomGroundChunkSize(rng: Random): Vector3
+	return randomBoxSize(
+		rng,
+		DestructionConfig.GroundDebrisSmallShare,
+		DestructionConfig.GroundDebrisSmallMin,
+		DestructionConfig.GroundDebrisSmallMax,
+		DestructionConfig.GroundDebrisMediumMin,
+		DestructionConfig.GroundDebrisMediumMax
+	)
+end
+
+-- Building-cluster chunks use the same 70/30 split as ground debris.
+local function randomClusterChunkSize(rng: Random): Vector3
+	return randomBoxSize(
+		rng,
+		DestructionConfig.ClusterDebrisSmallShare,
+		DestructionConfig.ClusterDebrisSmallMin,
+		DestructionConfig.ClusterDebrisSmallMax,
+		DestructionConfig.ClusterDebrisMediumMin,
+		DestructionConfig.ClusterDebrisMediumMax
 	)
 end
 
@@ -190,7 +224,78 @@ local function randomTilt(rng: Random): CFrame
 	)
 end
 
-local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vector3)
+-- A visual blast with a short lived point light, so explosions read as bright
+-- and powerful rather than a flat fireball.
+local function blast(position: Vector3, radius: number, scale: number)
+	local explosion = Instance.new("Explosion")
+	explosion.BlastPressure = 0
+	explosion.BlastRadius = radius
+	explosion.DestroyJointRadiusPercent = 0
+	explosion.Position = position
+	explosion.Visible = true
+	explosion.Parent = Workspace
+
+	local flash = Instance.new("Part")
+	flash.Name = "ExplosionFlash"
+	flash.Size = Vector3.new(1, 1, 1)
+	flash.Transparency = 1
+	flash.Anchored = true
+	flash.CanCollide = false
+	flash.CanTouch = false
+	flash.CanQuery = false
+	flash.CFrame = CFrame.new(position)
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 170, 80)
+	light.Brightness = DestructionConfig.ExplosionFlashBrightness * scale
+	light.Range = DestructionConfig.ExplosionFlashRange * scale
+	light.Parent = flash
+	flash.Parent = Workspace
+	Debris:AddItem(flash, DestructionConfig.ExplosionFlashLifetime)
+end
+
+local function scorchSurface(position: Vector3, normal: Vector3, radius: number)
+	local up = if math.abs(normal.Y) > 0.9 then Vector3.zAxis else Vector3.yAxis
+	local tangent = normal:Cross(up)
+	if tangent.Magnitude < 0.01 then
+		tangent = normal:Cross(Vector3.xAxis)
+	end
+	tangent = tangent.Unit
+	local bitangent = normal:Cross(tangent).Unit
+	local scorch = Instance.new("Part")
+	scorch.Name = "Scorch"
+	scorch.Shape = Enum.PartType.Cylinder
+	scorch.Size = Vector3.new(0.3, radius * 2, radius * 2)
+	scorch.CFrame = CFrame.fromMatrix(position + normal * 0.06, normal, tangent, bitangent)
+	scorch.Color = Color3.fromRGB(34, 30, 28)
+	scorch.Material = Enum.Material.Slate
+	scorch.Transparency = 0.25
+	scorch.Anchored = true
+	scorch.CanCollide = false
+	scorch.CanTouch = false
+	scorch.CanQuery = false
+	scorch.TopSurface = Enum.SurfaceType.Smooth
+	scorch.BottomSurface = Enum.SurfaceType.Smooth
+	scorch.Parent = debrisFolder()
+	Debris:AddItem(scorch, DestructionConfig.ClusterScorchLifetime)
+	table.insert(activeCraters, scorch)
+end
+
+-- Nearest point on the struck part to the player, so the burst lands on the
+-- face that was actually hit.
+local function buildingSurfacePoint(part: BasePart, position: Vector3): Vector3
+	local localPosition = part.CFrame:PointToObjectSpace(position)
+	local half = part.Size * 0.5
+	local clamped = Vector3.new(
+		math.clamp(localPosition.X, -half.X, half.X),
+		math.clamp(localPosition.Y, -half.Y, half.Y),
+		math.clamp(localPosition.Z, -half.Z, half.Z)
+	)
+	return part.CFrame:PointToWorldSpace(clamped)
+end
+
+-- Full demolition, used by the enhanced sonic boom. `notify` lets the chain
+-- stay quiet: the enhanced event already shakes the screen.
+local function demolishBuilding(model: Model, hitPosition: Vector3, playerVelocity: Vector3, notify: boolean)
 	if destroyed[model] then
 		return
 	end
@@ -250,19 +355,84 @@ local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vecto
 		end
 	end
 
-	-- A visual-only blast. BlastPressure 0 means no damage, and no joints are
-	-- broken by radius, so only the tagged building comes down.
-	local explosion = Instance.new("Explosion")
-	explosion.BlastPressure = 0
-	explosion.BlastRadius = DestructionConfig.ExplosionRadius
-	explosion.DestroyJointRadiusPercent = 0
-	explosion.Position = hitPosition + Vector3.new(0, DestructionConfig.ExplosionPositionLift, 0)
-	explosion.Visible = true
-	explosion.Parent = Workspace
-
+	blast(hitPosition + Vector3.new(0, DestructionConfig.ExplosionPositionLift, 0), DestructionConfig.ExplosionRadius, 2)
 	model:Destroy()
-	Net.fireAll(Net.Events.CityCrash, hitPosition, 1)
+	if notify then
+		Net.fireAll(Net.Events.CityCrash, hitPosition, 2.5, "building")
+	end
 	print("[Skyline] Building shattered into debris.")
+end
+
+-- Normal crash: blow a burst of chunks out of the struck face only, leaving
+-- the building standing.
+local function explodeBuildingSide(model: Model, part: BasePart, playerPosition: Vector3, playerVelocity: Vector3)
+	local now = os.clock()
+	local last = lastClusterAt[model]
+	if last and now - last < DestructionConfig.ClusterCooldown then
+		return
+	end
+	lastClusterAt[model] = now
+
+	local hitPosition = buildingSurfacePoint(part, playerPosition)
+	local normal = playerPosition - hitPosition
+	if normal.Magnitude < 0.01 then
+		normal = hitPosition - part.Position
+	end
+	if normal.Magnitude < 0.01 then
+		normal = Vector3.new(0, 0, 1)
+	end
+	normal = Vector3.new(normal.X, normal.Y * 0.25, normal.Z)
+	if normal.Magnitude < 0.01 then
+		normal = Vector3.new(0, 0, 1)
+	end
+	normal = normal.Unit
+
+	local folder = debrisFolder()
+	local rng = Random.new()
+	local clusterCenter = hitPosition + normal * 1.5
+	local up = if math.abs(normal.Y) > 0.9 then Vector3.zAxis else Vector3.yAxis
+	local tangent = normal:Cross(up)
+	if tangent.Magnitude < 0.01 then
+		tangent = normal:Cross(Vector3.xAxis)
+	end
+	tangent = tangent.Unit
+	local bitangent = normal:Cross(tangent).Unit
+
+	local count = rng:NextInteger(DestructionConfig.ClusterMinChunks, DestructionConfig.ClusterMaxChunks)
+	for _ = 1, count do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local radius = math.sqrt(rng:NextNumber()) * DestructionConfig.ClusterRadius
+		local offset = tangent * (math.cos(angle) * radius) + bitangent * (math.sin(angle) * radius)
+		local chunk = makeChunk(
+			folder,
+			part,
+			randomClusterChunkSize(rng),
+			CFrame.new(clusterCenter + offset) * randomTilt(rng),
+			clusterCenter,
+			playerVelocity,
+			rng
+		)
+		local outward = offset
+		if outward.Magnitude < 0.01 then
+			outward = normal
+		end
+		outward = outward.Unit
+		local spread = DestructionConfig.ClusterSpread * rng:NextNumber(0.7, 1.4)
+		chunk.AssemblyLinearVelocity = outward * spread
+			+ normal * spread * 0.6
+			+ Vector3.new(0, DestructionConfig.ClusterUp * rng:NextNumber(0.6, 1.4), 0)
+			+ playerVelocity * DestructionConfig.DebrisInherit * 0.5
+		chunk.AssemblyAngularVelocity = Vector3.new(
+			rng:NextNumber(-1, 1),
+			rng:NextNumber(-1, 1),
+			rng:NextNumber(-1, 1)
+		) * rng:NextNumber(10, 22)
+	end
+
+	blast(clusterCenter, DestructionConfig.ClusterExplosionRadius, 1.5)
+	scorchSurface(hitPosition, normal, DestructionConfig.ClusterScorchRadius)
+	Net.fireAll(Net.Events.CityCrash, clusterCenter, 2.2, "building")
+	print(`[Skyline] Building side exploded: {count} chunks.`)
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
@@ -303,15 +473,8 @@ local function groundExplosion(source: BasePart, hitPosition: Vector3, playerVel
 		makeChunk(folder, source, chunkSize, cframe, hitPosition, playerVelocity, rng)
 	end
 
-	local explosion = Instance.new("Explosion")
-	explosion.BlastPressure = 0
-	explosion.BlastRadius = DestructionConfig.GroundExplosionRadius
-	explosion.DestroyJointRadiusPercent = 0
-	explosion.Position = hitPosition + Vector3.new(0, 2, 0)
-	explosion.Visible = true
-	explosion.Parent = Workspace
-
-	Net.fireAll(Net.Events.CityCrash, hitPosition, 1.5)
+	blast(hitPosition + Vector3.new(0, 2, 0), DestructionConfig.GroundExplosionRadius, 2)
+	Net.fireAll(Net.Events.CityCrash, hitPosition, 2, "ground")
 	print("[Skyline] Ground exploded on impact.")
 end
 
@@ -430,7 +593,115 @@ local function onTouched(part: BasePart, other: BasePart)
 	end
 
 	lastCrashAt[player] = now
-	shatter(model, part.Position, velocity)
+	explodeBuildingSide(model, part, root.Position, velocity)
+end
+
+local function enhancedSonicBoom(player: Player, position: Vector3, direction: Vector3)
+	local center = position + direction * 18
+	local rng = Random.new()
+
+	-- A cluster of blasts around the boom point, rather than one flat ball.
+	for _ = 1, 5 do
+		local offset = Vector3.new(
+			rng:NextNumber(-1, 1),
+			rng:NextNumber(-0.25, 1),
+			rng:NextNumber(-1, 1)
+		) * rng:NextNumber(4, 22)
+		local scale = rng:NextNumber(0.8, 1.4)
+		blast(
+			center + offset + Vector3.new(0, DestructionConfig.EnhancedBoomExplosionLift, 0),
+			DestructionConfig.EnhancedBoomExplosionRadius * scale,
+			2.5 * scale
+		)
+	end
+	Net.fireAll(Net.Events.SonicBoomEnhanced, center, direction, DestructionConfig.EnhancedBoomRadius)
+
+	local world = cityWorld
+	if not world then
+		return
+	end
+
+	local function collect(radius: number, limit: number): { Model }
+		local found: { { model: Model, distance: number } } = {}
+		for _, descendant in world:GetDescendants() do
+			if not descendant:IsA("Model") or descendant:GetAttribute("Building") ~= true then
+				continue
+			end
+			if destroyed[descendant] then
+				continue
+			end
+			local cframe = descendant:GetBoundingBox()
+			local distance = (cframe.Position - center).Magnitude
+			if distance > radius then
+				continue
+			end
+			table.insert(found, { model = descendant, distance = distance })
+		end
+		table.sort(found, function(a, b)
+			return a.distance < b.distance
+		end)
+		local models: { Model } = {}
+		for index = 1, math.min(#found, limit) do
+			table.insert(models, found[index].model)
+		end
+		return models
+	end
+
+	-- Prefer buildings around the boom. If the player is already outside the
+	-- city, reach for the nearest ones so the enhanced boom still lands.
+	local targets = collect(DestructionConfig.EnhancedBoomRadius, DestructionConfig.EnhancedBoomMaxBuildings)
+	if #targets == 0 then
+		-- Already outside the city: take the nearest buildings anywhere so the
+		-- enhanced boom still has an effect.
+		targets = collect(math.huge, DestructionConfig.EnhancedBoomFallbackCount)
+	end
+
+	local count = 0
+	for _, target in targets do
+		count += 1
+		local cframe = target:GetBoundingBox()
+		local delay = math.min((cframe.Position - center).Magnitude / 500, DestructionConfig.EnhancedBoomMaxDelay)
+		task.delay(delay, function()
+			if target.Parent and not destroyed[target] then
+				demolishBuilding(target, center, direction * 180, false)
+			end
+		end)
+	end
+	print(`[Skyline] Enhanced sonic boom: {count} buildings.`)
+end
+
+local function onSonicBoom(player: Player, position: any, direction: any)
+	if typeof(position) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+		return
+	end
+	if direction.Magnitude < 0.01 then
+		return
+	end
+	if not FlightService.isFlying(player) then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (root.Position - position).Magnitude > DestructionConfig.SonicBoomMaxPositionError then
+		return
+	end
+	local now = os.clock()
+	local last = lastSonicBoomAt[player]
+	if last and now - last < DestructionConfig.SonicBoomCooldown then
+		return
+	end
+	lastSonicBoomAt[player] = now
+
+	local count = (sonicBoomCounts[player] or 0) + 1
+	if count > DestructionConfig.BoomStreakToEnhance then
+		sonicBoomCounts[player] = 0
+		enhancedSonicBoom(player, position, direction.Unit)
+	else
+		sonicBoomCounts[player] = count
+	end
 end
 
 local function registerCity(root: Instance)
@@ -515,6 +786,9 @@ local function resetCity(player: Player)
 	table.clear(registeredGround)
 	table.clear(lastCrashAt)
 	table.clear(lastGroundCrashAt)
+	table.clear(lastClusterAt)
+	table.clear(sonicBoomCounts)
+	table.clear(lastSonicBoomAt)
 	groundSource = nil
 	for _, chunk in activeDebris do
 		if chunk.Parent then
@@ -549,9 +823,12 @@ function DestructionService.init(world: Instance)
 
 	Net.on(Net.Events.ResetCityRequest, resetCity)
 	Net.on(Net.Events.GroundCrashRequest, onGroundCrashRequest)
+	Net.on(Net.Events.SonicBoom, onSonicBoom)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
 		lastGroundCrashAt[player] = nil
+		sonicBoomCounts[player] = nil
+		lastSonicBoomAt[player] = nil
 	end)
 
 	-- Touched can be skipped at very high speed, so the same ground crash is

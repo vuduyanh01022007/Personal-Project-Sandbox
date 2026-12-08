@@ -58,6 +58,42 @@ DestructionConfig.DebrisUpMax = 28
 -- Share of the crashing player's velocity the pieces inherit.
 DestructionConfig.DebrisInherit = 0.18
 
+-- Building crash cluster. A normal crash only knocks a burst of chunks out of
+-- the side that was hit; the building itself stays standing.
+DestructionConfig.ClusterMinChunks = 28
+DestructionConfig.ClusterMaxChunks = 52
+DestructionConfig.ClusterRadius = 9
+DestructionConfig.ClusterSpread = 46
+DestructionConfig.ClusterUp = 22
+DestructionConfig.ClusterExplosionRadius = 20
+DestructionConfig.ClusterScorchRadius = 9
+DestructionConfig.ClusterScorchLifetime = 24
+DestructionConfig.ClusterCooldown = 1.2
+DestructionConfig.ClusterDebrisSmallShare = 0.7
+DestructionConfig.ClusterDebrisSmallMin = 1.2
+DestructionConfig.ClusterDebrisSmallMax = 3.2
+DestructionConfig.ClusterDebrisMediumMin = 3.2
+DestructionConfig.ClusterDebrisMediumMax = 5.5
+-- Explosion flash used by every blast.
+DestructionConfig.ExplosionFlashBrightness = 12
+DestructionConfig.ExplosionFlashRange = 90
+DestructionConfig.ExplosionFlashLifetime = 0.35
+-- Enhanced sonic boom after this many normal booms.
+DestructionConfig.BoomStreakToEnhance = 3
+DestructionConfig.EnhancedBoomRadius = 600
+DestructionConfig.EnhancedBoomExplosionRadius = 70
+DestructionConfig.EnhancedBoomExplosionLift = 8
+DestructionConfig.EnhancedBoomCooldown = 2
+DestructionConfig.SonicBoomCooldown = 0.8
+-- Boom events arrive after replication lag; at 600 mph the server's copy of
+-- the root can trail the client by well over 40 studs.
+DestructionConfig.SonicBoomMaxPositionError = 220
+DestructionConfig.EnhancedBoomMaxBuildings = 20
+DestructionConfig.EnhancedBoomMaxDelay = 0.8
+-- If the player is already outside the city when the enhanced boom fires,
+-- demolish the nearest buildings instead of doing nothing.
+DestructionConfig.EnhancedBoomFallbackCount = 6
+
 -- Ground impacts. A fast dive into the road or land throws up a crater,
 -- asphalt chunks, and a blast. GroundCrashDownSpeed requires the body to be
 -- actually descending, so a level skim or a slow landing does not count.
