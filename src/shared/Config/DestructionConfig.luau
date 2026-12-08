@@ -12,14 +12,28 @@ DestructionConfig.CrashSpeed = 70
 DestructionConfig.CrashCooldown = 0.6
 -- How long pieces stay in the world before the engine cleans them up.
 DestructionConfig.DebrisLifetime = 12
--- Target edge length for a debris block. A part is split into a grid of cells
--- about this size, so tall shafts break into many medium blocks instead of a
--- few long slabs.
-DestructionConfig.ChunkSize = 12
+-- Target edge length for a debris cell. A part is divided into a grid of
+-- cells about this size, then each cell spawns one random box.
+DestructionConfig.ChunkSize = 8
 -- No axis is split into more than this many cells.
-DestructionConfig.MaxChunkDivisions = 12
+DestructionConfig.MaxChunkDivisions = 16
 -- Hard cap on new debris per building, so a crash cannot flood the server.
-DestructionConfig.MaxChunks = 160
+DestructionConfig.MaxChunks = 180
+-- Share of the blocks that are small rather than medium.
+DestructionConfig.ChunkSmallShare = 0.7
+-- Block dimensions are a random fraction of the cell edge, picked per axis so
+-- the result is a rectangular box. Small is 4-6 studs on an 8-stud cell;
+-- medium is 6-10.
+DestructionConfig.ChunkSmallScaleMin = 0.5
+DestructionConfig.ChunkSmallScaleMax = 0.8
+DestructionConfig.ChunkMediumScaleMin = 0.8
+DestructionConfig.ChunkMediumScaleMax = 1.25
+-- Never spawn a sliver, and jitter blocks inside their cell so the grid does
+-- not read as a pattern.
+DestructionConfig.ChunkMinEdge = 1.2
+DestructionConfig.ChunkJitter = 0.22
+-- Random tilt in radians, so boxes tumble instead of staying axis-aligned.
+DestructionConfig.ChunkTiltMax = 0.35
 -- Every debris block burns for this many seconds, then the fire goes out.
 DestructionConfig.DebrisFireDuration = 5
 -- Fire size is derived from the block's largest edge, scaled and clamped here.
@@ -53,8 +67,13 @@ DestructionConfig.GroundCrashCooldown = 0.6
 DestructionConfig.GroundCraterRadius = 16
 DestructionConfig.GroundCraterLifetime = 24
 DestructionConfig.GroundDebrisCount = 44
-DestructionConfig.GroundDebrisMinSize = 1.6
-DestructionConfig.GroundDebrisMaxSize = 5.5
+-- Ground chunks use the same 70% small / 30% medium split, but are measured
+-- in absolute studs. Each axis is independent, so they are random boxes.
+DestructionConfig.GroundDebrisSmallShare = 0.7
+DestructionConfig.GroundDebrisSmallMin = 1.2
+DestructionConfig.GroundDebrisSmallMax = 3.2
+DestructionConfig.GroundDebrisMediumMin = 3.2
+DestructionConfig.GroundDebrisMediumMax = 5.5
 DestructionConfig.GroundExplosionRadius = 26
 
 return DestructionConfig

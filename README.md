@@ -31,7 +31,7 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Server authority** over who may fly, the speed cap, and ground movement
   restoration on landing.
 - **Crash destruction.** Fly into a tagged tower or the landmark above about
-  44 mph and it breaks into a grid of medium burning blocks with a blast,
+  44 mph and it breaks into random small-to-medium burning boxes with a blast,
   camera shake, and falling debris. Debris is server-owned, capped, and
   cleaned up.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
@@ -163,11 +163,13 @@ sidewalks are explicitly `Destructible = false`.
 
 - **Crash.** A player who touches a tagged building while flying above
   `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) shatters it. Each
-  structural part is split into a grid of medium blocks (about
-  `ChunkSize` studs on an edge) instead of a few long slabs. Blocks inherit a
-  share of the impact velocity, every block catches fire, and a visual-only
-  `Explosion` (zero pressure, no damage) sells the hit. Nearby clients get a
-  short camera shake.
+  structural part is split into a grid of cells, and every cell spawns a
+  random rectangular box. About **70%** are small (`ChunkSmallShare`) and the
+  rest medium, with independent random dimensions per axis, so the debris is
+  small-to-medium boxes rather than a few long slabs or rounded shapes.
+  Blocks inherit a share of the impact velocity, every block catches fire, and
+  a visual-only `Explosion` (zero pressure, no damage) sells the hit. Nearby
+  clients get a short camera shake.
 - **Burning debris.** Each block carries a `Fire` that goes out after
   `DebrisFireDuration` seconds, so the wreckage burns and then smoulders while
   the pieces finish falling.

@@ -69,6 +69,7 @@ local function makeChunk(
 ): Part
 	local chunk = Instance.new("Part")
 	chunk.Name = "Debris"
+	chunk.Shape = Enum.PartType.Block
 	chunk.Size = size
 	chunk.CFrame = cframe
 	chunk.Color = source.Color
@@ -155,6 +156,40 @@ local function fitDivisions(divX: number, divY: number, divZ: number, budget: nu
 	return divX, divY, divZ
 end
 
+-- Pick a random rectangular box for a grid cell. Most are small. Each axis is
+-- rolled independently, so the result is a box, never a sphere.
+local function randomChunkSize(cell: Vector3, partSize: Vector3, rng: Random): Vector3
+	local small = rng:NextNumber() < DestructionConfig.ChunkSmallShare
+	local minScale = if small then DestructionConfig.ChunkSmallScaleMin else DestructionConfig.ChunkMediumScaleMin
+	local maxScale = if small then DestructionConfig.ChunkSmallScaleMax else DestructionConfig.ChunkMediumScaleMax
+	local function axis(cellAxis: number, maxAxis: number): number
+		local size = cellAxis * rng:NextNumber(minScale, maxScale)
+		local floor = math.min(DestructionConfig.ChunkMinEdge, maxAxis)
+		return math.clamp(size, floor, maxAxis)
+	end
+	return Vector3.new(axis(cell.X, partSize.X), axis(cell.Y, partSize.Y), axis(cell.Z, partSize.Z))
+end
+
+-- Ground chunks have no grid, so their size comes from absolute ranges.
+local function randomGroundChunkSize(rng: Random): Vector3
+	local small = rng:NextNumber() < DestructionConfig.GroundDebrisSmallShare
+	local minSize = if small then DestructionConfig.GroundDebrisSmallMin else DestructionConfig.GroundDebrisMediumMin
+	local maxSize = if small then DestructionConfig.GroundDebrisSmallMax else DestructionConfig.GroundDebrisMediumMax
+	return Vector3.new(
+		rng:NextNumber(minSize, maxSize),
+		rng:NextNumber(minSize, maxSize),
+		rng:NextNumber(minSize, maxSize)
+	)
+end
+
+local function randomTilt(rng: Random): CFrame
+	return CFrame.Angles(
+		rng:NextNumber(-DestructionConfig.ChunkTiltMax, DestructionConfig.ChunkTiltMax),
+		rng:NextNumber(-DestructionConfig.ChunkTiltMax, DestructionConfig.ChunkTiltMax),
+		rng:NextNumber(-DestructionConfig.ChunkTiltMax, DestructionConfig.ChunkTiltMax)
+	)
+end
+
 local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vector3)
 	if destroyed[model] then
 		return
@@ -183,7 +218,7 @@ local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vecto
 		local divY = math.clamp(math.round(part.Size.Y / target), 1, DestructionConfig.MaxChunkDivisions)
 		local divZ = math.clamp(math.round(part.Size.Z / target), 1, DestructionConfig.MaxChunkDivisions)
 		divX, divY, divZ = fitDivisions(divX, divY, divZ, remaining)
-		local chunkSize = Vector3.new(part.Size.X / divX, part.Size.Y / divY, part.Size.Z / divZ)
+		local cell = Vector3.new(part.Size.X / divX, part.Size.Y / divY, part.Size.Z / divZ)
 		for ix = 1, divX do
 			for iy = 1, divY do
 				for iz = 1, divZ do
@@ -192,15 +227,20 @@ local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vecto
 					end
 					remaining -= 1
 					local offset = Vector3.new(
-						(ix - (divX + 1) / 2) * chunkSize.X,
-						(iy - (divY + 1) / 2) * chunkSize.Y,
-						(iz - (divZ + 1) / 2) * chunkSize.Z
+						(ix - (divX + 1) / 2) * cell.X,
+						(iy - (divY + 1) / 2) * cell.Y,
+						(iz - (divZ + 1) / 2) * cell.Z
+					)
+					local jitter = Vector3.new(
+						rng:NextNumber(-1, 1) * cell.X * DestructionConfig.ChunkJitter,
+						rng:NextNumber(-1, 1) * cell.Y * DestructionConfig.ChunkJitter,
+						rng:NextNumber(-1, 1) * cell.Z * DestructionConfig.ChunkJitter
 					)
 					makeChunk(
 						folder,
 						part,
-						chunkSize,
-						part.CFrame * CFrame.new(offset),
+						randomChunkSize(cell, part.Size, rng),
+						part.CFrame * CFrame.new(offset + jitter) * randomTilt(rng),
 						hitPosition,
 						playerVelocity,
 						rng
@@ -255,12 +295,11 @@ local function groundExplosion(source: BasePart, hitPosition: Vector3, playerVel
 	end
 
 	for _ = 1, DestructionConfig.GroundDebrisCount do
-		local size = rng:NextNumber(DestructionConfig.GroundDebrisMinSize, DestructionConfig.GroundDebrisMaxSize)
 		local angle = rng:NextNumber(0, math.pi * 2)
 		local radius = rng:NextNumber(2, DestructionConfig.GroundCraterRadius)
 		local offset = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
-		local chunkSize = Vector3.new(size, size * rng:NextNumber(0.5, 1), size)
-		local cframe = CFrame.new(hitPosition + offset + Vector3.new(0, chunkSize.Y * 0.5, 0))
+		local chunkSize = randomGroundChunkSize(rng)
+		local cframe = CFrame.new(hitPosition + offset + Vector3.new(0, chunkSize.Y * 0.5, 0)) * randomTilt(rng)
 		makeChunk(folder, source, chunkSize, cframe, hitPosition, playerVelocity, rng)
 	end
 
