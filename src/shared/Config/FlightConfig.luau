@@ -31,6 +31,14 @@ FlightConfig.SideSpeed = 96
 FlightConfig.FastSpeed = 160
 FlightConfig.HardSpeedCap = 1100
 
+-- Server movement guard (FlightService): samples every GuardInterval and
+-- accepts displacement up to HardSpeedCap * SpeedTolerance * elapsed + GuardSlack.
+FlightConfig.GuardInterval = 0.12
+FlightConfig.SpeedTolerance = 1.12
+FlightConfig.GuardSlack = 12
+-- Seconds the client waits for a server flight grant before giving up.
+FlightConfig.FlightGrantTimeout = 5
+
 -- Exponential approach rates, in 1/seconds. Higher snaps to the target faster.
 FlightConfig.Acceleration = 4.6
 FlightConfig.BrakeRate = 2.4
@@ -56,6 +64,8 @@ FlightConfig.ChargeDriftSpeed = 55
 FlightConfig.ChargeAirLean = 40
 -- A charge started on the ground stays planted.
 FlightConfig.GroundChargeDriftSpeed = 0
+-- S only moves the body back below this speed (studs/s); above it, S brakes.
+FlightConfig.BackwardSpeedLimit = 8
 
 -- Sonic booms. The first boom reaches BoomSpeedOne (300 mph). A second one,
 -- charged at BoomTwoEntrySpeed (270 mph) or more, reaches BoomSpeedTwo
@@ -87,6 +97,10 @@ FlightConfig.StageBlend = 0.15
 FlightConfig.GroundLaunchLift = 120
 FlightConfig.GroundLaunchLiftTime = 0.9
 FlightConfig.GroundLaunchPitch = math.rad(18)
+-- A ground charge sinks the hips through a height spring toward the crouch:
+-- gain per second, clamped to this many studs/s.
+FlightConfig.CrouchSpringGain = 12
+FlightConfig.CrouchSpringMax = 20
 
 -- Takeoff impulse.
 FlightConfig.LaunchForward = 28
@@ -135,6 +149,9 @@ FlightConfig.CameraRollResponse = 8
 -- Landing.
 FlightConfig.LandProbeDistance = 4.5
 FlightConfig.LandSpeed = 24
+-- Touchdown needs a descent faster than this (studs/s), or the humanoid in
+-- the Landed state.
+FlightConfig.LandDescentSpeed = 6
 -- How far down the ground is probed for altitude and ground colour.
 FlightConfig.GroundProbeDistance = 60
 
@@ -199,6 +216,9 @@ FlightConfig.Vfx = {
 	TrailTwistRate = 12,
 	-- Breaking the charge notch: camera shake in studs.
 	NotchShake = 0.25,
+	-- Breaking the charge notch sends a smaller, shorter-lived wave than a boom.
+	NotchShockSpeed = 160,
+	NotchShockLifetime = 0.2,
 }
 
 return FlightConfig
