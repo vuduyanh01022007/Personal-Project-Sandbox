@@ -177,6 +177,9 @@ sidewalks are explicitly `Destructible = false`.
   and the building itself stays standing. Blocks inherit a share of the impact
   velocity, every block catches fire, a scorch mark is left on the wall, and a
   bright visual blast with a short point light sells the hit.
+- **Repeated impacts.** Each building counts its sonic-boom hits. After
+  `ClusterHitsToCollapse` hits (3 by default) it collapses completely into
+  debris, with a bigger blast. A city reset clears the counters.
 - **Explosion sound.** Every building, ground or enhanced blast layers the
   same impact sound at low, mid and high pitch through `FlightVfx.explode`, so
   it reads as a deep boom rather than one flat sample. The sound and particle

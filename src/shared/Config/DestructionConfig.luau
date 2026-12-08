@@ -69,6 +69,9 @@ DestructionConfig.ClusterExplosionRadius = 20
 DestructionConfig.ClusterScorchRadius = 9
 DestructionConfig.ClusterScorchLifetime = 24
 DestructionConfig.ClusterCooldown = 1.2
+-- Repeated sonic-boom hits needed before the whole building collapses.
+DestructionConfig.ClusterHitsToCollapse = 3
+DestructionConfig.ClusterCollapseDelay = 0.35
 DestructionConfig.ClusterDebrisSmallShare = 0.7
 DestructionConfig.ClusterDebrisSmallMin = 1.2
 DestructionConfig.ClusterDebrisSmallMax = 3.2

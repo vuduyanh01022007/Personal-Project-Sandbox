@@ -30,6 +30,7 @@ local groundSource: BasePart? = nil
 local lastCrashAt: { [Player]: number } = {}
 local lastGroundCrashAt: { [Player]: number } = {}
 local lastClusterAt: { [Model]: number } = {}
+local buildingHits: { [Model]: number } = {}
 local sonicBoomCounts: { [Player]: number } = {}
 local lastSonicBoomAt: { [Player]: number } = {}
 local lastResetAt = 0
@@ -311,7 +312,7 @@ end
 -- Full demolition, used by the enhanced sonic boom. `notify` lets the chain
 -- stay quiet: the enhanced event already shakes the screen.
 local function demolishBuilding(model: Model, hitPosition: Vector3, playerVelocity: Vector3, notify: boolean)
-	if destroyed[model] then
+	if not model.Parent or destroyed[model] then
 		return
 	end
 	destroyed[model] = true
@@ -387,6 +388,10 @@ local function explodeBuildingSide(model: Model, part: BasePart, playerPosition:
 		return
 	end
 	lastClusterAt[model] = now
+	-- Track repeated sonic-boom hits on this building. Enough of them and it
+	-- comes down entirely.
+	local hits = math.min((buildingHits[model] or 0) + 1, DestructionConfig.ClusterHitsToCollapse)
+	buildingHits[model] = hits
 
 	local hitPosition = buildingSurfacePoint(part, playerPosition)
 	local normal = playerPosition - hitPosition
@@ -447,7 +452,18 @@ local function explodeBuildingSide(model: Model, part: BasePart, playerPosition:
 	blast(clusterCenter, DestructionConfig.ClusterExplosionRadius, 1.5)
 	scorchSurface(hitPosition, normal, DestructionConfig.ClusterScorchRadius)
 	Net.fireAll(Net.Events.CityCrash, clusterCenter, 2.2, "building")
-	print(`[Skyline] Building side exploded: {count} chunks.`)
+	print(`[Skyline] Building side exploded: {count} chunks ({hits}/{DestructionConfig.ClusterHitsToCollapse}).`)
+
+	if hits >= DestructionConfig.ClusterHitsToCollapse then
+		buildingHits[model] = nil
+		lastClusterAt[model] = nil
+		print("[Skyline] Building collapsing after repeated booms.")
+		task.delay(DestructionConfig.ClusterCollapseDelay, function()
+			if model.Parent and not destroyed[model] then
+				demolishBuilding(model, clusterCenter, playerVelocity, true)
+			end
+		end)
+	end
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
@@ -816,6 +832,7 @@ local function resetCity(player: Player)
 	table.clear(lastCrashAt)
 	table.clear(lastGroundCrashAt)
 	table.clear(lastClusterAt)
+	table.clear(buildingHits)
 	table.clear(sonicBoomCounts)
 	table.clear(lastSonicBoomAt)
 	groundSource = nil
