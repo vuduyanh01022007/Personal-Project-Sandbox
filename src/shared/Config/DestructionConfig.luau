@@ -31,4 +31,17 @@ DestructionConfig.DebrisUpMax = 28
 -- Share of the crashing player's velocity the pieces inherit.
 DestructionConfig.DebrisInherit = 0.18
 
+-- Ground impacts. A fast dive into the road or land throws up a crater,
+-- asphalt chunks, and a blast. GroundCrashDownSpeed requires the body to be
+-- actually descending, so a level skim or a slow landing does not count.
+DestructionConfig.GroundCrashSpeed = 70
+DestructionConfig.GroundCrashDownSpeed = 12
+DestructionConfig.GroundCrashCooldown = 0.6
+DestructionConfig.GroundCraterRadius = 16
+DestructionConfig.GroundCraterLifetime = 24
+DestructionConfig.GroundDebrisCount = 44
+DestructionConfig.GroundDebrisMinSize = 1.6
+DestructionConfig.GroundDebrisMaxSize = 5.5
+DestructionConfig.GroundExplosionRadius = 26
+
 return DestructionConfig

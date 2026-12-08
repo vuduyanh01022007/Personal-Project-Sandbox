@@ -33,6 +33,10 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Crash destruction.** Fly into a tagged tower or the landmark above about
   44 mph and it shatters into physics debris with a blast, camera shake, and
   falling chunks. Debris is server-owned, capped, and cleaned up.
+- **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
+  a glowing meteor tail with embers and light.
+- **Ground impacts.** A fast dive into the road or land blows a crater and
+  throws asphalt chunks, with the same blast and camera shake.
 - **City reset.** The **RESET CITY** button (or `R`) rebuilds the city and
   returns everyone to the spawn plaza.
 - **A 164-test suite** that runs without Roblox Studio, including a headless
@@ -161,13 +165,23 @@ sidewalks are explicitly `Destructible = false`.
   shafts split into stacked chunks, each inherits a share of the impact
   velocity, and a visual-only `Explosion` (zero pressure, no damage) sells the
   hit. Nearby clients get a short camera shake.
+- **Ground.** A dive into the road or land above `GroundCrashSpeed` with at
+  least `GroundCrashDownSpeed` downward speed blows a crater decal, throws
+  ground-coloured chunks, and fires the same visual blast. The impact is
+  detected from `Touched` and from a per-frame altitude check, so a very fast
+  dive cannot tunnel through the ground unseen.
+- **Steering trails.** The client draws a wind ribbon and white-blue spray
+  while climbing, and a burning trail with embers and an orange light while
+  diving. Both fade in past `ClimbTrailStart` / `DiveTrailStart` degrees and
+  scale with speed.
 - **Debris.** Pieces are server-owned, non-query, and removed after 12 s. A
   global cap of 240 active chunks culls the oldest so a long session cannot
   flood the server.
 - **Reset.** **RESET CITY** or `R` asks the server to rebuild the deterministic
-  city, clear debris and crash cooldowns, stop every player's flight, and put
-  everyone back on the spawn plaza. Reset requests have a 5 s cooldown.
-- Tuning lives in `src/shared/Config/DestructionConfig.luau`.
+  city, clear debris, craters and crash cooldowns, stop every player's flight,
+  and put everyone back on the spawn plaza. Reset requests have a 5 s cooldown.
+- Tuning lives in `src/shared/Config/DestructionConfig.luau` and the trail
+  settings in `src/shared/Config/FlightConfig.luau` (`FlightConfig.Vfx`).
 
 ## Invincible flight package
 

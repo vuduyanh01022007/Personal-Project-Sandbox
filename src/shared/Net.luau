@@ -15,6 +15,8 @@ local EVENTS: { [string]: string } = {
 	FlightRequest = "FlightRequest",
 	BoostRequest = "BoostRequest",
 	ResetCityRequest = "ResetCityRequest",
+	-- Client -> server: the client is about to land hard and reports where.
+	GroundCrashRequest = "GroundCrashRequest",
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",

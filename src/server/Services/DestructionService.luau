@@ -9,6 +9,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -24,11 +25,15 @@ local DestructionService = {}
 local cityWorld: Instance? = nil
 local destroyed: { [Model]: boolean } = {}
 local registered: { [BasePart]: boolean } = {}
+local registeredGround: { [BasePart]: boolean } = {}
+local groundSource: BasePart? = nil
 local lastCrashAt: { [Player]: number } = {}
+local lastGroundCrashAt: { [Player]: number } = {}
 local lastResetAt = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
+local activeCraters: { BasePart } = {}
 local MAX_ACTIVE_DEBRIS = 240
 
 local function buildingFor(part: BasePart): Model?
@@ -164,6 +169,138 @@ local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vecto
 	print("[Skyline] Building shattered into debris.")
 end
 
+-- A fast dive into the ground leaves a crater, throws asphalt chunks, and
+-- fires a visual-only blast. The ground tiles are anchored and huge, so this
+-- carves a crater decal over them rather than shattering the tile itself.
+local function groundExplosion(source: BasePart, hitPosition: Vector3, playerVelocity: Vector3)
+	local folder = debrisFolder()
+	local rng = Random.new()
+
+	local crater = Instance.new("Part")
+	crater.Name = "Crater"
+	crater.Shape = Enum.PartType.Cylinder
+	crater.Size = Vector3.new(0.4, DestructionConfig.GroundCraterRadius * 2, DestructionConfig.GroundCraterRadius * 2)
+	crater.CFrame = CFrame.new(hitPosition + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	crater.Color = source.Color:Lerp(Color3.new(0, 0, 0), 0.5)
+	crater.Material = Enum.Material.Slate
+	crater.Anchored = true
+	crater.CanCollide = false
+	crater.CanTouch = false
+	crater.CanQuery = false
+	crater.TopSurface = Enum.SurfaceType.Smooth
+	crater.BottomSurface = Enum.SurfaceType.Smooth
+	crater.Parent = folder
+	Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
+	table.insert(activeCraters, crater)
+	for index = #activeCraters, 1, -1 do
+		if not activeCraters[index].Parent then
+			table.remove(activeCraters, index)
+		end
+	end
+
+	for _ = 1, DestructionConfig.GroundDebrisCount do
+		local size = rng:NextNumber(DestructionConfig.GroundDebrisMinSize, DestructionConfig.GroundDebrisMaxSize)
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local radius = rng:NextNumber(2, DestructionConfig.GroundCraterRadius)
+		local offset = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+		local chunkSize = Vector3.new(size, size * rng:NextNumber(0.5, 1), size)
+		local cframe = CFrame.new(hitPosition + offset + Vector3.new(0, chunkSize.Y * 0.5, 0))
+		makeChunk(folder, source, chunkSize, cframe, hitPosition, playerVelocity, rng)
+	end
+
+	local explosion = Instance.new("Explosion")
+	explosion.BlastPressure = 0
+	explosion.BlastRadius = DestructionConfig.GroundExplosionRadius
+	explosion.DestroyJointRadiusPercent = 0
+	explosion.Position = hitPosition + Vector3.new(0, 2, 0)
+	explosion.Visible = true
+	explosion.Parent = Workspace
+
+	Net.fireAll(Net.Events.CityCrash, hitPosition, 1.5)
+	print("[Skyline] Ground exploded on impact.")
+end
+
+local function onGroundTouched(part: BasePart, other: BasePart)
+	local character = other:FindFirstAncestorOfClass("Model")
+	if not character then
+		return
+	end
+	local player = Players:GetPlayerFromCharacter(character)
+	if not player then
+		return
+	end
+	if not FlightService.isFlying(player) then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastGroundCrashAt[player]
+	if last and now - last < DestructionConfig.GroundCrashCooldown then
+		return
+	end
+
+	local velocity = root.AssemblyLinearVelocity
+	if velocity.Magnitude < DestructionConfig.GroundCrashSpeed then
+		return
+	end
+	if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
+		return
+	end
+
+	lastGroundCrashAt[player] = now
+	local groundTop = part.Position.Y + part.Size.Y / 2
+	groundExplosion(part, Vector3.new(root.Position.X, groundTop, root.Position.Z), velocity)
+end
+
+-- The client stops flight a probe-distance above the ground, so the server
+-- may never see the touchdown. The client reports the hard landing instead;
+-- the server re-checks position and speed before spawning anything.
+local function onGroundCrashRequest(player: Player, position: any, velocity: any)
+	if typeof(position) ~= "Vector3" or typeof(velocity) ~= "Vector3" then
+		return
+	end
+	local source = groundSource
+	if not source or not source.Parent then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	local groundTop = source.Position.Y + source.Size.Y / 2
+	if root.Position.Y > groundTop + 8 then
+		return
+	end
+	if (root.Position - position).Magnitude > 20 then
+		return
+	end
+
+	local speed = velocity.Magnitude
+	if speed < DestructionConfig.GroundCrashSpeed then
+		return
+	end
+	if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastGroundCrashAt[player]
+	if last and now - last < DestructionConfig.GroundCrashCooldown then
+		return
+	end
+
+	lastGroundCrashAt[player] = now
+	local cap = DestructionConfig.GroundCrashSpeed * 4
+	local clamped = if speed > cap then velocity.Unit * cap else velocity
+	groundExplosion(source, Vector3.new(root.Position.X, groundTop, root.Position.Z), clamped)
+end
+
 local function onTouched(part: BasePart, other: BasePart)
 	local model = buildingFor(part)
 	if not model or destroyed[model] then
@@ -184,11 +321,6 @@ local function onTouched(part: BasePart, other: BasePart)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not root or not root:IsA("BasePart") then
 		return
-	end
-
-	local debugSpeed = root.AssemblyLinearVelocity.Magnitude
-	if debugSpeed >= DestructionConfig.CrashSpeed then
-		print(`[Skyline] fast touch: {player.Name} flying={FlightService.isFlying(player)} speed={math.floor(debugSpeed)} part={part:GetFullName()}`)
 	end
 
 	local now = os.clock()
@@ -212,7 +344,21 @@ local function registerCity(root: Instance)
 			continue
 		end
 		local part = descendant
-		if not part.CanCollide or registered[part] then
+		if not part.CanCollide then
+			continue
+		end
+		if part:GetAttribute("Ground") == true then
+			if registeredGround[part] then
+				continue
+			end
+			registeredGround[part] = true
+			groundSource = groundSource or part
+			part.Touched:Connect(function(other: BasePart)
+				onGroundTouched(part, other)
+			end)
+			continue
+		end
+		if registered[part] then
 			continue
 		end
 		if part:GetAttribute("Destructible") == false then
@@ -271,13 +417,22 @@ local function resetCity(player: Player)
 	end
 	table.clear(destroyed)
 	table.clear(registered)
+	table.clear(registeredGround)
 	table.clear(lastCrashAt)
+	table.clear(lastGroundCrashAt)
+	groundSource = nil
 	for _, chunk in activeDebris do
 		if chunk.Parent then
 			chunk:Destroy()
 		end
 	end
 	table.clear(activeDebris)
+	for _, crater in activeCraters do
+		if crater.Parent then
+			crater:Destroy()
+		end
+	end
+	table.clear(activeCraters)
 
 	local root = CityBuilder.build(world)
 	registerCity(root)
@@ -298,8 +453,47 @@ function DestructionService.init(world: Instance)
 	end
 
 	Net.on(Net.Events.ResetCityRequest, resetCity)
+	Net.on(Net.Events.GroundCrashRequest, onGroundCrashRequest)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
+		lastGroundCrashAt[player] = nil
+	end)
+
+	-- Touched can be skipped at very high speed, so the same ground crash is
+	-- also checked from the player's altitude each frame.
+	RunService.Heartbeat:Connect(function()
+		local source = groundSource
+		if not source or not source.Parent then
+			return
+		end
+		local groundTop = source.Position.Y + source.Size.Y / 2
+		for _, player in Players:GetPlayers() do
+			if not FlightService.isFlying(player) then
+				continue
+			end
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if not root or not root:IsA("BasePart") then
+				continue
+			end
+			if root.Position.Y > groundTop + 4 then
+				continue
+			end
+			local velocity = root.AssemblyLinearVelocity
+			if velocity.Magnitude < DestructionConfig.GroundCrashSpeed then
+				continue
+			end
+			if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
+				continue
+			end
+			local now = os.clock()
+			local last = lastGroundCrashAt[player]
+			if last and now - last < DestructionConfig.GroundCrashCooldown then
+				continue
+			end
+			lastGroundCrashAt[player] = now
+			groundExplosion(source, Vector3.new(root.Position.X, groundTop, root.Position.Z), velocity)
+		end
 	end)
 end
 

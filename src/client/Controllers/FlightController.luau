@@ -29,6 +29,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FlightConfig = require(Shared:WaitForChild("Config"):WaitForChild("FlightConfig"))
+local DestructionConfig = require(Shared:WaitForChild("Config"):WaitForChild("DestructionConfig"))
 local FlightMath = require(Shared:WaitForChild("Utils"):WaitForChild("FlightMath"))
 local BodyMath = require(Shared:WaitForChild("Utils"):WaitForChild("BodyMath"))
 local BodyPoses = require(Shared:WaitForChild("Config"):WaitForChild("BodyPoses"))
@@ -598,7 +599,19 @@ local function stopFlight(landed: boolean)
 	end
 
 	-- How hard the body comes down, read before the momentum is dropped.
-	local impactSpeed = if root then math.max(0, -root.AssemblyLinearVelocity.Y) else 0
+	local impactVelocity = if root then root.AssemblyLinearVelocity else Vector3.zero
+	local impactSpeed = math.max(0, -impactVelocity.Y)
+
+	-- A hard landing is reported to the server so it can blow a ground crater.
+	-- The server re-checks the speed and proximity before it accepts this.
+	if
+		landed
+		and root
+		and impactSpeed >= DestructionConfig.GroundCrashDownSpeed
+		and impactVelocity.Magnitude >= DestructionConfig.GroundCrashSpeed
+	then
+		Net.fireServer(Net.Events.GroundCrashRequest, root.Position, impactVelocity)
+	end
 
 	setState("Hover")
 	flying = false
@@ -993,6 +1006,7 @@ local function updateFlight(dt: number)
 		mach = speed / FlightConfig.SonicBoomSpeed,
 		tilt = bodyTilt,
 		cruiseSpeed = FlightConfig.CruiseSpeed,
+		climb = climb,
 		armsBack = armsBack,
 		oneForward = oneForward,
 		bothForward = bothForward,

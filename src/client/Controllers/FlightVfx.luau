@@ -40,6 +40,8 @@ export type Signals = {
 	groundPosition: Vector3?,
 	groundColor: Color3,
 	cruiseSpeed: number,
+	-- Degrees above level the body is steering, negative for a dive.
+	climb: number,
 }
 
 export type Handle = {
@@ -86,6 +88,20 @@ export type Config = {
 	TrailOpacity: number,
 	TrailGlow: number,
 	TrailTwistRate: number,
+	SteerTrailFullSpeed: number,
+	ClimbTrailStart: number,
+	ClimbTrailFull: number,
+	ClimbTrailMinSpeed: number,
+	ClimbTrailColor: Color3,
+	ClimbTrailGlow: number,
+	ClimbTrailRate: number,
+	DiveTrailStart: number,
+	DiveTrailFull: number,
+	DiveTrailMinSpeed: number,
+	DiveTrailCore: Color3,
+	DiveTrailColor: Color3,
+	DiveTrailGlow: number,
+	DiveTrailRate: number,
 	NotchShake: number,
 }
 
@@ -321,6 +337,172 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 		table.insert(limbs, { trail = trail, left = left, right = right, phase = #limbs * 1.3 })
 	end
 
+	-- Steering trails: a bright wind ribbon while climbing, a burning meteor
+	-- tail while diving. Both ride the body, so they are left behind along the
+	-- path instead of hanging in the air.
+	local steerInstances: { Instance } = {}
+
+	local function makeSteerTrail(name: string, color: ColorSequence, glow: number, width: number): Trail
+		local left = Instance.new("Attachment")
+		left.Name = name .. "Left"
+		left.Position = Vector3.new(-width, 0, 0)
+		left.Parent = rootPart
+		local right = Instance.new("Attachment")
+		right.Name = name .. "Right"
+		right.Position = Vector3.new(width, 0, 0)
+		right.Parent = rootPart
+
+		local trail = Instance.new("Trail")
+		trail.Name = name
+		trail.Attachment0 = left
+		trail.Attachment1 = right
+		trail.Color = color
+		trail.Transparency = fadeSequence(1)
+		trail.WidthScale = sizeSequence(1, 0.1)
+		trail.LightEmission = glow
+		trail.LightInfluence = 0.5
+		trail.FaceCamera = true
+		trail.MinLength = 0.05
+		trail.Lifetime = 0.5
+		trail.Enabled = false
+		trail.Parent = rootPart
+
+		table.insert(steerInstances, left)
+		table.insert(steerInstances, right)
+		table.insert(steerInstances, trail)
+		return trail
+	end
+
+	local climbTrail = makeSteerTrail("ClimbTrail", ColorSequence.new(config.ClimbTrailColor), config.ClimbTrailGlow, 1)
+	local diveTrail = makeSteerTrail(
+		"DiveTrail",
+		ColorSequence.new({
+			ColorSequenceKeypoint.new(0, config.DiveTrailCore),
+			ColorSequenceKeypoint.new(0.35, config.DiveTrailColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 26, 0)),
+		}),
+		config.DiveTrailGlow,
+		1.2
+	)
+
+	local function makeSteerEmitter(
+		name: string,
+		texture: string,
+		color: ColorSequence,
+		lightEmission: number,
+		speed: NumberRange,
+		size: NumberSequence,
+		lifetime: NumberRange
+	): ParticleEmitter
+		local emitter = makeEmitter(rootPart, texture)
+		emitter.Name = name
+		emitter.EmissionDirection = Enum.NormalId.Back
+		emitter.SpreadAngle = Vector2.new(12, 12)
+		emitter.Lifetime = lifetime
+		emitter.Speed = speed
+		emitter.Drag = 1.5
+		emitter.Size = size
+		emitter.Transparency = fadeSequence(0.25)
+		emitter.Color = color
+		emitter.LightEmission = lightEmission
+		emitter.LightInfluence = if lightEmission >= 1 then 0 else 1
+		emitter.Rate = 0
+		table.insert(steerInstances, emitter)
+		return emitter
+	end
+
+	local climbEmitter = makeSteerEmitter(
+		"ClimbWind",
+		config.DustTexture,
+		ColorSequence.new(config.ClimbTrailColor),
+		config.ClimbTrailGlow,
+		NumberRange.new(30, 60),
+		sizeSequence(0.7, 2),
+		NumberRange.new(0.22, 0.42)
+	)
+
+	local diveEmitter = makeSteerEmitter(
+		"DiveFire",
+		config.SmokeTexture,
+		ColorSequence.new({
+			ColorSequenceKeypoint.new(0, config.DiveTrailCore),
+			ColorSequenceKeypoint.new(0.5, config.DiveTrailColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+		}),
+		1,
+		NumberRange.new(18, 44),
+		sizeSequence(1.6, 4.4),
+		NumberRange.new(0.35, 0.7)
+	)
+	diveEmitter.Drag = 2.5
+	diveEmitter.Acceleration = Vector3.new(0, 4, 0)
+
+	local emberEmitter = makeSteerEmitter(
+		"DiveEmbers",
+		config.DustTexture,
+		ColorSequence.new(config.DiveTrailCore),
+		1,
+		NumberRange.new(40, 80),
+		sizeSequence(0.25, 0.5),
+		NumberRange.new(0.25, 0.5)
+	)
+	emberEmitter.SpreadAngle = Vector2.new(30, 30)
+	emberEmitter.Drag = 0.5
+	emberEmitter.LightInfluence = 0
+
+	local diveLight = Instance.new("PointLight")
+	diveLight.Name = "DiveGlow"
+	diveLight.Color = config.DiveTrailColor
+	diveLight.Range = 28
+	diveLight.Brightness = 0
+	diveLight.Enabled = false
+	diveLight.Parent = rootPart
+	table.insert(steerInstances, diveLight)
+
+	local function steerStrength(angle: number, startAngle: number, fullAngle: number, minSpeed: number, speed: number): number
+		if angle <= startAngle then
+			return 0
+		end
+		local speedFactor = smooth((speed - minSpeed) / (config.SteerTrailFullSpeed - minSpeed))
+		local angleFactor = smooth((angle - startAngle) / (fullAngle - startAngle))
+		return angleFactor * speedFactor
+	end
+
+	local function updateSteerTrails(signals: Signals)
+		local climbStrength = steerStrength(
+			math.max(signals.climb, 0),
+			config.ClimbTrailStart,
+			config.ClimbTrailFull,
+			config.ClimbTrailMinSpeed,
+			signals.speed
+		)
+		local diveStrength = steerStrength(
+			math.max(-signals.climb, 0),
+			config.DiveTrailStart,
+			config.DiveTrailFull,
+			config.DiveTrailMinSpeed,
+			signals.speed
+		)
+
+		local climbing = climbStrength > 0.03
+		climbTrail.Enabled = climbing
+		climbEmitter.Rate = config.ClimbTrailRate * climbStrength
+		if climbing then
+			climbTrail.Transparency = fadeSequence(0.45 + 0.5 * (1 - climbStrength))
+		end
+
+		local diving = diveStrength > 0.03
+		diveTrail.Enabled = diving
+		diveEmitter.Rate = config.DiveTrailRate * diveStrength
+		emberEmitter.Rate = config.DiveTrailRate * 0.5 * diveStrength
+		if diving then
+			diveTrail.Transparency = fadeSequence(0.15 + 0.65 * (1 - diveStrength))
+		end
+
+		diveLight.Enabled = diveStrength > 0.08
+		diveLight.Brightness = 2.4 * diveStrength
+	end
+
 	local function updateTrails(signals: Signals)
 		local on = signals.speed >= config.TrailMinSpeed
 		local fadeIn = smooth((signals.speed - config.TrailMinSpeed) / config.TrailFadeInSpeed)
@@ -450,6 +632,7 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			updateVapour(signals)
 			updateStreaks(signals, dt)
 			updateTrails(signals)
+			updateSteerTrails(signals)
 		end,
 
 		launch = function(direction: Vector3, speed: number, grounded: boolean, charge: number)
@@ -583,6 +766,9 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 				limb.trail:Destroy()
 				limb.left:Destroy()
 				limb.right:Destroy()
+			end
+			for _, instance in steerInstances do
+				instance:Destroy()
 			end
 			worldFolder:Destroy()
 		end,

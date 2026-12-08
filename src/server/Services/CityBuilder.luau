@@ -121,6 +121,7 @@ local function buildBaseplate(parent: Instance)
 				Color = Color3.fromRGB(52, 54, 58),
 			})
 			ground:SetAttribute("Destructible", false)
+			ground:SetAttribute("Ground", true)
 		end
 	end
 end
@@ -134,6 +135,7 @@ local function buildSidewalk(parent: Instance, centre: Vector3, width: number, d
 		Color = Color3.fromRGB(138, 138, 134),
 	})
 	pad:SetAttribute("Destructible", false)
+	pad:SetAttribute("Ground", true)
 
 	-- A darker inset kerb reads as a pavement edge from the air.
 	local kerb = makePart(parent, {

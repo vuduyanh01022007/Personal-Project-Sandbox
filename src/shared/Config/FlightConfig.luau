@@ -197,6 +197,23 @@ FlightConfig.Vfx = {
 	TrailOpacity = 0.35,
 	TrailGlow = 0.15,
 	TrailTwistRate = 12,
+	-- Steering trails. Climbing sheds a bright wind ribbon; diving leaves a
+	-- burning meteor tail. Each fades in past its start angle (degrees from
+	-- level) and scales with speed, so a level cruise stays clean.
+	SteerTrailFullSpeed = 480,
+	ClimbTrailStart = 8,
+	ClimbTrailFull = 52,
+	ClimbTrailMinSpeed = 50,
+	ClimbTrailColor = Color3.fromRGB(205, 238, 255),
+	ClimbTrailGlow = 0.35,
+	ClimbTrailRate = 150,
+	DiveTrailStart = 8,
+	DiveTrailFull = 52,
+	DiveTrailMinSpeed = 55,
+	DiveTrailCore = Color3.fromRGB(255, 236, 160),
+	DiveTrailColor = Color3.fromRGB(255, 132, 34),
+	DiveTrailGlow = 1,
+	DiveTrailRate = 170,
 	-- Breaking the charge notch: camera shake in studs.
 	NotchShake = 0.25,
 }
