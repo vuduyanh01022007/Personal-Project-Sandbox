@@ -45,6 +45,8 @@ export type Signals = {
 	climb: number,
 	-- Crash recoil weight, 0 to 1 (unused by VFX, kept in the shared signals).
 	crash: number,
+	-- Jump takeoff weight, 0 to 1 (unused by VFX).
+	jump: number,
 }
 
 export type Handle = {

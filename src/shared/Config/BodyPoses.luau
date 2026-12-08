@@ -158,6 +158,27 @@ BodyPoses.Crash = {
 	["Left Hip"] = a(26),
 } :: Pose
 
+-- F takeoff: a tucked jump, knees up and arms swept back, before the body
+-- settles into the hover.
+BodyPoses.Jump = {
+	Neck = a(5),
+	Waist = a(9),
+	RightShoulder = a(-42, 12),
+	LeftShoulder = a(-42, 12),
+	RightElbow = a(22),
+	LeftElbow = a(22),
+	RightHip = a(52, 7),
+	LeftHip = a(52, 7),
+	RightKnee = a(68),
+	LeftKnee = a(68),
+	RightAnkle = a(-16),
+	LeftAnkle = a(-16),
+	["Right Shoulder"] = a(-42),
+	["Left Shoulder"] = a(-42),
+	["Right Hip"] = a(52),
+	["Left Hip"] = a(52),
+} :: Pose
+
 -- An arm thrown straight ahead like Superman: the second and third boom
 -- stages. Only the shoulders and elbows are listed.
 BodyPoses.Reach = {

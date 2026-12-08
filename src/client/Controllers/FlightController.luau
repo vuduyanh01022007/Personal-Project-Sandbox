@@ -82,6 +82,9 @@ local crashBounceTime = 0
 local crashBounceVelocity = Vector3.zero
 -- Drives the Crash body pose, 0 to 1, and fades out over CrashPoseDuration.
 local crashPose = 0
+-- F takeoff: a short upward jump and tucked pose with a blast behind.
+local jumpPose = 0
+local jumpBoostTime = 0
 
 -- Measured motion, smoothed, for the body and the effects.
 local previousVelocity = Vector3.zero
@@ -534,7 +537,7 @@ end
 -- Flight --------------------------------------------------------------------
 
 -- fromGround starts a charge on the spot instead of a forward takeoff kick.
-local function startFlight(fromGround: boolean)
+local function startFlight(fromGround: boolean, jump: boolean?)
 	if flying then
 		return
 	end
@@ -567,6 +570,8 @@ local function startFlight(fromGround: boolean)
 	crashBounceTime = 0
 	crashBounceVelocity = Vector3.zero
 	crashPose = 0
+	jumpPose = 0
+	jumpBoostTime = 0
 	dashElapsed = 0
 	boomPending = false
 	takeoffAssistActive = not fromGround
@@ -597,8 +602,19 @@ local function startFlight(fromGround: boolean)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	setMouseLock(true)
 
-	-- A small upward kick so takeoff reads as a launch rather than a float.
-	if fromGround then
+	-- F takeoff: tuck into a jump, lift off the spot, and leave a blast
+	-- cluster behind. The cluster position is behind the facing direction.
+	if jump then
+		jumpPose = 1
+		jumpBoostTime = FlightConfig.TakeoffJumpDuration
+		root.AssemblyLinearVelocity = Vector3.new(0, FlightConfig.TakeoffJumpSpeed, 0)
+		local behind = Vector3.new(-travelDirection.X, 0, -travelDirection.Z)
+		if behind.Magnitude < 0.01 then
+			behind = Vector3.new(0, 0, 1)
+		end
+		Net.fireServer(Net.Events.TakeoffBlastRequest, root.Position, behind.Unit)
+	elseif fromGround then
+		-- A small upward kick so takeoff reads as a launch rather than a float.
 		root.AssemblyLinearVelocity = Vector3.zero
 	else
 		root.AssemblyLinearVelocity = travelDirection * FlightConfig.LaunchForward + Vector3.new(0, FlightConfig.LaunchUp, 0)
@@ -644,6 +660,8 @@ local function stopFlight(landed: boolean)
 	crashBounceTime = 0
 	crashBounceVelocity = Vector3.zero
 	crashPose = 0
+	jumpPose = 0
+	jumpBoostTime = 0
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -704,7 +722,7 @@ local function toggleFlight()
 	if flying then
 		stopFlight(false)
 	else
-		startFlight(false)
+		startFlight(false, true)
 	end
 end
 
@@ -957,6 +975,7 @@ local function updateFlight(dt: number)
 	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
+	jumpPose = math.max(0, jumpPose - dt / FlightConfig.TakeoffJumpPoseDuration)
 
 	local lookDirection = camera.CFrame.LookVector
 	local keys = readKeys()
@@ -977,6 +996,11 @@ local function updateFlight(dt: number)
 	if crashBounceTime > 0 then
 		crashBounceTime = math.max(0, crashBounceTime - dt)
 		velocity = crashBounceVelocity
+	elseif jumpBoostTime > 0 then
+		-- The F takeoff lifts off the spot before normal flight takes over.
+		jumpBoostTime = math.max(0, jumpBoostTime - dt)
+		local lift = jumpBoostTime / FlightConfig.TakeoffJumpDuration
+		velocity = Vector3.new(velocity.X * 0.25, FlightConfig.TakeoffJumpSpeed * lift, velocity.Z * 0.25)
 	end
 	-- A short assisted climb after takeoff keeps the launch off the ground
 	-- before the landing probe is allowed to run.
@@ -1058,6 +1082,7 @@ local function updateFlight(dt: number)
 		cruiseSpeed = FlightConfig.CruiseSpeed,
 		climb = climb,
 		crash = crashPose,
+		jump = jumpPose,
 		armsBack = armsBack,
 		oneForward = oneForward,
 		bothForward = bothForward,
@@ -1263,6 +1288,19 @@ function FlightController.start()
 						end)
 					end
 				end
+			end
+		end
+	end)
+
+	Net.on(Net.Events.TakeoffBlast, function(position: Vector3)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		FlightVfx.explode(position, 1.4, "takeoff", FlightConfig.Vfx)
+		if root then
+			local distance = (root.Position - position).Magnitude
+			if distance < 40 then
+				crashShake = math.max(crashShake, 1.2)
 			end
 		end
 	end)

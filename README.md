@@ -37,6 +37,9 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Sonic boom fire.** Every sonic boom leaves a meteor-like fire trail in the
   direction the body is facing. After three booms the next one is **enhanced**:
   a bigger fireball and an area explosion that demolishes nearby buildings.
+- **Jump takeoff.** Pressing **F** from the ground tucks the body into a jump,
+  lifts off the spot, and leaves a cluster of blasts behind with the same fire,
+  smoke, sparks and layered sound as an impact explosion.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and
@@ -60,6 +63,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Strafe | `A` and `D`, only below 100 mph |
 | Charge | Hold `Space` while flying |
 | Launch | Release `Space` |
+| Jump into flight | `F` from the ground, leaving a blast cluster behind |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |

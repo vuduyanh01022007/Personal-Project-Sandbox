@@ -93,6 +93,10 @@ FlightConfig.GroundLaunchPitch = math.rad(18)
 -- Takeoff impulse.
 FlightConfig.LaunchForward = 28
 FlightConfig.LaunchUp = 44
+-- Pressing F lifts into a tuck jump and leaves a blast cluster behind.
+FlightConfig.TakeoffJumpSpeed = 95
+FlightConfig.TakeoffJumpDuration = 0.32
+FlightConfig.TakeoffJumpPoseDuration = 0.45
 -- Seconds of automatic climb after takeoff, so the landing probe cannot
 -- immediately cancel a launch from the ground.
 FlightConfig.TakeoffAssist = 0.45

@@ -33,6 +33,7 @@ local lastClusterAt: { [Model]: number } = {}
 local buildingHits: { [Model]: number } = {}
 local sonicBoomCounts: { [Player]: number } = {}
 local lastSonicBoomAt: { [Player]: number } = {}
+local lastTakeoffBlastAt: { [Player]: number } = {}
 local lastResetAt = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
 -- server cannot accumulate unbounded physics parts.
@@ -466,6 +467,49 @@ local function explodeBuildingSide(model: Model, part: BasePart, playerPosition:
 	end
 end
 
+-- F takeoff: a small cluster of blasts left behind the player. This is a
+-- visual show, not damage, so it does not shatter anything.
+local function onTakeoffBlastRequest(player: Player, position: any, direction: any)
+	if typeof(position) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+		return
+	end
+	local now = os.clock()
+	local last = lastTakeoffBlastAt[player]
+	if last and now - last < DestructionConfig.TakeoffBlastCooldown then
+		return
+	end
+	lastTakeoffBlastAt[player] = now
+
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (root.Position - position).Magnitude > 30 then
+		return
+	end
+
+	local behind = Vector3.new(direction.X, 0, direction.Z)
+	if behind.Magnitude < 0.01 then
+		behind = Vector3.new(0, 0, 1)
+	end
+	behind = behind.Unit
+	local lateral = Vector3.new(-behind.Z, 0, behind.X)
+	local rng = Random.new()
+
+	for _ = 1, DestructionConfig.TakeoffBlastCount do
+		local offset = behind * rng:NextNumber(1, DestructionConfig.TakeoffBlastBehind)
+			+ lateral * rng:NextNumber(-DestructionConfig.TakeoffBlastSpread, DestructionConfig.TakeoffBlastSpread) * 0.5
+		local scale = rng:NextNumber(0.7, 1.2)
+		blast(
+			position + offset + Vector3.new(0, DestructionConfig.TakeoffBlastRadius * 0.2, 0),
+			DestructionConfig.TakeoffBlastRadius * scale,
+			1.2 * scale
+		)
+	end
+	Net.fireAll(Net.Events.TakeoffBlast, position)
+end
+
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
 -- fires a visual-only blast. The ground tiles are anchored and huge, so this
 -- carves a crater decal over them rather than shattering the tile itself.
@@ -835,6 +879,7 @@ local function resetCity(player: Player)
 	table.clear(buildingHits)
 	table.clear(sonicBoomCounts)
 	table.clear(lastSonicBoomAt)
+	table.clear(lastTakeoffBlastAt)
 	groundSource = nil
 	for _, chunk in activeDebris do
 		if chunk.Parent then
@@ -869,12 +914,14 @@ function DestructionService.init(world: Instance)
 
 	Net.on(Net.Events.ResetCityRequest, resetCity)
 	Net.on(Net.Events.GroundCrashRequest, onGroundCrashRequest)
+	Net.on(Net.Events.TakeoffBlastRequest, onTakeoffBlastRequest)
 	Net.on(Net.Events.SonicBoom, onSonicBoom)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
 		lastGroundCrashAt[player] = nil
 		sonicBoomCounts[player] = nil
 		lastSonicBoomAt[player] = nil
+		lastTakeoffBlastAt[player] = nil
 	end)
 
 	-- Touched can be skipped at very high speed, so the same ground crash is

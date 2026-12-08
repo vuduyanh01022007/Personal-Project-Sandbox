@@ -72,6 +72,12 @@ DestructionConfig.ClusterCooldown = 1.2
 -- Repeated sonic-boom hits needed before the whole building collapses.
 DestructionConfig.ClusterHitsToCollapse = 3
 DestructionConfig.ClusterCollapseDelay = 0.35
+-- F takeoff leaves a cluster of blasts trailing behind the player.
+DestructionConfig.TakeoffBlastCount = 4
+DestructionConfig.TakeoffBlastRadius = 16
+DestructionConfig.TakeoffBlastSpread = 20
+DestructionConfig.TakeoffBlastBehind = 6
+DestructionConfig.TakeoffBlastCooldown = 1
 DestructionConfig.ClusterDebrisSmallShare = 0.7
 DestructionConfig.ClusterDebrisSmallMin = 1.2
 DestructionConfig.ClusterDebrisSmallMax = 3.2
