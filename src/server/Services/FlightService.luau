@@ -29,8 +29,6 @@ type FlightRecord = {
 
 local records: { [Player]: FlightRecord } = {}
 
-local SPEED_TOLERANCE = 1.12
-
 local function getRoot(player: Player): BasePart?
 	local character = player.Character
 	if not character then
@@ -99,6 +97,10 @@ local function setFlying(player: Player, flying: boolean)
 		record.LastPosition = root.Position
 		record.LastCheck = os.clock()
 	end
+
+	-- Everyone reconciles against this; duplicates are already suppressed
+	-- because onFlightRequest returns early when state is unchanged.
+	Net.fireAll(Net.Events.FlightState, player.UserId, flying)
 end
 
 local function onFlightRequest(player: Player, wanted: any)
@@ -126,11 +128,10 @@ local function onFlightRequest(player: Player, wanted: any)
 
 	if wanted then
 		local humanoid = getHumanoid(player)
-		if humanoid then
-			local state = humanoid:GetState()
-			if state == Enum.HumanoidStateType.Dead then
-				return
-			end
+		if not isAlive(player) or (humanoid and humanoid:GetState() == Enum.HumanoidStateType.Dead) then
+			-- Deny explicitly so a waiting client can clear its pending state.
+			Net.fireClient(player, Net.Events.FlightState, player.UserId, false)
+			return
 		end
 	end
 
@@ -166,14 +167,22 @@ local function guardMovement(dt: number)
 			continue
 		end
 
+		-- Instantaneous speed cap. The displacement check below catches
+		-- teleports, but without this a client could hold a speed just above
+		-- the cap and pass every averaged sample forever.
+		local velocity = root.AssemblyLinearVelocity
+		if velocity.Magnitude > FlightConfig.HardSpeedCap then
+			root.AssemblyLinearVelocity = velocity.Unit * FlightConfig.HardSpeedCap
+		end
+
 		local now = os.clock()
 		local elapsed = now - record.LastCheck
-		if elapsed < 0.12 then
+		if elapsed < FlightConfig.GuardInterval then
 			continue
 		end
 
 		local travelled = (root.Position - record.LastPosition).Magnitude
-		local allowed = FlightConfig.HardSpeedCap * SPEED_TOLERANCE * elapsed + 12
+		local allowed = FlightConfig.HardSpeedCap * FlightConfig.SpeedTolerance * elapsed + FlightConfig.GuardSlack
 
 		if travelled > allowed then
 			-- Put the character back where the server last accepted it and stop

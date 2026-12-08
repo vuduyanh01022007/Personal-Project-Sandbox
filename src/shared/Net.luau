@@ -17,6 +17,10 @@ local EVENTS: { [string]: string } = {
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
+
+	-- Server -> all clients: accepted flight-state transitions, so everyone
+	-- reconciles against the server's authority.
+	FlightState = "FlightState",
 }
 
 local FUNCTIONS: { [string]: string } = {
