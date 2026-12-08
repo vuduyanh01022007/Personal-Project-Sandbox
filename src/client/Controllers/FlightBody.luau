@@ -37,6 +37,8 @@ export type Signals = {
 	mach: number,
 	tilt: number,
 	cruiseSpeed: number,
+	-- Crash recoil weight, 0 to 1. Blends the Crash pose over the flight pose.
+	crash: number,
 	-- How far each arm stage is in, 0 to 1 (see FlightMath.stageWeights).
 	armsBack: number,
 	oneForward: number,
@@ -166,6 +168,10 @@ function FlightBody.attach(character: Model): Handle
 		local reach = poseAngles(BodyPoses.Reach, joint.name)
 		local airCharge = poseAngles(BodyPoses.AirCharge, joint.name)
 		local coil = poseAngles(BodyPoses.Charge, joint.name)
+		local crashPose = poseAngles(BodyPoses.Crash, joint.name)
+		-- A crash recoil overrides the flight pose so an impact never shows a
+		-- half-blended animation. It fades out over CrashPoseDuration.
+		local crashWeight = BodyMath.smooth(math.clamp(current.crash, 0, 1))
 
 		-- Crossed arms to arms back, then the arms the boom stages throw
 		-- forward (the right one first). A charge draws them back again.
@@ -179,7 +185,8 @@ function FlightBody.attach(character: Model): Handle
 			local value = BodyMath.lerp((hover :: any)[channel], (fly :: any)[channel], backWeight)
 			value = BodyMath.lerp(value, (reach :: any)[channel], reachWeight)
 			value = BodyMath.lerp(value, (airCharge :: any)[channel], airChargeWeight)
-			return BodyMath.lerp(value, (coil :: any)[channel], coilWeight)
+			value = BodyMath.lerp(value, (coil :: any)[channel], coilWeight)
+			return BodyMath.lerp(value, (crashPose :: any)[channel], crashWeight)
 		end
 		local flex = blend("flex")
 		local abduct = blend("abduct")
@@ -191,32 +198,35 @@ function FlightBody.attach(character: Model): Handle
 		local accel = rootPart.CFrame:VectorToObjectSpace(current.accel)
 		local kind = joint.kind
 		local flightShare = 1 - coilWeight
+		-- Reactions settle out while the crash pose plays, so the recoil reads
+		-- cleanly instead of fighting inertia from the sudden stop.
+		local reactionScale = 1 - crashWeight
 
 		if kind == "Neck" then
 			-- Lying along the path, the head must lift to keep the eyes on it.
-			flex -= flightShare * math.min(R.NeckExtensionShare * current.tilt, R.NeckExtensionMax)
-			flex += signedLimit(R.NeckInertia * accel.Z, R.NeckInertiaMax)
-			twist += signedLimit(R.NeckTurn * current.yawRate, R.NeckTurnMax)
-			flex -= 0.5 * R.Breath * math.sin(2 * math.pi * R.BreathFrequency * clock) * hoverWeight
+			flex -= reactionScale * flightShare * math.min(R.NeckExtensionShare * current.tilt, R.NeckExtensionMax)
+			flex += reactionScale * signedLimit(R.NeckInertia * accel.Z, R.NeckInertiaMax)
+			twist += reactionScale * signedLimit(R.NeckTurn * current.yawRate, R.NeckTurnMax)
+			flex -= reactionScale * 0.5 * R.Breath * math.sin(2 * math.pi * R.BreathFrequency * clock) * hoverWeight
 		elseif kind == "Waist" then
-			flex -= flightShare * math.min(R.WaistExtensionShare * current.tilt, R.WaistExtensionMax)
-			twist += signedLimit(R.WaistTurn * current.yawRate, R.WaistTurnMax)
-			flex += R.Breath * math.sin(2 * math.pi * R.BreathFrequency * clock) * hoverWeight
+			flex -= reactionScale * flightShare * math.min(R.WaistExtensionShare * current.tilt, R.WaistExtensionMax)
+			twist += reactionScale * signedLimit(R.WaistTurn * current.yawRate, R.WaistTurnMax)
+			flex += reactionScale * R.Breath * math.sin(2 * math.pi * R.BreathFrequency * clock) * hoverWeight
 		elseif kind == "Shoulder" then
-			flex += signedLimit(R.ShoulderInertia * accel.Z, R.ShoulderInertiaMax)
-			abduct += signedLimit(-joint.side * R.LateralInertia * accel.X, R.LateralInertiaMax)
+			flex += reactionScale * signedLimit(R.ShoulderInertia * accel.Z, R.ShoulderInertiaMax)
+			abduct += reactionScale * signedLimit(-joint.side * R.LateralInertia * accel.X, R.LateralInertiaMax)
 		elseif kind == "Hip" then
-			flex += signedLimit(R.HipInertia * accel.Z, R.HipInertiaMax)
-			abduct += signedLimit(-joint.side * R.LateralInertia * accel.X, R.LateralInertiaMax)
-			twist += signedLimit(R.HipTurn * current.yawRate, R.HipTurnMax)
+			flex += reactionScale * signedLimit(R.HipInertia * accel.Z, R.HipInertiaMax)
+			abduct += reactionScale * signedLimit(-joint.side * R.LateralInertia * accel.X, R.LateralInertiaMax)
+			twist += reactionScale * signedLimit(R.HipTurn * current.yawRate, R.HipTurnMax)
 		elseif kind == "Knee" then
-			flex *= 1 - R.DragKneeStraighten * dragWeight
+			flex *= 1 - reactionScale * R.DragKneeStraighten * dragWeight
 		elseif kind == "Ankle" then
-			flex += R.DragAnklePoint * dragWeight
+			flex += reactionScale * R.DragAnklePoint * dragWeight
 		end
 
 		-- Muscle tremor under a held charge.
-		local tremorWeight = math.max(coilWeight, airChargeShare)
+		local tremorWeight = math.max(coilWeight, airChargeShare) * reactionScale
 		if tremorWeight > 0 then
 			local amplitude = (R.TremorBase + R.TremorCharge * current.charge * current.charge) * tremorWeight
 			flex += amplitude * 2 * math.noise(clock * R.TremorFrequency, joint.seed, 0.5)
@@ -226,7 +236,7 @@ function FlightBody.attach(character: Model): Handle
 		local isLimb = kind == "Shoulder" or kind == "Elbow" or kind == "Hip" or kind == "Knee"
 		if isLimb and current.mach > 0.5 then
 			local boost = if current.mach >= 0.85 and current.mach <= 1.05 then R.BuffetTransonicBoost else 1
-			local amplitude = R.Buffet * current.mach * current.mach * boost
+			local amplitude = reactionScale * R.Buffet * current.mach * current.mach * boost
 			flex += amplitude * 2 * math.noise(clock * R.BuffetFrequency, joint.seed, 1.5)
 		end
 

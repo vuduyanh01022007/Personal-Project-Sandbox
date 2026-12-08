@@ -42,6 +42,8 @@ export type Signals = {
 	cruiseSpeed: number,
 	-- Degrees above level the body is steering, negative for a dive.
 	climb: number,
+	-- Crash recoil weight, 0 to 1 (unused by VFX, kept in the shared signals).
+	crash: number,
 }
 
 export type Handle = {

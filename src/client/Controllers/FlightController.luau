@@ -79,6 +79,8 @@ local crashShake = 0
 local crashGrace = 0
 local crashBounceTime = 0
 local crashBounceVelocity = Vector3.zero
+-- Drives the Crash body pose, 0 to 1, and fades out over CrashPoseDuration.
+local crashPose = 0
 
 -- Measured motion, smoothed, for the body and the effects.
 local previousVelocity = Vector3.zero
@@ -560,6 +562,7 @@ local function startFlight(fromGround: boolean)
 	crashGrace = 0
 	crashBounceTime = 0
 	crashBounceVelocity = Vector3.zero
+	crashPose = 0
 	dashElapsed = 0
 	boomPending = false
 	takeoffAssistActive = not fromGround
@@ -636,6 +639,7 @@ local function stopFlight(landed: boolean)
 	crashGrace = 0
 	crashBounceTime = 0
 	crashBounceVelocity = Vector3.zero
+	crashPose = 0
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -940,6 +944,7 @@ local function updateFlight(dt: number)
 
 	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
+	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
 
 	local lookDirection = camera.CFrame.LookVector
 	local keys = readKeys()
@@ -1040,6 +1045,7 @@ local function updateFlight(dt: number)
 		tilt = bodyTilt,
 		cruiseSpeed = FlightConfig.CruiseSpeed,
 		climb = climb,
+		crash = crashPose,
 		armsBack = armsBack,
 		oneForward = oneForward,
 		bothForward = bothForward,
@@ -1087,8 +1093,9 @@ local function updateFlight(dt: number)
 			Net.fireServer(Net.Events.GroundCrashRequest, root.Position, impactVelocity)
 			crashGrace = FlightConfig.CrashGrace
 			local horizontal = Vector3.new(impactVelocity.X, 0, impactVelocity.Z)
-			crashBounceVelocity = horizontal * 0.5 + Vector3.new(0, FlightConfig.CrashBounceUp, 0)
+			crashBounceVelocity = horizontal * FlightConfig.CrashBounceKeep + Vector3.new(0, FlightConfig.CrashBounceUp, 0)
 			crashBounceTime = FlightConfig.CrashBounceDuration
+			crashPose = 1
 			if humanoid then
 				humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 			end
@@ -1267,13 +1274,14 @@ function FlightController.start()
 		-- clears the wreckage instead of staying wedged against it.
 		local current = root.AssemblyLinearVelocity
 		local horizontal = Vector3.new(current.X, 0, current.Z)
-		local bounce = horizontal * 0.6 + away * FlightConfig.CrashBounceAway
+		local bounce = horizontal * FlightConfig.CrashBounceKeep + away * FlightConfig.CrashBounceAway
 		bounce += Vector3.new(0, FlightConfig.CrashBounceUp, 0)
 		if bounce.Magnitude > FlightConfig.CrashBounceMax then
 			bounce = bounce.Unit * FlightConfig.CrashBounceMax
 		end
 		crashBounceVelocity = bounce
 		crashBounceTime = FlightConfig.CrashBounceDuration
+		crashPose = 1
 		if humanoid then
 			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 		end
@@ -1286,6 +1294,7 @@ function FlightController.start()
 		crashGrace = 0
 		crashBounceTime = 0
 		crashBounceVelocity = Vector3.zero
+		crashPose = 0
 	end)
 end
 

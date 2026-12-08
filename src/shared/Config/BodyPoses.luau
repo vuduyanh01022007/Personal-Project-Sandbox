@@ -137,6 +137,27 @@ BodyPoses.Fly = {
 	["Left Hip"] = a(-12),
 } :: Pose
 
+-- Crash recoil: the body snaps back from an impact, arms thrown forward and
+-- legs forward to brace, so the avatar glides backward before recovering.
+BodyPoses.Crash = {
+	Neck = a(-10),
+	Waist = a(-16),
+	RightShoulder = a(72, 18),
+	LeftShoulder = a(72, 18),
+	RightElbow = a(42),
+	LeftElbow = a(42),
+	RightHip = a(26, 8),
+	LeftHip = a(26, 8),
+	RightKnee = a(34),
+	LeftKnee = a(34),
+	RightAnkle = a(-12),
+	LeftAnkle = a(-12),
+	["Right Shoulder"] = a(72),
+	["Left Shoulder"] = a(72),
+	["Right Hip"] = a(26),
+	["Left Hip"] = a(26),
+} :: Pose
+
 -- An arm thrown straight ahead like Superman: the second and third boom
 -- stages. Only the shoulders and elbows are listed.
 BodyPoses.Reach = {
