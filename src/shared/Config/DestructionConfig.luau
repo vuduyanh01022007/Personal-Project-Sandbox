@@ -12,10 +12,23 @@ DestructionConfig.CrashSpeed = 70
 DestructionConfig.CrashCooldown = 0.6
 -- How long pieces stay in the world before the engine cleans them up.
 DestructionConfig.DebrisLifetime = 12
--- A tall shaft is split into chunks no taller than this.
-DestructionConfig.ChunkHeight = 10
+-- Target edge length for a debris block. A part is split into a grid of cells
+-- about this size, so tall shafts break into many medium blocks instead of a
+-- few long slabs.
+DestructionConfig.ChunkSize = 12
+-- No axis is split into more than this many cells.
+DestructionConfig.MaxChunkDivisions = 12
 -- Hard cap on new debris per building, so a crash cannot flood the server.
-DestructionConfig.MaxChunks = 72
+DestructionConfig.MaxChunks = 160
+-- Every debris block burns for this many seconds, then the fire goes out.
+DestructionConfig.DebrisFireDuration = 5
+-- Fire size is derived from the block's largest edge, scaled and clamped here.
+DestructionConfig.DebrisFireSizeScale = 0.9
+DestructionConfig.DebrisFireSizeMin = 3
+DestructionConfig.DebrisFireSizeMax = 16
+DestructionConfig.DebrisFireHeat = 9
+DestructionConfig.DebrisFireColor = Color3.fromRGB(255, 132, 34)
+DestructionConfig.DebrisFireSecondary = Color3.fromRGB(255, 224, 120)
 -- Visual-only blast (no pressure, no damage).
 DestructionConfig.ExplosionRadius = 22
 DestructionConfig.ExplosionPositionLift = 2

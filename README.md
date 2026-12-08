@@ -31,8 +31,9 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Server authority** over who may fly, the speed cap, and ground movement
   restoration on landing.
 - **Crash destruction.** Fly into a tagged tower or the landmark above about
-  44 mph and it shatters into physics debris with a blast, camera shake, and
-  falling chunks. Debris is server-owned, capped, and cleaned up.
+  44 mph and it breaks into a grid of medium burning blocks with a blast,
+  camera shake, and falling debris. Debris is server-owned, capped, and
+  cleaned up.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and
@@ -161,10 +162,15 @@ Every tower floor, window band, crown, and the landmark is tagged
 sidewalks are explicitly `Destructible = false`.
 
 - **Crash.** A player who touches a tagged building while flying above
-  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) shatters it. Tall
-  shafts split into stacked chunks, each inherits a share of the impact
-  velocity, and a visual-only `Explosion` (zero pressure, no damage) sells the
-  hit. Nearby clients get a short camera shake.
+  `DestructionConfig.CrashSpeed` (70 studs/s, about 44 mph) shatters it. Each
+  structural part is split into a grid of medium blocks (about
+  `ChunkSize` studs on an edge) instead of a few long slabs. Blocks inherit a
+  share of the impact velocity, every block catches fire, and a visual-only
+  `Explosion` (zero pressure, no damage) sells the hit. Nearby clients get a
+  short camera shake.
+- **Burning debris.** Each block carries a `Fire` that goes out after
+  `DebrisFireDuration` seconds, so the wreckage burns and then smoulders while
+  the pieces finish falling.
 - **Ground.** A dive into the road or land above `GroundCrashSpeed` with at
   least `GroundCrashDownSpeed` downward speed blows a crater decal, throws
   ground-coloured chunks, and fires the same visual blast. The impact is
@@ -175,7 +181,7 @@ sidewalks are explicitly `Destructible = false`.
   diving. Both fade in past `ClimbTrailStart` / `DiveTrailStart` degrees and
   scale with speed.
 - **Debris.** Pieces are server-owned, non-query, and removed after 12 s. A
-  global cap of 240 active chunks culls the oldest so a long session cannot
+  global cap of 320 active blocks culls the oldest so a long session cannot
   flood the server.
 - **Reset.** **RESET CITY** or `R` asks the server to rebuild the deterministic
   city, clear debris, craters and crash cooldowns, stop every player's flight,

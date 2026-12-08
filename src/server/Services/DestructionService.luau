@@ -34,7 +34,7 @@ local lastResetAt = 0
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
 local activeCraters: { BasePart } = {}
-local MAX_ACTIVE_DEBRIS = 240
+local MAX_ACTIVE_DEBRIS = 320
 
 local function buildingFor(part: BasePart): Model?
 	local current: Instance? = part
@@ -83,6 +83,22 @@ local function makeChunk(
 	chunk.BottomSurface = Enum.SurfaceType.Smooth
 	chunk.Parent = parent
 
+	-- Every block burns on the way down. The Fire instance is removed after
+	-- DebrisFireDuration, which puts it out without touching the block.
+	local largest = math.max(size.X, size.Y, size.Z)
+	local fire = Instance.new("Fire")
+	fire.Name = "DebrisFire"
+	fire.Size = math.clamp(
+		largest * DestructionConfig.DebrisFireSizeScale,
+		DestructionConfig.DebrisFireSizeMin,
+		DestructionConfig.DebrisFireSizeMax
+	)
+	fire.Heat = DestructionConfig.DebrisFireHeat * rng:NextNumber(0.85, 1.15)
+	fire.Color = DestructionConfig.DebrisFireColor
+	fire.SecondaryColor = DestructionConfig.DebrisFireSecondary
+	fire.Parent = chunk
+	Debris:AddItem(fire, DestructionConfig.DebrisFireDuration)
+
 	local outward = cframe.Position - hitPosition
 	if outward.Magnitude < 1 then
 		outward = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0, 1), rng:NextNumber(-1, 1))
@@ -113,6 +129,32 @@ local function makeChunk(
 	return chunk
 end
 
+-- Fit a grid of cells into the remaining per-building budget. Divisions are
+-- scaled down together so the blocks stay roughly cubic instead of becoming
+-- long slabs.
+local function fitDivisions(divX: number, divY: number, divZ: number, budget: number): (number, number, number)
+	local total = divX * divY * divZ
+	if total <= budget then
+		return divX, divY, divZ
+	end
+	local scale = (budget / total) ^ (1 / 3)
+	divX = math.max(1, math.floor(divX * scale))
+	divY = math.max(1, math.floor(divY * scale))
+	divZ = math.max(1, math.floor(divZ * scale))
+	while divX * divY * divZ > budget do
+		if divX >= divY and divX >= divZ and divX > 1 then
+			divX -= 1
+		elseif divY >= divZ and divY > 1 then
+			divY -= 1
+		elseif divZ > 1 then
+			divZ -= 1
+		else
+			break
+		end
+	end
+	return divX, divY, divZ
+end
+
 local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vector3)
 	if destroyed[model] then
 		return
@@ -131,26 +173,40 @@ local function shatter(model: Model, hitPosition: Vector3, playerVelocity: Vecto
 			continue
 		end
 		local part = descendant
-		local structural = part:GetAttribute("Destructible") ~= false
-		local chunkCount = 1
-		if structural and part.Size.Y > DestructionConfig.ChunkHeight then
-			chunkCount = math.clamp(math.floor(part.Size.Y / DestructionConfig.ChunkHeight), 2, 6)
+		-- Thin decorations (window bands, mullions, roof units) are skipped so
+		-- the block budget goes to the structure that reads as the collapse.
+		if not part.CanCollide or part:GetAttribute("Destructible") == false then
+			continue
 		end
-		chunkCount = math.min(chunkCount, remaining)
-		remaining -= chunkCount
-
-		local chunkHeight = part.Size.Y / chunkCount
-		for index = 1, chunkCount do
-			local offsetY = -part.Size.Y * 0.5 + (index - 0.5) * chunkHeight
-			makeChunk(
-				folder,
-				part,
-				Vector3.new(part.Size.X, chunkHeight, part.Size.Z),
-				part.CFrame * CFrame.new(0, offsetY, 0),
-				hitPosition,
-				playerVelocity,
-				rng
-			)
+		local target = DestructionConfig.ChunkSize
+		local divX = math.clamp(math.round(part.Size.X / target), 1, DestructionConfig.MaxChunkDivisions)
+		local divY = math.clamp(math.round(part.Size.Y / target), 1, DestructionConfig.MaxChunkDivisions)
+		local divZ = math.clamp(math.round(part.Size.Z / target), 1, DestructionConfig.MaxChunkDivisions)
+		divX, divY, divZ = fitDivisions(divX, divY, divZ, remaining)
+		local chunkSize = Vector3.new(part.Size.X / divX, part.Size.Y / divY, part.Size.Z / divZ)
+		for ix = 1, divX do
+			for iy = 1, divY do
+				for iz = 1, divZ do
+					if remaining <= 0 then
+						break
+					end
+					remaining -= 1
+					local offset = Vector3.new(
+						(ix - (divX + 1) / 2) * chunkSize.X,
+						(iy - (divY + 1) / 2) * chunkSize.Y,
+						(iz - (divZ + 1) / 2) * chunkSize.Z
+					)
+					makeChunk(
+						folder,
+						part,
+						chunkSize,
+						part.CFrame * CFrame.new(offset),
+						hitPosition,
+						playerVelocity,
+						rng
+					)
+				end
+			end
 		end
 	end
 
