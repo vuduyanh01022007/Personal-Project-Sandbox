@@ -308,10 +308,11 @@ local maxExtent = 0
 local cityExtent = 0
 for _, part in parts do
 	local p = part.Position
-	if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
-		nonFinite += 1
-	end
-	if p.Y == math.huge or p.Y == -math.huge then
+	local finite = p.X == p.X and p.Y == p.Y and p.Z == p.Z
+		and p.X ~= math.huge and p.X ~= -math.huge
+		and p.Y ~= math.huge and p.Y ~= -math.huge
+		and p.Z ~= math.huge and p.Z ~= -math.huge
+	if not finite then
 		nonFinite += 1
 	end
 	maxY = math.max(maxY, p.Y)
@@ -367,6 +368,7 @@ check("street trees are planted", trees > 20, `{trees} trees`)
 -- extend well past it. Roblox caps a single part at 2048 studs, so this also
 -- catches an untiled baseplate that physics would reject in Studio.
 local groundTiles = 0
+local oversizedGround = 0
 local groundReach = 0
 for _, part in parts do
 	if part.Name == "Ground" then
@@ -378,11 +380,12 @@ for _, part in parts do
 			math.abs(part.Position.Z) + size.Z * 0.5
 		)
 		if size.X > 2048 or size.Z > 2048 then
-			nonFinite += 1
+			oversizedGround += 1
 		end
 	end
 end
 check("ground is tiled, not one oversized part", groundTiles > 1, `{groundTiles} tiles`)
+check("no ground tile exceeds the Roblox size cap", oversizedGround == 0, `{oversizedGround} oversized tiles`)
 check("ground reaches well past the city", groundReach > 4000, `reach {groundReach}`)
 
 -- Determinism: the same seed must produce the same world every server start.
