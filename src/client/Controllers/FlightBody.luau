@@ -392,26 +392,26 @@ function FlightBody.attach(character: Model): Handle
 			local hip = knee * R.LandHipShare
 			landingPose = {
 				Waist = { flex = knee * R.LandWaistShare, abduct = 0, twist = 0 },
-				Neck = { flex = -knee * 0.15, abduct = 0, twist = 0 },
-				RightShoulder = { flex = 20, abduct = R.LandArmAbduct, twist = 0 },
-				LeftShoulder = { flex = 20, abduct = R.LandArmAbduct, twist = 0 },
-				RightElbow = { flex = 30, abduct = 0, twist = 0 },
-				LeftElbow = { flex = 30, abduct = 0, twist = 0 },
-				RightHip = { flex = hip, abduct = 4, twist = 0 },
-				LeftHip = { flex = hip, abduct = 4, twist = 0 },
+				Neck = { flex = -knee * R.LandNeckShare, abduct = 0, twist = 0 },
+				RightShoulder = { flex = R.LandArmFlex, abduct = R.LandArmAbduct, twist = 0 },
+				LeftShoulder = { flex = R.LandArmFlex, abduct = R.LandArmAbduct, twist = 0 },
+				RightElbow = { flex = R.LandElbowFlex, abduct = 0, twist = 0 },
+				LeftElbow = { flex = R.LandElbowFlex, abduct = 0, twist = 0 },
+				RightHip = { flex = hip, abduct = R.LandHipAbduct, twist = 0 },
+				LeftHip = { flex = hip, abduct = R.LandHipAbduct, twist = 0 },
 				RightKnee = { flex = knee, abduct = 0, twist = 0 },
 				LeftKnee = { flex = knee, abduct = 0, twist = 0 },
-				RightAnkle = { flex = -knee * 0.3, abduct = 0, twist = 0 },
-				LeftAnkle = { flex = -knee * 0.3, abduct = 0, twist = 0 },
-				["Right Shoulder"] = { flex = 20, abduct = 0, twist = 0 },
-				["Left Shoulder"] = { flex = 20, abduct = 0, twist = 0 },
+				RightAnkle = { flex = -knee * R.LandAnkleShare, abduct = 0, twist = 0 },
+				LeftAnkle = { flex = -knee * R.LandAnkleShare, abduct = 0, twist = 0 },
+				["Right Shoulder"] = { flex = R.LandArmFlex, abduct = 0, twist = 0 },
+				["Left Shoulder"] = { flex = R.LandArmFlex, abduct = 0, twist = 0 },
 				["Right Hip"] = { flex = hip, abduct = 0, twist = 0 },
 				["Left Hip"] = { flex = hip, abduct = 0, twist = 0 },
 			}
 			-- The impact itself drives the knees into the bend.
 			for _, joint in joints do
 				if joint.kind == "Knee" then
-					joint.flex.velocity += knee * 8
+					joint.flex.velocity += knee * R.LandKneeImpulseGain
 				end
 			end
 			landing = true
