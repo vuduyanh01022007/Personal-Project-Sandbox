@@ -904,16 +904,20 @@ function DestructionService.init(world: Instance)
 			if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
 				continue
 			end
-			if not boomImpactAllowed(player, velocity) then
-				continue
-			end
 			local now = os.clock()
 			local last = lastGroundCrashAt[player]
 			if last and now - last < DestructionConfig.GroundCrashCooldown then
 				continue
 			end
 			lastGroundCrashAt[player] = now
-			groundExplosion(source, Vector3.new(root.Position.X, groundTop, root.Position.Z), velocity)
+			local hitPosition = Vector3.new(root.Position.X, groundTop, root.Position.Z)
+			if not boomImpactAllowed(player, velocity) then
+				-- Still send the bump so the client recoils backward, even
+				-- though no explosion is allowed.
+				Net.fireAll(Net.Events.CityCrash, hitPosition, 0.7, "bump")
+				continue
+			end
+			groundExplosion(source, hitPosition, velocity)
 		end
 	end)
 end

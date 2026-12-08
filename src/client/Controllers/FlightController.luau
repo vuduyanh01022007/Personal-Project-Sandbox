@@ -1104,8 +1104,24 @@ local function updateFlight(dt: number)
 			-- handing the body back to the ground controller.
 			Net.fireServer(Net.Events.GroundCrashRequest, root.Position, impactVelocity)
 			crashGrace = FlightConfig.CrashGrace
+			-- Mirror a building hit: keep a little forward momentum, then push
+			-- backward and up so the avatar glides away from the crater.
 			local horizontal = Vector3.new(impactVelocity.X, 0, impactVelocity.Z)
-			crashBounceVelocity = horizontal * FlightConfig.CrashBounceKeep + Vector3.new(0, FlightConfig.CrashBounceUp, 0)
+			local heading = horizontal
+			if heading.Magnitude < 0.01 then
+				heading = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+			end
+			if heading.Magnitude < 0.01 then
+				heading = Vector3.new(0, 0, -1)
+			end
+			heading = heading.Unit
+			local bounce = horizontal * FlightConfig.CrashBounceKeep
+				- heading * FlightConfig.CrashBounceAway
+				+ Vector3.new(0, FlightConfig.CrashBounceUp, 0)
+			if bounce.Magnitude > FlightConfig.CrashBounceMax then
+				bounce = bounce.Unit * FlightConfig.CrashBounceMax
+			end
+			crashBounceVelocity = bounce
 			crashBounceTime = FlightConfig.CrashBounceDuration
 			crashPose = 1
 			if humanoid then
@@ -1255,7 +1271,7 @@ function FlightController.start()
 		if typeof(magnitude) == "number" then
 			crashShake = math.max(crashShake, math.clamp(magnitude, 0, 4))
 		end
-		if typeof(position) == "Vector3" then
+		if typeof(position) == "Vector3" and kind ~= "bump" then
 			FlightVfx.explode(position, magnitude, kind or "building", FlightConfig.Vfx)
 		end
 		if typeof(position) ~= "Vector3" or not flying or not root then
@@ -1265,16 +1281,26 @@ function FlightController.start()
 			return
 		end
 
-		-- Refresh the grace window first. If the player is already recovering,
-		-- the landing check is already paused and one bounce is enough.
+		-- Refresh the grace window first. Building clusters can fire several
+		-- events, but a ground impact should always get its own recoil.
+		local isGround = kind == "ground"
 		local recovering = crashGrace > 0
 		crashGrace = math.max(crashGrace, FlightConfig.CrashGrace)
-		if recovering then
+		if recovering and not isGround then
 			return
 		end
 
 		local away = root.Position - position
 		away = Vector3.new(away.X, 0, away.Z)
+		if isGround then
+			-- A ground hit is directly below, so push opposite the travel
+			-- direction instead of relying on the offset from the hit point.
+			local travel = root.AssemblyLinearVelocity
+			local horizontal = Vector3.new(travel.X, 0, travel.Z)
+			if horizontal.Magnitude > 1 then
+				away = -horizontal.Unit
+			end
+		end
 		if away.Magnitude < 0.01 then
 			local look = camera.CFrame.LookVector
 			away = Vector3.new(-look.X, 0, -look.Z)

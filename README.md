@@ -198,7 +198,8 @@ sidewalks are explicitly `Destructible = false`.
 - **Crash recovery.** A crash no longer ends flight. The body snaps into a
   recoil pose, glides backward a little, and landing checks pause for
   `FlightConfig.CrashGrace`; control then resumes, including after a ground
-  dive.
+  dive. Ground impacts use the same backward recoil as building hits, pushing
+  opposite the travel direction rather than away from the hit point.
 - **Ground.** A sonic-boom dive into the road or land above `GroundCrashSpeed`
   with at least `GroundCrashDownSpeed` downward speed blows a crater decal,
   throws ground-coloured chunks, and fires the same visual blast. Without a
