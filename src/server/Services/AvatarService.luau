@@ -36,6 +36,9 @@ local BODY_COLOR_FIELDS = {
 -- Studio session that is not signed in.
 local FALLBACK_SKIN = Color3.fromRGB(234, 184, 146)
 
+-- Transient load failures are retried with a linear backoff.
+local LOAD_ATTEMPTS = 3
+
 local function buildDescription(userId: number): HumanoidDescription
 	local ok, fetched = pcall(function()
 		return Players:GetHumanoidDescriptionFromUserId(userId)
@@ -89,9 +92,31 @@ local function watchCharacter(player: Player, character: Model)
 	end
 end
 
+local function hasUsableCharacter(player: Player): boolean
+	local character = player.Character
+	return character ~= nil and character:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
 spawnCharacter = function(player: Player)
-	local description = buildDescription(player.UserId)
-	player:LoadCharacterWithHumanoidDescriptionAsync(description)
+	task.spawn(function()
+		local description = buildDescription(player.UserId)
+		for attempt = 1, LOAD_ATTEMPTS do
+			if not player.Parent then
+				return
+			end
+			if hasUsableCharacter(player) then
+				return
+			end
+			local ok = pcall(function()
+				player:LoadCharacterWithHumanoidDescriptionAsync(description)
+			end)
+			if ok and hasUsableCharacter(player) then
+				return
+			end
+			task.wait(attempt)
+		end
+		warn(`[AvatarService] character load failed for {player.Name} after {LOAD_ATTEMPTS} attempts`)
+	end)
 end
 
 local function onPlayerAdded(player: Player)
