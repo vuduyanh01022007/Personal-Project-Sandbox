@@ -132,6 +132,9 @@ DestructionConfig.GroundExplosionRadius = 26
 DestructionConfig.AsteroidCooldown = 12
 DestructionConfig.AsteroidMinSize = 24
 DestructionConfig.AsteroidMaxSize = 64
+-- Dark grey rock, built from a core and several lumpy welded chunks.
+DestructionConfig.AsteroidColor = Color3.fromRGB(68, 71, 76)
+DestructionConfig.AsteroidLumpCount = 9
 -- How high above the target the rock appears, how far past the target it
 -- starts so it arcs into view from the sky, and how long it takes to fall.
 DestructionConfig.AsteroidSpawnHeight = 560

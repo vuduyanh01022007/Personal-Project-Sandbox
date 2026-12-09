@@ -40,10 +40,11 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Jump takeoff.** Pressing **F** from the ground tucks the body into a jump,
   lifts off the spot, and leaves a cluster of blasts behind with the same fire,
   smoke, sparks and layered sound as an impact explosion.
-- **Asteroid strike.** Pressing **V** calls a randomly sized asteroid out of the
-  sky onto the point you are looking at. It falls with a burning meteor trail
-  and a light, then flattens every building in its blast radius, carves a crater
-  and throws boulders. The bigger the rock, the wider the destruction.
+- **Asteroid strike.** Pressing **V** calls a randomly sized dark-grey boulder
+  out of the sky onto the point you are looking at. It falls with a burning
+  meteor trail and a light, then flattens every building in its blast radius,
+  carves a crater and throws boulders. The bigger the rock, the wider the
+  destruction.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and

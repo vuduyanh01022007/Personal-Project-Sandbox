@@ -39,7 +39,7 @@ local lastAsteroidAt: { [Player]: number } = {}
 local lastResetAt = 0
 -- Falling rocks. Destroyed on a city reset so an old strike cannot land in
 -- the rebuilt city.
-local activeAsteroids: { BasePart } = {}
+local activeAsteroids: { Model } = {}
 -- Bumped on every reset. A rock spawned before the bump is cancelled.
 local cityGeneration = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
@@ -661,22 +661,64 @@ local function spawnAsteroid(target: Vector3, from: Vector3)
 		+ side * rng:NextNumber(-DestructionConfig.AsteroidDrift, DestructionConfig.AsteroidDrift)
 		+ Vector3.new(0, DestructionConfig.AsteroidSpawnHeight, 0)
 
-	local asteroid = Instance.new("Part")
-	asteroid.Name = "Asteroid"
-	asteroid.Shape = Enum.PartType.Ball
-	asteroid.Size = Vector3.new(
-		size,
-		size * rng:NextNumber(0.82, 1.15),
-		size * rng:NextNumber(0.82, 1.15)
+	local boulder = Instance.new("Model")
+	boulder.Name = "Asteroid"
+
+	local core = Instance.new("Part")
+	core.Name = "BoulderCore"
+	core.Shape = if rng:NextNumber() < 0.5 then Enum.PartType.Ball else Enum.PartType.Block
+	core.Size = Vector3.new(
+		size * rng:NextNumber(0.85, 1.1),
+		size * rng:NextNumber(0.78, 1.12),
+		size * rng:NextNumber(0.85, 1.1)
 	)
-	asteroid.CFrame = CFrame.new(spawn)
-	asteroid.Anchored = true
-	asteroid.CanCollide = false
-	asteroid.CanTouch = false
-	asteroid.CanQuery = false
-	asteroid.Material = Enum.Material.Slate
-	asteroid.Color = Color3.fromRGB(46, 41, 38)
-	asteroid.Parent = Workspace
+	core.CFrame = CFrame.new(spawn)
+		* CFrame.Angles(rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2))
+	core.Anchored = true
+	core.CanCollide = false
+	core.CanTouch = false
+	core.CanQuery = false
+	core.Material = Enum.Material.Slate
+	core.Color = DestructionConfig.AsteroidColor
+	core.Parent = boulder
+
+	-- Overlapping lumps break the sphere silhouette into a rough boulder. They
+	-- are welded to the anchored core, so the fall tween carries the whole rock.
+	for _ = 1, DestructionConfig.AsteroidLumpCount do
+		local lump = Instance.new("Part")
+		lump.Name = "BoulderLump"
+		lump.Shape = if rng:NextNumber() < 0.5 then Enum.PartType.Ball else Enum.PartType.Block
+		local lumpSize = size * rng:NextNumber(0.28, 0.62)
+		lump.Size = Vector3.new(
+			lumpSize,
+			lumpSize * rng:NextNumber(0.62, 1.05),
+			lumpSize * rng:NextNumber(0.62, 1.05)
+		)
+		local offset = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.8, 0.9), rng:NextNumber(-1, 1))
+		if offset.Magnitude < 0.01 then
+			offset = Vector3.new(1, 0, 0)
+		end
+		offset = offset.Unit * size * rng:NextNumber(0.28, 0.46)
+		lump.CFrame = core.CFrame
+			* CFrame.new(offset)
+			* CFrame.Angles(rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2))
+		lump.Anchored = false
+		lump.Massless = true
+		lump.CanCollide = false
+		lump.CanTouch = false
+		lump.CanQuery = false
+		lump.Material = Enum.Material.Slate
+		-- Vary each lump a shade darker so the rock has depth.
+		lump.Color = DestructionConfig.AsteroidColor:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.18))
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = core
+		weld.Part1 = lump
+		weld.Parent = lump
+		lump.Parent = boulder
+	end
+
+	boulder.PrimaryPart = core
+	boulder.Parent = Workspace
 
 	local fire = Instance.new("Fire")
 	fire.Name = "AsteroidFire"
@@ -684,20 +726,20 @@ local function spawnAsteroid(target: Vector3, from: Vector3)
 	fire.Heat = 14
 	fire.Color = Color3.fromRGB(255, 140, 48)
 	fire.SecondaryColor = Color3.fromRGB(255, 232, 150)
-	fire.Parent = asteroid
+	fire.Parent = core
 
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 150, 60)
 	light.Brightness = 8
 	light.Range = size * 2.6
-	light.Parent = asteroid
+	light.Parent = core
 
 	local top = Instance.new("Attachment")
 	top.Position = Vector3.new(0, size * 0.45, 0)
-	top.Parent = asteroid
+	top.Parent = core
 	local bottom = Instance.new("Attachment")
 	bottom.Position = Vector3.new(0, -size * 0.45, 0)
-	bottom.Parent = asteroid
+	bottom.Parent = core
 	local trail = Instance.new("Trail")
 	trail.Attachment0 = top
 	trail.Attachment1 = bottom
@@ -718,12 +760,12 @@ local function spawnAsteroid(target: Vector3, from: Vector3)
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
 	})
 	trail.LightEmission = 1
-	trail.Parent = asteroid
+	trail.Parent = core
 
-	table.insert(activeAsteroids, asteroid)
+	table.insert(activeAsteroids, boulder)
 	local generation = cityGeneration
 	local fall = TweenService:Create(
-		asteroid,
+		core,
 		TweenInfo.new(DestructionConfig.AsteroidFallTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 		{
 			CFrame = CFrame.new(target)
@@ -732,12 +774,12 @@ local function spawnAsteroid(target: Vector3, from: Vector3)
 	)
 	fall:Play()
 	fall.Completed:Once(function()
-		if not asteroid.Parent then
+		if not boulder.Parent then
 			return
 		end
-		asteroid:Destroy()
+		boulder:Destroy()
 		for index = #activeAsteroids, 1, -1 do
-			if activeAsteroids[index] == asteroid then
+			if activeAsteroids[index] == boulder then
 				table.remove(activeAsteroids, index)
 			end
 		end
