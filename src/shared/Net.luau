@@ -23,6 +23,8 @@ local EVENTS: { [string]: string } = {
 	AsteroidRequest = "AsteroidRequest",
 	-- Client -> server: a sonic boom fired, with where and which way.
 	SonicBoom = "SonicBoom",
+	-- Server -> the caster: an asteroid request was accepted and is falling.
+	AsteroidAccepted = "AsteroidAccepted",
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
