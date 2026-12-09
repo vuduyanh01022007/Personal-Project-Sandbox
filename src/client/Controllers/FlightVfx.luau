@@ -795,8 +795,9 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			streak.part.Transparency = streak.startTransparency
 			streak.born = os.clock()
 			streak.active = true
-			return
+			return true
 		end
+		return false
 	end
 
 	local function updateStreaks(signals: Signals, dt: number)
@@ -819,9 +820,14 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 		end
 		local intensity = smooth((signals.speed - config.StreakMinSpeed) / (config.StreakMaxSpeed - config.StreakMinSpeed))
 		streakBudget += config.StreakRate * (0.15 + 0.85 * intensity) * dt
-		while streakBudget >= 1 do
-			streakBudget -= 1
-			spawnStreak(signals)
+		-- A long frame can bank more credits than the pool has slots; the
+		-- excess is dropped instead of scanning a full pool every frame.
+		local wanted = math.floor(streakBudget)
+		streakBudget -= wanted
+		for _ = 1, wanted do
+			if not spawnStreak(signals) then
+				break
+			end
 		end
 	end
 
