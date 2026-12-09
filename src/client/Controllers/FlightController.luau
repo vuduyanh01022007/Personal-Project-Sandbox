@@ -907,9 +907,6 @@ local function releaseCharge(direction: Vector3, ground: Ground)
 	boomStage = if outcome.kind == "boomTwo" then 2 else 1
 	travelDirection = direction
 	setState("Dash")
-	if outcome.boom then
-		boomCooldown = FlightConfig.SonicBoomCooldown
-	end
 	if body then
 		body.launch(outcome.speed)
 	end
@@ -991,6 +988,9 @@ local function updateState(dt: number, lookDirection: Vector3, keys: Keys, groun
 end
 
 local function fireSonicBoom(ground: Ground)
+	-- The cooldown is spent only once the dash actually crossed the barrier,
+	-- so a dash abandoned before the crossing costs nothing.
+	boomCooldown = FlightConfig.SonicBoomCooldown
 	boomFovTime = FlightConfig.BoomFovDuration
 	boomFovPunch = if boomStage == 2 then FlightConfig.BoomFovPunchTwo else FlightConfig.BoomFovPunch
 	boomStreak += 1
