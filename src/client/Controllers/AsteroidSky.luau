@@ -38,6 +38,30 @@ local CLEAR_COVER = 0.28
 local CLEAR_DENSITY = 0.34
 local STORM_ATMOSPHERE = "AsteroidStormAtmosphere"
 local STORM_CORRECTION = "AsteroidStormCorrection"
+-- The storm layers finish at their full strength; they start neutral and fade
+-- in and out so the sky never snaps between looks.
+local STORM_ATMOSPHERE_DENSITY = 0.34
+local STORM_ATMOSPHERE_HAZE = 3.2
+local STORM_ATMOSPHERE_GLARE = 0.15
+local STORM_CORRECTION_BRIGHTNESS = 0.02
+local STORM_CORRECTION_CONTRAST = 0.12
+local STORM_CORRECTION_SATURATION = -0.25
+local STORM_CORRECTION_TINT = Color3.fromRGB(255, 165, 145)
+local RESTORE_TIME = 4.5
+local NEUTRAL_ATMOSPHERE = Color3.fromRGB(255, 255, 255)
+local STORM_ATMOSPHERE_VALUES = {
+	Color = Color3.fromRGB(150, 42, 30),
+	Decay = Color3.fromRGB(64, 16, 10),
+	Density = STORM_ATMOSPHERE_DENSITY,
+	Glare = STORM_ATMOSPHERE_GLARE,
+	Haze = STORM_ATMOSPHERE_HAZE,
+}
+local STORM_CORRECTION_VALUES = {
+	Brightness = STORM_CORRECTION_BRIGHTNESS,
+	Contrast = STORM_CORRECTION_CONTRAST,
+	Saturation = STORM_CORRECTION_SATURATION,
+	TintColor = STORM_CORRECTION_TINT,
+}
 
 local AsteroidSky = {}
 
@@ -78,21 +102,21 @@ local function ensureStorm()
 	if not stormAtmosphere or not stormAtmosphere.Parent then
 		local atmosphere = Instance.new("Atmosphere")
 		atmosphere.Name = STORM_ATMOSPHERE
-		atmosphere.Color = Color3.fromRGB(150, 42, 30)
-		atmosphere.Decay = Color3.fromRGB(64, 16, 10)
-		atmosphere.Density = 0.34
-		atmosphere.Glare = 0.15
-		atmosphere.Haze = 3.2
+		atmosphere.Color = Color3.fromRGB(255, 255, 255)
+		atmosphere.Decay = Color3.fromRGB(255, 255, 255)
+		atmosphere.Density = 0
+		atmosphere.Glare = 0
+		atmosphere.Haze = 0
 		atmosphere.Parent = Lighting
 		stormAtmosphere = atmosphere
 	end
 	if not stormCorrection or not stormCorrection.Parent then
 		local correction = Instance.new("ColorCorrectionEffect")
 		correction.Name = STORM_CORRECTION
-		correction.Brightness = 0.02
-		correction.Contrast = 0.12
-		correction.Saturation = -0.25
-		correction.TintColor = Color3.fromRGB(255, 165, 145)
+		correction.Brightness = 0
+		correction.Contrast = 0
+		correction.Saturation = 0
+		correction.TintColor = Color3.new(1, 1, 1)
 		correction.Parent = Lighting
 		stormCorrection = correction
 	end
@@ -128,31 +152,55 @@ function AsteroidSky.warn(duration: number)
 	local cloudCover = if clouds then clouds.Cover else CLEAR_COVER
 	local cloudDensity = if clouds then clouds.Density else CLEAR_DENSITY
 	if clouds then
-		TweenService:Create(clouds, baseTweenInfo(0.6), {
+		TweenService:Create(clouds, baseTweenInfo(1.1), {
 			Color = STORM_CLOUD,
 			Cover = STORM_COVER,
 			Density = STORM_DENSITY,
 		}):Play()
 	end
 
-	TweenService:Create(Lighting, baseTweenInfo(0.7), STORM):Play()
+	TweenService:Create(Lighting, baseTweenInfo(1.2), STORM):Play()
+	if stormAtmosphere then
+		TweenService:Create(stormAtmosphere, baseTweenInfo(1.2), STORM_ATMOSPHERE_VALUES):Play()
+	end
+	if stormCorrection then
+		TweenService:Create(stormCorrection, baseTweenInfo(1.2), STORM_CORRECTION_VALUES):Play()
+	end
 
 	local restore: Base = baseLighting or STORM
-	-- After the rock has fallen and the storm has lingered, restore the sky.
+	-- After the rock has fallen and the storm has lingered, fade everything
+	-- back over a few seconds so the red sky lifts instead of snapping.
 	task.delay(math.max(duration, 0.5), function()
 		active -= 1
 		if active > 0 or token ~= generation then
 			return
 		end
-		TweenService:Create(Lighting, baseTweenInfo(1.6), restore):Play()
+		TweenService:Create(Lighting, baseTweenInfo(RESTORE_TIME), restore):Play()
 		if clouds and clouds.Parent then
-			TweenService:Create(clouds, baseTweenInfo(1.6), {
+			TweenService:Create(clouds, baseTweenInfo(RESTORE_TIME), {
 				Color = cloudColor,
 				Cover = cloudCover,
 				Density = cloudDensity,
 			}):Play()
 		end
-		task.delay(1.7, function()
+		if stormAtmosphere then
+			TweenService:Create(stormAtmosphere, baseTweenInfo(RESTORE_TIME), {
+				Color = NEUTRAL_ATMOSPHERE,
+				Decay = NEUTRAL_ATMOSPHERE,
+				Density = 0,
+				Glare = 0,
+				Haze = 0,
+			}):Play()
+		end
+		if stormCorrection then
+			TweenService:Create(stormCorrection, baseTweenInfo(RESTORE_TIME), {
+				Brightness = 0,
+				Contrast = 0,
+				Saturation = 0,
+				TintColor = Color3.new(1, 1, 1),
+			}):Play()
+		end
+		task.delay(RESTORE_TIME + 0.1, function()
 			if token ~= generation then
 				return
 			end
@@ -177,8 +225,8 @@ function AsteroidSky.reset()
 	generation += 1
 	stormActive = false
 	baseLighting = nil
-	clearStorm()
-	TweenService:Create(Lighting, baseTweenInfo(1.2), restore):Play()
+	TweenService:Create(Lighting, baseTweenInfo(RESTORE_TIME), restore):Play()
+	task.delay(RESTORE_TIME, clearStorm)
 end
 
 return AsteroidSky

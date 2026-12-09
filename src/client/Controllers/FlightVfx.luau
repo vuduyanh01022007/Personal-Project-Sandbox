@@ -468,28 +468,39 @@ end
 -- The warning spark: a bright point high above the target and a thin pillar
 -- of light down to it, so players know exactly where the rock will land.
 function FlightVfx.asteroidIncoming(sparkPosition: Vector3, markPosition: Vector3, size: number, config: Config)
-	local sparkSize = 8 + size * 0.12
+	local sparkSize = 12 + size * 0.15
 
 	local spark = makePart(workspace, "AsteroidSpark", Vector3.new(sparkSize, sparkSize, sparkSize))
 	spark.Shape = Enum.PartType.Ball
 	spark.Material = Enum.Material.Neon
-	spark.Color = Color3.fromRGB(255, 236, 180)
-	spark.Transparency = 0.05
+	spark.Color = Color3.fromRGB(255, 252, 240)
+	spark.Transparency = 0
 	spark.CFrame = CFrame.new(sparkPosition)
 	spark.CanCollide = false
 	spark.CanQuery = false
 	spark.CanTouch = false
 
+	-- A soft outer halo turns the point into a visible bloom in the dark sky.
+	local halo = makePart(workspace, "AsteroidSparkHalo", Vector3.new(sparkSize * 1.25, sparkSize * 1.25, sparkSize * 1.25))
+	halo.Shape = Enum.PartType.Ball
+	halo.Material = Enum.Material.Neon
+	halo.Color = Color3.fromRGB(255, 176, 90)
+	halo.Transparency = 0.32
+	halo.CFrame = CFrame.new(sparkPosition)
+	halo.CanCollide = false
+	halo.CanQuery = false
+	halo.CanTouch = false
+
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 190, 120)
-	light.Brightness = 42
-	light.Range = 220 + size * 3
+	light.Color = Color3.fromRGB(255, 226, 160)
+	light.Brightness = 250
+	light.Range = 500 + size * 4
 	light.Parent = spark
 
 	-- A screen-space flash makes the spark visible even through buildings.
 	local flash = Instance.new("BillboardGui")
 	flash.Name = "AsteroidSparkMark"
-	flash.Size = UDim2.fromOffset(120, 120)
+	flash.Size = UDim2.fromOffset(260, 260)
 	flash.AlwaysOnTop = true
 	flash.LightInfluence = 0
 	flash.MaxDistance = 5000
@@ -503,17 +514,22 @@ function FlightVfx.asteroidIncoming(sparkPosition: Vector3, markPosition: Vector
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = dot
-	TweenService:Create(dot, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = UDim2.fromScale(2.6, 2.6),
+	TweenService:Create(dot, TweenInfo.new(1.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(2.2, 2.2),
 		BackgroundTransparency = 1,
 	}):Play()
 
-	TweenService:Create(spark, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(sparkSize * 2, sparkSize * 2, sparkSize * 2),
+	TweenService:Create(spark, TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(sparkSize * 1.5, sparkSize * 1.5, sparkSize * 1.5),
 		Transparency = 1,
 	}):Play()
-	TweenService:Create(light, TweenInfo.new(0.75), { Brightness = 0 }):Play()
-	Debris:AddItem(spark, 0.8)
+	TweenService:Create(halo, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(sparkSize * 1.8, sparkSize * 1.8, sparkSize * 1.8),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(light, TweenInfo.new(1.6), { Brightness = 0 }):Play()
+	Debris:AddItem(spark, 1.7)
+	Debris:AddItem(halo, 1.7)
 
 	-- A dim pillar marks the ground the rock will hit.
 	local markHeight = 280

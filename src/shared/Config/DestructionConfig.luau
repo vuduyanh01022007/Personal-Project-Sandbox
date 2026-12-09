@@ -148,7 +148,7 @@ DestructionConfig.AsteroidSpawnAhead = 320
 DestructionConfig.AsteroidDrift = 80
 DestructionConfig.AsteroidFallTime = 1.7
 -- A bright spark and the red sky appear this long before the rock drops.
-DestructionConfig.AsteroidTelegraphTime = 0.9
+DestructionConfig.AsteroidTelegraphTime = 1.6
 -- The storm lingers this long after the impact before it clears.
 DestructionConfig.AsteroidSkyLinger = 2.6
 DestructionConfig.AsteroidCraterLifetime = 90

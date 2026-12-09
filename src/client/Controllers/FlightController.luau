@@ -1454,7 +1454,7 @@ local function onChargeKey(_, inputState: Enum.UserInputState): Enum.ContextActi
 	return Enum.ContextActionResult.Pass
 end
 
--- V skill: drop a massive asteroid on whatever the camera is pointing at.
+-- V skill: drop a massive asteroid on whatever the mouse is hovering over.
 -- The server owns the fall, the destruction and the cooldown; this only picks
 -- a target and asks for the strike.
 local function requestAsteroid()
@@ -1466,8 +1466,12 @@ local function requestAsteroid()
 		asteroidPending = false
 	end)
 
-	local origin = camera.CFrame.Position
-	local direction = camera.CFrame.LookVector
+	-- Ray from the camera through the cursor, not the screen centre, so the
+	-- rock lands on the point under the mouse.
+	local viewport = UserInputService:GetMouseLocation()
+	local ray = camera:ViewportPointToRay(viewport.X, viewport.Y)
+	local origin = ray.Origin
+	local direction = ray.Direction
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local filter: { Instance } = {}
@@ -1481,7 +1485,7 @@ local function requestAsteroid()
 	if result then
 		target = result.Position
 	else
-		-- Looking at open sky: drop it into the city ahead instead.
+		-- Hovering over open sky: drop it into the city along the same aim.
 		local flat = Vector3.new(direction.X, 0, direction.Z)
 		if flat.Magnitude < 0.01 then
 			flat = Vector3.new(0, 0, -1)
@@ -1656,7 +1660,7 @@ function FlightController.start()
 		local linger = if typeof(duration) == "number" then duration else 4
 		AsteroidSky.warn(linger)
 		local mark = Vector3.new(position.X, 0, position.Z)
-		local sparkPoint = mark + Vector3.new(0, 185, 0)
+		local sparkPoint = mark + Vector3.new(0, 120, 0)
 		if root then
 			local horizontal = Vector3.new(mark.X - root.Position.X, 0, mark.Z - root.Position.Z)
 			if horizontal.Magnitude > 1 then
@@ -1665,7 +1669,10 @@ function FlightController.start()
 				sparkPoint += horizontal.Unit * 12
 			end
 		end
-		FlightVfx.asteroidIncoming(sparkPoint, mark, rockSize, FlightConfig.Vfx)
+		-- The sky darkens first; only then does the spark bloom in it.
+		task.delay(0.7, function()
+			FlightVfx.asteroidIncoming(sparkPoint, mark, rockSize, FlightConfig.Vfx)
+		end)
 		crashShake = math.max(crashShake, 0.7)
 	end)
 

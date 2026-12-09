@@ -111,9 +111,12 @@ local function setFlying(player: Player, flying: boolean, requestId: number?)
 	if root then
 		record.LastPosition = root.Position
 		record.LastCheck = os.clock()
-		-- Server authority while flying: with the server owning the assembly a
-		-- modified client's simulation cannot outrun the cap between samples.
-		root:SetNetworkOwner(if flying then nil else player)
+		-- Flight is driven by a LinearVelocity on the client. Roblox only
+		-- simulates assembly constraints on the machine that owns the part, so
+		-- handing the assembly to the server freezes the character in place:
+		-- the client keeps writing VectorVelocity but nothing applies it.
+		-- Keep the player as owner and let the guard below watch the result.
+		root:SetNetworkOwner(player)
 	end
 
 	-- The requester gets the grant tagged with its request id so a stale or
@@ -327,9 +330,9 @@ function FlightService.consumeBoomEvidence(player: Player): boolean
 	if not record or not record.Flying or not record.Boosting then
 		return false
 	end
-	if record.PeakSpeed < FlightConfig.SonicBoomSpeed then
-		return false
-	end
+	-- The client reports the boom exactly as the dash crosses the barrier, which
+	-- can be a frame before the guard samples PeakSpeed. A live boost is already
+	-- server-granted evidence; accept it and rely on the boom cooldown for spam.
 	record.PeakSpeed = 0
 	return true
 end
