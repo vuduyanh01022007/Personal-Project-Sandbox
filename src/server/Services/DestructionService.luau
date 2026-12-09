@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
 local DestructionConfig = require(Config:WaitForChild("DestructionConfig"))
+local Validation = require(Shared:WaitForChild("Utils"):WaitForChild("Validation"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local FlightService = require(script.Parent.FlightService)
@@ -57,6 +58,15 @@ local function buildingFor(part: BasePart): Model?
 		current = current.Parent
 	end
 	return nil
+end
+
+-- True when a point lies over the given ground part's footprint, with a small
+-- margin. The ground plane is one tile; effects must not spawn off its edge.
+local function overGround(part: BasePart, position: Vector3, margin: number): boolean
+	local relative = part.CFrame:PointToObjectSpace(position)
+	local half = part.Size * 0.5
+	return math.abs(relative.X) <= half.X + margin
+		and math.abs(relative.Z) <= half.Z + margin
 end
 
 local function inSonicBoomWindow(player: Player): boolean
@@ -489,7 +499,7 @@ end
 -- F takeoff: a small cluster of blasts left behind the player. This is a
 -- visual show, not damage, so it does not shatter anything.
 local function onTakeoffBlastRequest(player: Player, position: any, direction: any)
-	if typeof(position) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+	if not Validation.isFiniteVector(position) or not Validation.isFiniteVector(direction) then
 		return
 	end
 	local now = os.clock()
@@ -791,7 +801,7 @@ local function spawnAsteroid(target: Vector3, from: Vector3)
 end
 
 local function onAsteroidRequest(player: Player, target: any)
-	if typeof(target) ~= "Vector3" then
+	if not Validation.isFiniteVector(target) then
 		return
 	end
 	local character = player.Character
@@ -878,6 +888,9 @@ local function onGroundTouched(part: BasePart, other: BasePart)
 	if not root or not root:IsA("BasePart") then
 		return
 	end
+	if not overGround(part, root.Position, 4) then
+		return
+	end
 
 	local now = os.clock()
 	local last = lastGroundCrashAt[player]
@@ -907,7 +920,7 @@ end
 -- may never see the touchdown. The client reports the hard landing instead;
 -- the server re-checks position and speed before spawning anything.
 local function onGroundCrashRequest(player: Player, position: any, velocity: any)
-	if typeof(position) ~= "Vector3" or typeof(velocity) ~= "Vector3" then
+	if not Validation.isFiniteVector(position) or not Validation.isFiniteVector(velocity) then
 		return
 	end
 	local source = groundSource
@@ -925,6 +938,9 @@ local function onGroundCrashRequest(player: Player, position: any, velocity: any
 		return
 	end
 	if (root.Position - position).Magnitude > 20 then
+		return
+	end
+	if not overGround(source, position, 8) then
 		return
 	end
 
@@ -970,6 +986,17 @@ local function onTouched(part: BasePart, other: BasePart)
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	-- The touch must come from the character at this part, not a stale or
+	-- displaced collision elsewhere in the assembly.
+	local relative = part.CFrame:PointToObjectSpace(root.Position)
+	local half = part.Size * 0.5
+	if math.abs(relative.X) > half.X + 6
+		or math.abs(relative.Y) > half.Y + 6
+		or math.abs(relative.Z) > half.Z + 6
+	then
 		return
 	end
 
@@ -1069,7 +1096,7 @@ local function enhancedSonicBoom(player: Player, position: Vector3, direction: V
 end
 
 local function onSonicBoom(player: Player, position: any, direction: any)
-	if typeof(position) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+	if not Validation.isFiniteVector(position) or not Validation.isFiniteVector(direction) then
 		return
 	end
 	if direction.Magnitude < 0.01 then
@@ -1261,6 +1288,9 @@ function DestructionService.init(world: Instance)
 				continue
 			end
 			if root.Position.Y > groundTop + 4 then
+				continue
+			end
+			if not overGround(source, root.Position, 8) then
 				continue
 			end
 			local velocity = root.AssemblyLinearVelocity
