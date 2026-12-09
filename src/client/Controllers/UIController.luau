@@ -2426,8 +2426,11 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 	panel.Name = "Satchel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 1, -18)
-	panel.Size = UDim2.new(0, 0, 0, 128)
-	panel.AutomaticSize = Enum.AutomaticSize.X
+	-- Grow with the slot row; a fixed height clipped the bottom of the satchel
+	-- on short viewports. The 20px base restores the UIPadding, which
+	-- AutomaticSize does not count on its own.
+	panel.Size = UDim2.new(0, 20, 0, 20)
+	panel.AutomaticSize = Enum.AutomaticSize.XY
 	panel.BackgroundColor3 = CREAM
 	panel.BackgroundTransparency = 0.04
 	panel.BorderSizePixel = 0

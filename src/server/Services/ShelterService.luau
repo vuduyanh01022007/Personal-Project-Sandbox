@@ -11,7 +11,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
+local Models = Shared:WaitForChild("Models")
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local VendorModels = require(Models:WaitForChild("VendorModels"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
@@ -34,7 +36,7 @@ type ZoneRuntime = {
 	Items: { [string]: Model },
 }
 
-local BASE_X = 116
+local BASE_X = 126
 local LANE_SPACING = 92
 local ZONE_Z = 0
 local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
@@ -450,7 +452,15 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 
 	local lane = allocateLane(player.UserId)
 	local tierDef = getTierDef(data.Shelter.Tier)
-	local position = Vector3.new(BASE_X + lane * LANE_SPACING, 0, ZONE_Z)
+	-- Wrap the lanes into a 3-wide grid so shelters stay on the baseplate
+	-- instead of marching east forever (lane 2 used to sit at x=300).
+	local column = lane % 3
+	local row = lane // 3
+	local position = Vector3.new(
+		BASE_X + column * LANE_SPACING,
+		0,
+		ZONE_Z + row * LANE_SPACING
+	)
 	local zoneModel, pad, furnitureFolder = ShelterBuilder.buildZone(tierDef, position, player.UserId)
 	zoneModel.Parent = folder
 
@@ -723,9 +733,9 @@ local function addCarpentryNameplate(model: Model)
 	billboard.Adornee = head
 	billboard.AlwaysOnTop = true
 	billboard.LightInfluence = 0
-	billboard.MaxDistance = 45
-	billboard.Size = UDim2.fromOffset(170, 42)
-	billboard.StudsOffset = Vector3.new(0, 1.2, 0)
+	billboard.MaxDistance = 36
+	billboard.Size = UDim2.fromOffset(120, 30)
+	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
 
 	local frame = Instance.new("Frame")
 	frame.Size = UDim2.fromScale(1, 1)
@@ -744,24 +754,24 @@ local function addCarpentryNameplate(model: Model)
 	stroke.Parent = frame
 
 	local name = Instance.new("TextLabel")
-	name.Size = UDim2.new(1, -10, 0, 23)
-	name.Position = UDim2.fromOffset(5, 1)
+	name.Size = UDim2.new(1, -8, 0, 17)
+	name.Position = UDim2.fromOffset(4, 0)
 	name.BackgroundTransparency = 1
 	name.Font = Enum.Font.GothamBold
 	name.Text = CARPENTRY_VENDOR_NAME
 	name.TextColor3 = Color3.fromRGB(58, 56, 50)
-	name.TextSize = 18
+	name.TextSize = 13
 	name.TextXAlignment = Enum.TextXAlignment.Center
 	name.Parent = frame
 
 	local role = Instance.new("TextLabel")
-	role.Size = UDim2.new(1, -10, 0, 15)
-	role.Position = UDim2.fromOffset(5, 25)
+	role.Size = UDim2.new(1, -8, 0, 12)
+	role.Position = UDim2.fromOffset(4, 17)
 	role.BackgroundTransparency = 1
 	role.Font = Enum.Font.GothamMedium
 	role.Text = CARPENTRY_VENDOR_ROLE
 	role.TextColor3 = Color3.fromRGB(195, 158, 72)
-	role.TextSize = 11
+	role.TextSize = 9
 	role.TextXAlignment = Enum.TextXAlignment.Center
 	role.Parent = frame
 
@@ -801,10 +811,13 @@ local function ensureCarpentryVendor()
 	end
 
 	task.spawn(function()
-		local model = loadCarpentryAvatar()
-		if not model then
-			warn("[ShelterService] Could not load the carpentry vendor avatar.")
-			return
+		local avatar = loadCarpentryAvatar()
+		local model: Model
+		if avatar then
+			model = avatar
+		else
+			warn("[ShelterService] Could not load the carpentry vendor avatar; using the procedural fallback.")
+			model = VendorModels.build(Color3.fromRGB(195, 158, 72))
 		end
 
 		local humanoid = model:FindFirstChildOfClass("Humanoid")

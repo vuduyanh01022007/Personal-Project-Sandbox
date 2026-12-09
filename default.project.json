@@ -62,7 +62,7 @@
       "Baseplate": {
         "$className": "Part",
         "$properties": {
-          "Size": [512, 2, 512],
+          "Size": [768, 2, 768],
           "Position": [0, -1, 0],
           "Anchored": true,
           "CanCollide": true,

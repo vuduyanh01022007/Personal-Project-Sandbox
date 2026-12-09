@@ -8,6 +8,13 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Play-test visual fixes (post code review)
+
+- Shrunk the vendor nameplates (120×30, raised 2.5 studs) so they no longer cover the stall sign or the vendor's head.
+- Added a procedural blocky vendor fallback (`shared/Models/VendorModels.luau`); the market and carpentry stall stay populated if `CreateHumanoidModelFromUserIdAsync` fails.
+- The satchel panel now auto-sizes on both axes; the bottom slot row is no longer clipped on short viewports.
+- Baseplate is 768×768 and shelter lanes wrap into a 3-wide grid (12 lots); scenery exclusion matches the new meadow.
+
 ### Phase 5 play-test fixes (`28ace35`, `727bd59`)
 
 - Widened the market plaza to 64 studs and spaced the three stalls 24 studs apart, so vendor nameplates and prompts no longer overlap.
@@ -563,7 +570,7 @@ Comfort = sum of `ComfortScore` of all placed furniture.
 
 ### Current runtime assumptions / limitations
 
-- One central carpentry stand at `x=60`; player lanes start at `x=116` and step by 92 studs, and must walk back to it.
+- One central carpentry stand at `x=60`; player lanes start at `x=126`, step by 92 studs, and wrap into a 3-wide grid so shelters stay on the baseplate.
 - Shelter visuals are mostly non-collidable; furniture is mostly non-collidable except the chair Seat.
 - Only the zone owner can toggle their lighted furniture.
 - The build pad is east of the farm, not directly beside spawn. Entering Build Mode far away shows a hint toast.

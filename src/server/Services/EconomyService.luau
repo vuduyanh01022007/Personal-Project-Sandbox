@@ -10,7 +10,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
+local Models = Shared:WaitForChild("Models")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local VendorModels = require(Models:WaitForChild("VendorModels"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 
 local Utils = Shared:WaitForChild("Utils")
@@ -566,9 +568,9 @@ local function addVendorNameplate(model: Model, spec: VendorSpec)
 	billboard.Adornee = head
 	billboard.AlwaysOnTop = true
 	billboard.LightInfluence = 0
-	billboard.MaxDistance = 45
-	billboard.Size = UDim2.fromOffset(170, 42)
-	billboard.StudsOffset = Vector3.new(0, 1.2, 0)
+	billboard.MaxDistance = 36
+	billboard.Size = UDim2.fromOffset(120, 30)
+	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
 
 	local frame = Instance.new("Frame")
 	frame.Size = UDim2.fromScale(1, 1)
@@ -587,24 +589,24 @@ local function addVendorNameplate(model: Model, spec: VendorSpec)
 	stroke.Parent = frame
 
 	local name = Instance.new("TextLabel")
-	name.Size = UDim2.new(1, -10, 0, 23)
-	name.Position = UDim2.fromOffset(5, 1)
+	name.Size = UDim2.new(1, -8, 0, 17)
+	name.Position = UDim2.fromOffset(4, 0)
 	name.BackgroundTransparency = 1
 	name.Font = Enum.Font.GothamBold
 	name.Text = spec.DisplayName
 	name.TextColor3 = CHARCOAL
-	name.TextSize = 18
+	name.TextSize = 13
 	name.TextXAlignment = Enum.TextXAlignment.Center
 	name.Parent = frame
 
 	local role = Instance.new("TextLabel")
-	role.Size = UDim2.new(1, -10, 0, 15)
-	role.Position = UDim2.fromOffset(5, 25)
+	role.Size = UDim2.new(1, -8, 0, 12)
+	role.Position = UDim2.fromOffset(4, 17)
 	role.BackgroundTransparency = 1
 	role.Font = Enum.Font.GothamMedium
 	role.Text = spec.Role
 	role.TextColor3 = spec.Accent
-	role.TextSize = 11
+	role.TextSize = 9
 	role.TextXAlignment = Enum.TextXAlignment.Center
 	role.Parent = frame
 
@@ -705,12 +707,15 @@ local function spawnVendor(spec: VendorSpec)
 		return
 	end
 
-	local model = loadAvatarModel(spec.AvatarUserId)
-	if not model then
+	local avatar = loadAvatarModel(spec.AvatarUserId)
+	local model: Model
+	if avatar then
+		model = avatar
+	else
 		warn(
-			`[SaltpineCove][EconomyService] Could not load a Roblox avatar for {spec.DisplayName} (userId {spec.AvatarUserId}).`
+			`[SaltpineCove][EconomyService] Could not load a Roblox avatar for {spec.DisplayName} (userId {spec.AvatarUserId}); using the procedural fallback.`
 		)
-		return
+		model = VendorModels.build(spec.Accent)
 	end
 	placeVendor(model, spec)
 end

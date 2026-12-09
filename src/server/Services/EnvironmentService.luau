@@ -44,7 +44,7 @@ type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 local EXCLUSIONS: { Rect } = {
 	{ MinX = -36, MaxX = 36, MinZ = -36, MaxZ = 36 }, -- farm + spawn
 	{ MinX = 0, MaxX = 72, MinZ = 72, MaxZ = 120 }, -- market plaza + vendors
-	{ MinX = 66, MaxX = 240, MinZ = -80, MaxZ = 150 }, -- shelter lanes/buildings
+	{ MinX = 66, MaxX = 370, MinZ = -80, MaxZ = 330 }, -- shelter lanes/buildings (3-wide grid)
 	{ MinX = 14, MaxX = 96, MinZ = -10, MaxZ = 10 }, -- farm -> shelter trail
 	{ MinX = 12, MaxX = 48, MinZ = -10, MaxZ = 90 }, -- farm -> market trail
 	{ MinX = 50, MaxX = 98, MinZ = -10, MaxZ = 90 }, -- shelter -> market trail
