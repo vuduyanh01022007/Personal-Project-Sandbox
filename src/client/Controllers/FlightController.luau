@@ -115,6 +115,10 @@ local crashPose = 0
 -- behind.
 local jumpPose = 0
 local jumpExtendPose = 0
+-- Planted crouch before the leap. While takeoffHoldTime is above zero the body
+-- stays on the ground and only then launches.
+local jumpCrouchPose = 0
+local takeoffHoldTime = 0
 local jumpBoostTime = 0
 
 -- Measured motion, smoothed, for the body and the effects.
@@ -667,6 +671,8 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	crashPose = 0
 	jumpPose = 0
 	jumpExtendPose = 0
+	jumpCrouchPose = 0
+	takeoffHoldTime = 0
 	jumpBoostTime = 0
 	dashElapsed = 0
 	boomPending = false
@@ -674,7 +680,7 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	boomFovTime = 0
 	boomFovPunch = 0
 	steerLock = false
-	takeoffAssistActive = not fromGround
+	takeoffAssistActive = not fromGround and not jump
 	hideTakeoffPrompt()
 
 	-- The default camera looks down at the character, and W flies where the
@@ -702,18 +708,15 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	setMouseLock(true)
 
-	-- F takeoff: tuck into a jump, lift off the spot, and leave a blast
-	-- cluster behind. The cluster position is behind the facing direction.
+	-- F takeoff: plant, crouch, then leap. The hold keeps the body on the
+	-- ground for the crouch and updateFlight launches it and fires the blast.
 	if jump then
-		jumpPose = 1
+		jumpCrouchPose = 1
+		jumpPose = 0
 		jumpExtendPose = 0
-		jumpBoostTime = FlightConfig.TakeoffJumpDuration
-		root.AssemblyLinearVelocity = Vector3.new(0, FlightConfig.TakeoffJumpSpeed, 0)
-		local behind = Vector3.new(-travelDirection.X, 0, -travelDirection.Z)
-		if behind.Magnitude < 0.01 then
-			behind = Vector3.new(0, 0, 1)
-		end
-		Net.fireServer(Net.Events.TakeoffBlastRequest, root.Position, behind.Unit)
+		takeoffHoldTime = FlightConfig.TakeoffJumpCrouchDuration
+		jumpBoostTime = 0
+		root.AssemblyLinearVelocity = Vector3.zero
 	elseif fromGround then
 		-- A small upward kick so takeoff reads as a launch rather than a float.
 		root.AssemblyLinearVelocity = Vector3.zero
@@ -763,6 +766,8 @@ local function stopFlight(landed: boolean)
 	crashPose = 0
 	jumpPose = 0
 	jumpExtendPose = 0
+	jumpCrouchPose = 0
+	takeoffHoldTime = 0
 	jumpBoostTime = 0
 
 	if humanoid then
@@ -1142,11 +1147,21 @@ local function updateFlight(dt: number)
 	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
-	-- The crouch hands over to the extended leap, then both fade.
-	if jumpPose > 0 then
-		jumpPose = math.max(0, jumpPose - dt / FlightConfig.TakeoffJumpCrouchDuration)
-		if jumpPose <= 0 then
+	-- The planted crouch holds until takeoffHoldTime runs out, then the body
+	-- leaps: the legs snap straight, the jump boost takes over, and the blast
+	-- cluster fires at the moment of launch.
+	if takeoffHoldTime > 0 then
+		takeoffHoldTime = math.max(0, takeoffHoldTime - dt)
+		if takeoffHoldTime <= 0 then
+			jumpCrouchPose = 0
 			jumpExtendPose = 1
+			jumpBoostTime = FlightConfig.TakeoffJumpDuration
+			takeoffAssistActive = true
+			local behind = Vector3.new(-travelDirection.X, 0, -travelDirection.Z)
+			if behind.Magnitude < 0.01 then
+				behind = Vector3.new(0, 0, 1)
+			end
+			Net.fireServer(Net.Events.TakeoffBlastRequest, root.Position, behind.Unit)
 		end
 	end
 	if jumpExtendPose > 0 then
@@ -1189,7 +1204,27 @@ local function updateFlight(dt: number)
 	local velocity = travelDirection * speed + lateralVelocity
 	-- A crash bounce briefly overrides normal flight so the body separates
 	-- from the thing it hit before control resumes.
-	if crashBounceTime > 0 then
+	if takeoffHoldTime > 0 then
+		-- Planted: stay on the spot through the crouch, sinking the hips so the
+		-- feet stay on the ground while the knees bend.
+		local groundPosition = ground.position
+		if groundPosition then
+			local standHeight = humanoid.HipHeight + root.Size.Y / 2
+			local crouchHeight = standHeight - humanoid.HipHeight * BodyPoses.Reaction.CrouchDepth
+			local targetY = groundPosition.Y + crouchHeight
+			velocity = Vector3.new(
+				0,
+				math.clamp(
+					(targetY - root.Position.Y) * FlightConfig.CrouchSpringGain,
+					-FlightConfig.CrouchSpringMax,
+					FlightConfig.CrouchSpringMax
+				),
+				0
+			)
+		else
+			velocity = Vector3.zero
+		end
+	elseif crashBounceTime > 0 then
 		crashBounceTime = math.max(0, crashBounceTime - dt)
 		velocity = crashBounceVelocity
 	elseif jumpBoostTime > 0 then
@@ -1286,6 +1321,7 @@ local function updateFlight(dt: number)
 		cruiseSpeed = FlightConfig.CruiseSpeed,
 		climb = climb,
 		crash = crashPose,
+		jumpCrouch = jumpCrouchPose,
 		jump = jumpPose,
 		jumpExtend = jumpExtendPose,
 		armsBack = armsBack,

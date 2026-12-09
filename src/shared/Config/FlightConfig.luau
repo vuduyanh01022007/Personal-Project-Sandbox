@@ -113,7 +113,7 @@ FlightConfig.LaunchUp = 44
 -- Pressing F crouches, leaps and leaves a blast cluster behind.
 FlightConfig.TakeoffJumpSpeed = 140
 FlightConfig.TakeoffJumpDuration = 0.5
-FlightConfig.TakeoffJumpCrouchDuration = 0.16
+FlightConfig.TakeoffJumpCrouchDuration = 0.28
 FlightConfig.TakeoffJumpPoseDuration = 0.65
 -- Seconds of automatic climb after takeoff, so the landing probe cannot
 -- immediately cancel a launch from the ground.

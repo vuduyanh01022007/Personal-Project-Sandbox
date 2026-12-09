@@ -37,9 +37,10 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Sonic boom fire.** Every sonic boom leaves a meteor-like fire trail in the
   direction the body is facing. After three booms the next one is **enhanced**:
   a bigger fireball and an area explosion that demolishes nearby buildings.
-- **Jump takeoff.** Pressing **F** from the ground crouches, leaps with a
-  legs-out jumping animation, and leaves a cluster of blasts behind with the
-  same fire, smoke, sparks and layered sound as an impact explosion.
+- **Jump takeoff.** Pressing **F** from the ground first plants the avatar in a
+  crouch, then leaps with a custom legs-out jumping animation and leaves a
+  cluster of blasts behind with the same fire, smoke, sparks and layered sound
+  as an impact explosion.
 - **Cratered impacts.** Every hard building or ground hit blows a crater into
   the surface: the surrounding material bursts into chunks, and the impact
   leaves a dark bowl with a broken, tilted rock lip.

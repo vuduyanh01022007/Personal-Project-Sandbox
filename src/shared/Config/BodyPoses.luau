@@ -158,8 +158,29 @@ BodyPoses.Crash = {
 	["Left Hip"] = a(26),
 } :: Pose
 
--- F takeoff: a tucked jump, knees up and arms swept back, before the body
--- settles into the hover.
+-- F takeoff: planted on the ground, knees deeply bent and arms drawn back,
+-- coiling before the leap. This is the anticipation beat, not an airborne pose.
+BodyPoses.JumpCrouch = {
+	Neck = a(14),
+	Waist = a(26),
+	RightShoulder = a(34, 10),
+	LeftShoulder = a(34, 10),
+	RightElbow = a(28),
+	LeftElbow = a(28),
+	RightHip = a(64, 5),
+	LeftHip = a(64, 5),
+	RightKnee = a(92),
+	LeftKnee = a(92),
+	RightAnkle = a(-34),
+	LeftAnkle = a(-34),
+	["Right Shoulder"] = a(34),
+	["Left Shoulder"] = a(34),
+	["Right Hip"] = a(64),
+	["Left Hip"] = a(64),
+} :: Pose
+
+-- The airborne tuck after the leap, knees up and arms swept back, before the
+-- body settles into the hover.
 BodyPoses.Jump = {
 	Neck = a(5),
 	Waist = a(9),

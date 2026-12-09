@@ -39,6 +39,8 @@ export type Signals = {
 	cruiseSpeed: number,
 	-- Crash recoil weight, 0 to 1. Blends the Crash pose over the flight pose.
 	crash: number,
+	-- Planted takeoff crouch weight, 0 to 1. Blends the JumpCrouch pose.
+	jumpCrouch: number,
 	-- Jump takeoff weight, 0 to 1. Blends the tucked Jump pose.
 	jump: number,
 	-- Legs-out leap weight, 0 to 1. Blends the extended JumpExtend pose.
@@ -173,13 +175,15 @@ function FlightBody.attach(character: Model): Handle
 		local airCharge = poseAngles(BodyPoses.AirCharge, joint.name)
 		local coil = poseAngles(BodyPoses.Charge, joint.name)
 		local crashPose = poseAngles(BodyPoses.Crash, joint.name)
+		local crouchPose = poseAngles(BodyPoses.JumpCrouch, joint.name)
 		local jumpPose = poseAngles(BodyPoses.Jump, joint.name)
 		local leapPose = poseAngles(BodyPoses.JumpExtend, joint.name)
 		-- A crash recoil overrides the flight pose so an impact never shows a
 		-- half-blended animation. It fades out over CrashPoseDuration.
 		local crashWeight = BodyMath.smooth(math.clamp(current.crash, 0, 1))
-		-- The F takeoff crouch, then the legs-out leap, which fade out over
+		-- The F takeoff crouch, legs-out leap and tuck, which fade out over
 		-- TakeoffJumpCrouchDuration and TakeoffJumpPoseDuration.
+		local crouchWeight = BodyMath.smooth(math.clamp(current.jumpCrouch, 0, 1)) * (1 - crashWeight)
 		local jumpWeight = BodyMath.smooth(math.clamp(current.jump, 0, 1)) * (1 - crashWeight)
 		local leapWeight = BodyMath.smooth(math.clamp(current.jumpExtend, 0, 1)) * (1 - crashWeight)
 
@@ -196,6 +200,7 @@ function FlightBody.attach(character: Model): Handle
 			value = BodyMath.lerp(value, (reach :: any)[channel], reachWeight)
 			value = BodyMath.lerp(value, (airCharge :: any)[channel], airChargeWeight)
 			value = BodyMath.lerp(value, (coil :: any)[channel], coilWeight)
+			value = BodyMath.lerp(value, (crouchPose :: any)[channel], crouchWeight)
 			value = BodyMath.lerp(value, (jumpPose :: any)[channel], jumpWeight)
 			value = BodyMath.lerp(value, (leapPose :: any)[channel], leapWeight)
 			return BodyMath.lerp(value, (crashPose :: any)[channel], crashWeight)
@@ -212,7 +217,7 @@ function FlightBody.attach(character: Model): Handle
 		local flightShare = 1 - coilWeight
 		-- Reactions settle out while the crash pose plays, so the recoil reads
 		-- cleanly instead of fighting inertia from the sudden stop.
-		local reactionScale = 1 - math.max(crashWeight, jumpWeight, leapWeight)
+		local reactionScale = 1 - math.max(crashWeight, jumpWeight, leapWeight, crouchWeight)
 
 		if kind == "Neck" then
 			-- Lying along the path, the head must lift to keep the eyes on it.
