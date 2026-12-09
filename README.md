@@ -37,14 +37,17 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Sonic boom fire.** Every sonic boom leaves a meteor-like fire trail in the
   direction the body is facing. After three booms the next one is **enhanced**:
   a bigger fireball and an area explosion that demolishes nearby buildings.
-- **Jump takeoff.** Pressing **F** from the ground tucks the body into a jump,
-  lifts off the spot, and leaves a cluster of blasts behind with the same fire,
-  smoke, sparks and layered sound as an impact explosion.
+- **Jump takeoff.** Pressing **F** from the ground crouches, leaps with a
+  legs-out jumping animation, and leaves a cluster of blasts behind with the
+  same fire, smoke, sparks and layered sound as an impact explosion.
+- **Cratered impacts.** Every hard building or ground hit blows a crater into
+  the surface: the surrounding material bursts into chunks, and the impact
+  leaves a dark bowl with a broken, tilted rock lip.
 - **Asteroid strike.** Pressing **V** calls a randomly sized dark-grey boulder
-  out of the sky onto the point you are looking at. It falls with a burning
-  meteor trail and a light, then flattens every building in its blast radius,
-  carves a crater and throws boulders. The bigger the rock, the wider the
-  destruction.
+  out of the sky onto the point you are looking at. The sky turns dark red with
+  heavy clouds, a bright spark appears first, then the rock falls with a burning
+  trail and flattens every building in its blast radius, carves a crater and
+  throws boulders. The HUD shows a skill counter and cooldown.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and

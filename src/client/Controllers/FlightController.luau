@@ -37,6 +37,7 @@ local BodyPoses = require(Shared:WaitForChild("Config"):WaitForChild("BodyPoses"
 local Net = require(Shared:WaitForChild("Net"))
 local FlightBody = require(script.Parent:WaitForChild("FlightBody"))
 local FlightVfx = require(script.Parent:WaitForChild("FlightVfx"))
+local AsteroidSky = require(script.Parent:WaitForChild("AsteroidSky"))
 
 local FlightController = {}
 
@@ -81,6 +82,8 @@ local asteroidCooldown = 0
 -- Short debounce while an asteroid request is in flight; the full cooldown
 -- starts only when the server accepts.
 local asteroidPending = false
+-- Successful casts this session, shown in the HUD skill counter.
+local asteroidCasts = 0
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -108,8 +111,10 @@ local crashBounceTime = 0
 local crashBounceVelocity = Vector3.zero
 -- Drives the Crash body pose, 0 to 1, and fades out over CrashPoseDuration.
 local crashPose = 0
--- F takeoff: a short upward jump and tucked pose with a blast behind.
+-- F takeoff: a crouch, a legs-out leap, then a tucked pose with a blast
+-- behind.
 local jumpPose = 0
+local jumpExtendPose = 0
 local jumpBoostTime = 0
 
 -- Measured motion, smoothed, for the body and the effects.
@@ -145,6 +150,7 @@ local chargeBar: Frame? = nil
 local chargeFill: Frame? = nil
 local notchMarker: Frame? = nil
 local stagePips: { Frame } = {}
+local skillLabel: TextLabel? = nil
 local boomLabel: TextLabel? = nil
 
 local function buildHud()
@@ -334,6 +340,31 @@ local function buildHud()
 	toast.Text = ""
 	toast.Parent = gui
 
+	local skill = Instance.new("TextLabel")
+	skill.Name = "SkillCounter"
+	skill.AnchorPoint = Vector2.new(1, 0)
+	skill.Position = UDim2.new(1, -18, 0, 16)
+	skill.Size = UDim2.fromOffset(330, 40)
+	skill.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
+	skill.BackgroundTransparency = 0.25
+	skill.BorderSizePixel = 0
+	skill.Font = Enum.Font.GothamBold
+	skill.TextSize = 14
+	skill.TextXAlignment = Enum.TextXAlignment.Center
+	skill.TextYAlignment = Enum.TextYAlignment.Center
+	skill.TextColor3 = ORANGE
+	skill.Text = "V  ASTEROID       0 CASTS  ·  READY"
+	skill.Parent = gui
+	local skillCorner = Instance.new("UICorner")
+	skillCorner.CornerRadius = UDim.new(0, 10)
+	skillCorner.Parent = skill
+	local skillStroke = Instance.new("UIStroke")
+	skillStroke.Color = ORANGE
+	skillStroke.Transparency = 0.5
+	skillStroke.Thickness = 1.5
+	skillStroke.Parent = skill
+	skillLabel = skill
+
 	-- Reset lives in the top-right corner, clear of the flight card and the
 	-- Roblox menu. R does the same thing for keyboard players.
 	local reset = Instance.new("TextButton")
@@ -453,6 +484,20 @@ local function updateHud()
 			elseif enhancedReady then "ENHANCED BOOM READY"
 			else "SONIC BOOM READY"
 		boomLabel.TextColor3 = if enhancedReady then ENHANCED elseif boomReady then ORANGE else MUTED
+	end
+end
+
+local function updateSkillHud()
+	if not skillLabel then
+		return
+	end
+	local casts = if asteroidCasts == 1 then "1 CAST" else string.format("%d CASTS", asteroidCasts)
+	if asteroidCooldown > 0 then
+		skillLabel.Text = string.format("V  ASTEROID       %s  ·  %.1fs", casts, asteroidCooldown)
+		skillLabel.TextColor3 = MUTED
+	else
+		skillLabel.Text = string.format("V  ASTEROID       %s  ·  READY", casts)
+		skillLabel.TextColor3 = ORANGE
 	end
 end
 
@@ -621,6 +666,7 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	crashBounceVelocity = Vector3.zero
 	crashPose = 0
 	jumpPose = 0
+	jumpExtendPose = 0
 	jumpBoostTime = 0
 	dashElapsed = 0
 	boomPending = false
@@ -660,6 +706,7 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	-- cluster behind. The cluster position is behind the facing direction.
 	if jump then
 		jumpPose = 1
+		jumpExtendPose = 0
 		jumpBoostTime = FlightConfig.TakeoffJumpDuration
 		root.AssemblyLinearVelocity = Vector3.new(0, FlightConfig.TakeoffJumpSpeed, 0)
 		local behind = Vector3.new(-travelDirection.X, 0, -travelDirection.Z)
@@ -715,6 +762,7 @@ local function stopFlight(landed: boolean)
 	crashBounceVelocity = Vector3.zero
 	crashPose = 0
 	jumpPose = 0
+	jumpExtendPose = 0
 	jumpBoostTime = 0
 
 	if humanoid then
@@ -1094,7 +1142,16 @@ local function updateFlight(dt: number)
 	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
-	jumpPose = math.max(0, jumpPose - dt / FlightConfig.TakeoffJumpPoseDuration)
+	-- The crouch hands over to the extended leap, then both fade.
+	if jumpPose > 0 then
+		jumpPose = math.max(0, jumpPose - dt / FlightConfig.TakeoffJumpCrouchDuration)
+		if jumpPose <= 0 then
+			jumpExtendPose = 1
+		end
+	end
+	if jumpExtendPose > 0 then
+		jumpExtendPose = math.max(0, jumpExtendPose - dt / FlightConfig.TakeoffJumpPoseDuration)
+	end
 
 	-- Probe the ground before effects so a launch or boom on this frame uses
 	-- the current sample instead of last frame's.
@@ -1230,6 +1287,7 @@ local function updateFlight(dt: number)
 		climb = climb,
 		crash = crashPose,
 		jump = jumpPose,
+		jumpExtend = jumpExtendPose,
 		armsBack = armsBack,
 		oneForward = oneForward,
 		bothForward = bothForward,
@@ -1469,6 +1527,7 @@ function FlightController.start()
 		boomCooldown = math.max(0, boomCooldown - dt)
 		asteroidCooldown = math.max(0, asteroidCooldown - dt)
 		crashShake = math.max(0, crashShake - dt * 2.8)
+		updateSkillHud()
 		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
 			cancelPendingFlight()
 		end
@@ -1589,10 +1648,32 @@ function FlightController.start()
 		FlightVfx.explode(position, 4, "enhanced", FlightConfig.Vfx)
 	end)
 
+	Net.on(Net.Events.AsteroidIncoming, function(position: Vector3, size: number, duration: number, _caster: number)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		local rockSize = if typeof(size) == "number" then size else 40
+		local linger = if typeof(duration) == "number" then duration else 4
+		AsteroidSky.warn(linger)
+		local mark = Vector3.new(position.X, 0, position.Z)
+		local sparkPoint = mark + Vector3.new(0, 185, 0)
+		if root then
+			local horizontal = Vector3.new(mark.X - root.Position.X, 0, mark.Z - root.Position.Z)
+			if horizontal.Magnitude > 1 then
+				-- Pull the spark a little toward the viewer so it sits in front
+				-- of the face the strike is aimed at.
+				sparkPoint += horizontal.Unit * 12
+			end
+		end
+		FlightVfx.asteroidIncoming(sparkPoint, mark, rockSize, FlightConfig.Vfx)
+		crashShake = math.max(crashShake, 0.7)
+	end)
+
 	Net.on(Net.Events.AsteroidImpact, function(position: Vector3, radius: number, _size: number)
 		if typeof(position) ~= "Vector3" then
 			return
 		end
+		AsteroidSky.impact()
 		crashShake = math.max(crashShake, 6)
 		FlightVfx.explode(position, 4, "asteroid", FlightConfig.Vfx)
 
@@ -1620,6 +1701,7 @@ function FlightController.start()
 	Net.on(Net.Events.AsteroidAccepted, function()
 		asteroidPending = false
 		asteroidCooldown = DestructionConfig.AsteroidCooldown
+		asteroidCasts += 1
 	end)
 
 	Net.on(Net.Events.CityReset, function()
@@ -1633,6 +1715,7 @@ function FlightController.start()
 		boomStreak = 0
 		asteroidCooldown = 0
 		asteroidPending = false
+		AsteroidSky.reset()
 	end)
 
 	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean, requestId: number?)

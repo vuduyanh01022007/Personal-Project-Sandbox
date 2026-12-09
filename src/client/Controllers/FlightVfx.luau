@@ -465,6 +465,88 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	Debris:AddItem(ring, 0.6)
 end
 
+-- The warning spark: a bright point high above the target and a thin pillar
+-- of light down to it, so players know exactly where the rock will land.
+function FlightVfx.asteroidIncoming(sparkPosition: Vector3, markPosition: Vector3, size: number, config: Config)
+	local sparkSize = 8 + size * 0.12
+
+	local spark = makePart(workspace, "AsteroidSpark", Vector3.new(sparkSize, sparkSize, sparkSize))
+	spark.Shape = Enum.PartType.Ball
+	spark.Material = Enum.Material.Neon
+	spark.Color = Color3.fromRGB(255, 236, 180)
+	spark.Transparency = 0.05
+	spark.CFrame = CFrame.new(sparkPosition)
+	spark.CanCollide = false
+	spark.CanQuery = false
+	spark.CanTouch = false
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 190, 120)
+	light.Brightness = 42
+	light.Range = 220 + size * 3
+	light.Parent = spark
+
+	-- A screen-space flash makes the spark visible even through buildings.
+	local flash = Instance.new("BillboardGui")
+	flash.Name = "AsteroidSparkMark"
+	flash.Size = UDim2.fromOffset(120, 120)
+	flash.AlwaysOnTop = true
+	flash.LightInfluence = 0
+	flash.MaxDistance = 5000
+	flash.Parent = spark
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.fromScale(1, 1)
+	dot.BackgroundColor3 = Color3.fromRGB(255, 246, 214)
+	dot.BackgroundTransparency = 0.04
+	dot.BorderSizePixel = 0
+	dot.Parent = flash
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = dot
+	TweenService:Create(dot, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(2.6, 2.6),
+		BackgroundTransparency = 1,
+	}):Play()
+
+	TweenService:Create(spark, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(sparkSize * 2, sparkSize * 2, sparkSize * 2),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(light, TweenInfo.new(0.75), { Brightness = 0 }):Play()
+	Debris:AddItem(spark, 0.8)
+
+	-- A dim pillar marks the ground the rock will hit.
+	local markHeight = 280
+	local beam = makePart(workspace, "AsteroidMark", Vector3.new(markHeight, 4 + size * 0.1, 4 + size * 0.1))
+	beam.Shape = Enum.PartType.Cylinder
+	beam.Material = Enum.Material.Neon
+	beam.Color = Color3.fromRGB(255, 120, 70)
+	beam.Transparency = 0.62
+	beam.CFrame = CFrame.new(markPosition + Vector3.new(0, markHeight * 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	beam.CanCollide = false
+	beam.CanQuery = false
+	beam.CanTouch = false
+	TweenService:Create(beam, TweenInfo.new(0.65), { Transparency = 1 }):Play()
+	Debris:AddItem(beam, 0.75)
+
+	-- A short shower of embers around the spark.
+	local host = burstHost(CFrame.new(sparkPosition), Vector3.new(2, 2, 2), 2)
+	local embers = makeEmitter(host, config.SmokeTexture)
+	embers.Shape = Enum.ParticleEmitterShape.Sphere
+	embers.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	embers.Lifetime = NumberRange.new(0.4, 0.9)
+	embers.Speed = NumberRange.new(20, 55)
+	embers.Drag = 1.5
+	embers.Size = sizeSequence(1, 3 + size * 0.05)
+	embers.Transparency = fadeSequence(0.1)
+	embers.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 235, 170)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 90, 30)),
+	})
+	embers.LightEmission = 1
+	embers:Emit(28)
+end
+
 function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config): Handle
 	local worldFolder = Instance.new("Folder")
 	worldFolder.Name = "FlightVfx"

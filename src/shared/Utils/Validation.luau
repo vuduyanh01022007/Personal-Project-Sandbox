@@ -14,8 +14,10 @@ local Validation = {}
 -- True when v carries finite numeric X, Y and Z components.
 function Validation.isFiniteVector(v: any): boolean
 	-- Indexing a string or number errors, so filter by container type first.
-	-- Vector3 is userdata in Roblox; tables cover the test harness.
-	if type(v) ~= "userdata" and type(v) ~= "table" then
+	-- Vector3 is its own Luau type in current Roblox; older builds and the test
+	-- harness report userdata or a plain table.
+	local kind = type(v)
+	if kind ~= "vector" and kind ~= "userdata" and kind ~= "table" then
 		return false
 	end
 	local x, y, z = (v :: any).X, (v :: any).Y, (v :: any).Z

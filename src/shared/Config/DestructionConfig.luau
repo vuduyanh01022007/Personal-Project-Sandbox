@@ -125,6 +125,12 @@ DestructionConfig.GroundDebrisSmallMax = 3.2
 DestructionConfig.GroundDebrisMediumMin = 3.2
 DestructionConfig.GroundDebrisMediumMax = 5.5
 DestructionConfig.GroundExplosionRadius = 26
+-- Every impact crater is built from a dark floor, sloped walls and a broken
+-- rim, so it reads as a bowl from any angle.
+DestructionConfig.CraterDepthScale = 0.22
+DestructionConfig.CraterMaxDepth = 26
+DestructionConfig.CraterSegments = 18
+DestructionConfig.CraterRimChunks = 12
 
 -- V skill: call a massive asteroid down from the sky. Every strike picks a
 -- random size, and the size drives both the visible rock and the area it
@@ -137,10 +143,15 @@ DestructionConfig.AsteroidColor = Color3.fromRGB(68, 71, 76)
 DestructionConfig.AsteroidLumpCount = 9
 -- How high above the target the rock appears, how far past the target it
 -- starts so it arcs into view from the sky, and how long it takes to fall.
-DestructionConfig.AsteroidSpawnHeight = 560
+DestructionConfig.AsteroidSpawnHeight = 430
 DestructionConfig.AsteroidSpawnAhead = 320
 DestructionConfig.AsteroidDrift = 80
 DestructionConfig.AsteroidFallTime = 1.7
+-- A bright spark and the red sky appear this long before the rock drops.
+DestructionConfig.AsteroidTelegraphTime = 0.9
+-- The storm lingers this long after the impact before it clears.
+DestructionConfig.AsteroidSkyLinger = 2.6
+DestructionConfig.AsteroidCraterLifetime = 90
 -- The target must stay within this distance of the caster.
 DestructionConfig.AsteroidMaxTargetDistance = 1000
 -- No more than this many rocks may be falling at once on a server.

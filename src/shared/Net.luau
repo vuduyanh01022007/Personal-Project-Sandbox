@@ -39,6 +39,8 @@ local EVENTS: { [string]: string } = {
 	TakeoffBlast = "TakeoffBlast",
 	-- A sky asteroid hit the city, with its point, blast radius and size.
 	AsteroidImpact = "AsteroidImpact",
+	-- The sky is about to darken and the rock will fall after a spark.
+	AsteroidIncoming = "AsteroidIncoming",
 	-- The city was rebuilt; clients stop flight and let the server reposition.
 	CityReset = "CityReset",
 }

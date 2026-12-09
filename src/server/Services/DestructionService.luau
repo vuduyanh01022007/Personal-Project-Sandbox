@@ -47,10 +47,10 @@ local cityGeneration = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
-local activeCraters: { BasePart } = {}
+local activeCraters: { Instance } = {}
 local MAX_ACTIVE_DEBRIS = 320
 
-local function trackCrater(part: BasePart)
+local function trackCrater(part: Instance)
 	table.insert(activeCraters, part)
 	for index = #activeCraters, 1, -1 do
 		if not activeCraters[index].Parent then
@@ -309,31 +309,130 @@ local function blast(position: Vector3, radius: number, scale: number)
 	Debris:AddItem(flash, DestructionConfig.ExplosionFlashLifetime)
 end
 
-local function scorchSurface(position: Vector3, normal: Vector3, radius: number)
-	local up = if math.abs(normal.Y) > 0.9 then Vector3.zAxis else Vector3.yAxis
-	local tangent = normal:Cross(up)
-	if tangent.Magnitude < 0.01 then
-		tangent = normal:Cross(Vector3.xAxis)
+-- A crater is a small model: a dark floor disc, sloped wall plates that meet
+-- the floor and rise to a raised lip, broken rim blocks, and a faint scorch
+-- ring. It works on the ground and on a building face.
+local function craterModel(position: Vector3, normal: Vector3, radius: number, color: Color3, lifetime: number): Model
+	local up = normal
+	if up.Magnitude < 0.01 then
+		up = Vector3.yAxis
+	else
+		up = up.Unit
 	end
-	tangent = tangent.Unit
-	local bitangent = normal:Cross(tangent).Unit
-	local scorch = Instance.new("Part")
-	scorch.Name = "Scorch"
-	scorch.Shape = Enum.PartType.Cylinder
-	scorch.Size = Vector3.new(0.3, radius * 2, radius * 2)
-	scorch.CFrame = CFrame.fromMatrix(position + normal * 0.06, normal, tangent, bitangent)
-	scorch.Color = Color3.fromRGB(34, 30, 28)
-	scorch.Material = Enum.Material.Slate
-	scorch.Transparency = 0.25
-	scorch.Anchored = true
-	scorch.CanCollide = false
-	scorch.CanTouch = false
-	scorch.CanQuery = false
-	scorch.TopSurface = Enum.SurfaceType.Smooth
-	scorch.BottomSurface = Enum.SurfaceType.Smooth
-	scorch.Parent = debrisFolder()
-	Debris:AddItem(scorch, DestructionConfig.ClusterScorchLifetime)
-	trackCrater(scorch)
+	local ref = if math.abs(up.Y) > 0.95 then Vector3.zAxis else Vector3.yAxis
+	local right = up:Cross(ref)
+	if right.Magnitude < 0.01 then
+		right = up:Cross(Vector3.xAxis)
+	end
+	right = right.Unit
+	local forward = right:Cross(up).Unit
+	local depth = math.min(radius * DestructionConfig.CraterDepthScale, DestructionConfig.CraterMaxDepth)
+	depth = math.max(2, depth)
+	local dark = color:Lerp(Color3.new(0, 0, 0), 0.62)
+	local rimColor = color:Lerp(Color3.new(0, 0, 0), 0.35)
+	local model = Instance.new("Model")
+	model.Name = "Crater"
+
+	local function addPart(name: string, size: Vector3, cframe: CFrame, partColor: Color3): Part
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.CFrame = cframe
+		part.Color = partColor
+		part.Material = Enum.Material.Slate
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = model
+		return part
+	end
+
+	-- The dark floor reads as the bottom of the bowl.
+	addPart(
+		"CraterFloor",
+		Vector3.new(0.6, radius * 2.02, radius * 2.02),
+		CFrame.fromMatrix(position + up * 0.06, up, right, forward),
+		dark
+	)
+	-- A darker inner disc deepens the centre without blocking the view.
+	local shadow = addPart(
+		"CraterShadow",
+		Vector3.new(0.4, radius * 1.35, radius * 1.35),
+		CFrame.fromMatrix(position + up * 0.12, up, right, forward),
+		Color3.new(0, 0, 0)
+	)
+	shadow.Transparency = 0.18
+	local core = addPart(
+		"CraterCore",
+		Vector3.new(0.3, radius * 0.8, radius * 0.8),
+		CFrame.fromMatrix(position + up * 0.18, up, right, forward),
+		Color3.new(0, 0, 0)
+	)
+	core.Transparency = 0.04
+
+	-- A broken ejecta lip: random blocks of different heights around the rim
+	-- with gaps between them, so the dark floor stays visible from outside.
+	local rng = Random.new()
+	local rimCount = math.max(14, DestructionConfig.CraterRimChunks * 2)
+	for index = 1, rimCount do
+		local angle = (index - 0.5) / rimCount * math.pi * 2 + rng:NextNumber(-0.14, 0.14)
+		local direction = right * math.cos(angle) + forward * math.sin(angle)
+		local chunkWidth = radius * rng:NextNumber(0.13, 0.27)
+		local chunkHeight = depth * rng:NextNumber(0.25, 0.8)
+		addPart(
+			"CraterRim",
+			Vector3.new(
+				chunkWidth * rng:NextNumber(0.9, 1.5),
+				chunkHeight,
+				chunkWidth * rng:NextNumber(0.9, 1.5)
+			),
+			CFrame.new(
+				position
+					+ direction * radius * rng:NextNumber(0.92, 1.14)
+					+ up * (chunkHeight * 0.35)
+			)
+				* CFrame.Angles(
+					rng:NextNumber(-0.25, 0.25),
+					rng:NextNumber(0, math.pi * 2),
+					rng:NextNumber(-0.25, 0.25)
+				),
+			rimColor
+		)
+	end
+
+	-- A low inner ring hints at the bowl wall without fencing it off.
+	for index = 1, 14 do
+		local angle = (index - 0.5) / 14 * math.pi * 2
+		local direction = right * math.cos(angle) + forward * math.sin(angle)
+		local wallWidth = math.pi * 2 * radius * 0.78 / 14 * 1.4
+		addPart(
+			"CraterLip",
+			Vector3.new(wallWidth, depth * 0.12, radius * 0.05),
+			CFrame.lookAt(
+				position + direction * radius * 0.78 + up * (depth * 0.06),
+				position + direction * radius * 0.78 + up * (depth * 0.06) + direction,
+				up
+			),
+			dark
+		)
+	end
+
+	-- A faint scorch ring outside the lip.
+	local scorch = addPart(
+		"CraterScorch",
+		Vector3.new(0.18, radius * 1.8, radius * 1.8),
+		CFrame.fromMatrix(position + up * 0.03, up, right, forward),
+		Color3.new(0, 0, 0)
+	)
+	scorch.Transparency = 0.7
+
+	model.Parent = debrisFolder()
+	Debris:AddItem(model, lifetime)
+	trackCrater(model)
+	return model
 end
 
 -- Nearest point on the struck part to the player, so the burst lands on the
@@ -461,8 +560,10 @@ local function explodeBuildingSide(model: Model, part: BasePart, playerPosition:
 	local count = rng:NextInteger(DestructionConfig.ClusterMinChunks, DestructionConfig.ClusterMaxChunks)
 	for _ = 1, count do
 		local angle = rng:NextNumber(0, math.pi * 2)
-		local radius = math.sqrt(rng:NextNumber()) * DestructionConfig.ClusterRadius
-		local offset = tangent * (math.cos(angle) * radius) + bitangent * (math.sin(angle) * radius)
+		-- Chunks start on the crater lip, not uniform across the face, so they
+		-- read as the block that was there turning into debris.
+		local ringRadius = DestructionConfig.ClusterRadius * rng:NextNumber(0.45, 1.15)
+		local offset = tangent * (math.cos(angle) * ringRadius) + bitangent * (math.sin(angle) * ringRadius)
 		local chunk = makeChunk(
 			folder,
 			part,
@@ -490,7 +591,7 @@ local function explodeBuildingSide(model: Model, part: BasePart, playerPosition:
 	end
 
 	blast(clusterCenter, DestructionConfig.ClusterExplosionRadius, 1.5)
-	scorchSurface(hitPosition, normal, DestructionConfig.ClusterScorchRadius)
+	craterModel(hitPosition, normal, DestructionConfig.ClusterScorchRadius, part.Color, DestructionConfig.ClusterScorchLifetime)
 	Net.fireAll(Net.Events.CityCrash, clusterCenter, 2.2, "building")
 	print(`[Skyline] Building side exploded: {count} chunks ({hits}/{DestructionConfig.ClusterHitsToCollapse}).`)
 
@@ -621,26 +722,12 @@ local function asteroidImpact(center: Vector3, size: number)
 			DestructionConfig.AsteroidMaxCraterRadius
 		)
 
-		local crater = Instance.new("Part")
-		crater.Name = "AsteroidCrater"
-		crater.Shape = Enum.PartType.Cylinder
-		crater.Size = Vector3.new(0.5, craterRadius * 2, craterRadius * 2)
-		crater.CFrame = CFrame.new(craterCenter + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-		crater.Color = source.Color:Lerp(Color3.new(0, 0, 0), 0.62)
-		crater.Material = Enum.Material.Slate
-		crater.Anchored = true
-		crater.CanCollide = false
-		crater.CanTouch = false
-		crater.CanQuery = false
-		crater.TopSurface = Enum.SurfaceType.Smooth
-		crater.BottomSurface = Enum.SurfaceType.Smooth
-		crater.Parent = folder
-		Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
-		trackCrater(crater)
+		craterModel(craterCenter, Vector3.yAxis, craterRadius, source.Color, DestructionConfig.AsteroidCraterLifetime)
 
 		for _ = 1, DestructionConfig.AsteroidDebrisCount do
 			local angle = rng:NextNumber(0, math.pi * 2)
-			local distance = rng:NextNumber(2, craterRadius)
+			-- Boulders start on the crater lip and are thrown outward.
+			local distance = craterRadius * rng:NextNumber(0.2, 1.0)
 			local offset = Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
 			local chunkSize = randomAsteroidChunkSize(rng)
 			local cframe = CFrame.new(craterCenter + offset + Vector3.new(0, chunkSize.Y * 0.5, 0)) * randomTilt(rng)
@@ -664,9 +751,8 @@ end
 -- Drop a randomly sized rock from high above the target. It starts beyond the
 -- target along the caster's aim line, so the fall arcs into view from the sky
 -- instead of dropping straight down onto the camera.
-local function spawnAsteroid(target: Vector3, from: Vector3)
+local function spawnAsteroid(target: Vector3, from: Vector3, size: number)
 	local rng = Random.new()
-	local size = rng:NextNumber(DestructionConfig.AsteroidMinSize, DestructionConfig.AsteroidMaxSize)
 
 	local toTarget = target - from
 	local flat = Vector3.new(toTarget.X, 0, toTarget.Z)
@@ -836,8 +922,24 @@ local function onAsteroidRequest(player: Player, target: any)
 		return
 	end
 	lastAsteroidAt[player] = now
-	spawnAsteroid(target, root.Position)
 	Net.fireClient(player, Net.Events.AsteroidAccepted)
+
+	-- Pick the size now so the warning can show it. The rock itself drops after
+	-- the spark, and the strike is cancelled if the city is reset.
+	local from = root.Position
+	local rng = Random.new()
+	local size = rng:NextNumber(DestructionConfig.AsteroidMinSize, DestructionConfig.AsteroidMaxSize)
+	local generation = cityGeneration
+	local warningTime = DestructionConfig.AsteroidTelegraphTime
+		+ DestructionConfig.AsteroidFallTime
+		+ DestructionConfig.AsteroidSkyLinger
+	Net.fireAll(Net.Events.AsteroidIncoming, target, size, warningTime, player.UserId)
+	task.delay(DestructionConfig.AsteroidTelegraphTime, function()
+		if generation ~= cityGeneration then
+			return
+		end
+		spawnAsteroid(target, from, size)
+	end)
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
@@ -847,26 +949,12 @@ local function groundExplosion(source: BasePart, hitPosition: Vector3, playerVel
 	local folder = debrisFolder()
 	local rng = Random.new()
 
-	local crater = Instance.new("Part")
-	crater.Name = "Crater"
-	crater.Shape = Enum.PartType.Cylinder
-	crater.Size = Vector3.new(0.4, DestructionConfig.GroundCraterRadius * 2, DestructionConfig.GroundCraterRadius * 2)
-	crater.CFrame = CFrame.new(hitPosition + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-	crater.Color = source.Color:Lerp(Color3.new(0, 0, 0), 0.5)
-	crater.Material = Enum.Material.Slate
-	crater.Anchored = true
-	crater.CanCollide = false
-	crater.CanTouch = false
-	crater.CanQuery = false
-	crater.TopSurface = Enum.SurfaceType.Smooth
-	crater.BottomSurface = Enum.SurfaceType.Smooth
-	crater.Parent = folder
-	Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
-	trackCrater(crater)
+	craterModel(hitPosition, Vector3.yAxis, DestructionConfig.GroundCraterRadius, source.Color, DestructionConfig.GroundCraterLifetime)
 
 	for _ = 1, DestructionConfig.GroundDebrisCount do
 		local angle = rng:NextNumber(0, math.pi * 2)
-		local radius = rng:NextNumber(2, DestructionConfig.GroundCraterRadius)
+		-- Chunks start on the crater lip and fly outward, leaving the bowl open.
+		local radius = DestructionConfig.GroundCraterRadius * rng:NextNumber(0.3, 1.05)
 		local offset = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 		local chunkSize = randomGroundChunkSize(rng)
 		local cframe = CFrame.new(hitPosition + offset + Vector3.new(0, chunkSize.Y * 0.5, 0)) * randomTilt(rng)

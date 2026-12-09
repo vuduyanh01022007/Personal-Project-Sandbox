@@ -41,6 +41,8 @@ export type Signals = {
 	crash: number,
 	-- Jump takeoff weight, 0 to 1. Blends the tucked Jump pose.
 	jump: number,
+	-- Legs-out leap weight, 0 to 1. Blends the extended JumpExtend pose.
+	jumpExtend: number,
 	-- How far each arm stage is in, 0 to 1 (see FlightMath.stageWeights).
 	armsBack: number,
 	oneForward: number,
@@ -172,11 +174,14 @@ function FlightBody.attach(character: Model): Handle
 		local coil = poseAngles(BodyPoses.Charge, joint.name)
 		local crashPose = poseAngles(BodyPoses.Crash, joint.name)
 		local jumpPose = poseAngles(BodyPoses.Jump, joint.name)
+		local leapPose = poseAngles(BodyPoses.JumpExtend, joint.name)
 		-- A crash recoil overrides the flight pose so an impact never shows a
 		-- half-blended animation. It fades out over CrashPoseDuration.
 		local crashWeight = BodyMath.smooth(math.clamp(current.crash, 0, 1))
-		-- The F takeoff tuck, which fades out over TakeoffJumpPoseDuration.
+		-- The F takeoff crouch, then the legs-out leap, which fade out over
+		-- TakeoffJumpCrouchDuration and TakeoffJumpPoseDuration.
 		local jumpWeight = BodyMath.smooth(math.clamp(current.jump, 0, 1)) * (1 - crashWeight)
+		local leapWeight = BodyMath.smooth(math.clamp(current.jumpExtend, 0, 1)) * (1 - crashWeight)
 
 		-- Crossed arms to arms back, then the arms the boom stages throw
 		-- forward (the right one first). A charge draws them back again.
@@ -192,6 +197,7 @@ function FlightBody.attach(character: Model): Handle
 			value = BodyMath.lerp(value, (airCharge :: any)[channel], airChargeWeight)
 			value = BodyMath.lerp(value, (coil :: any)[channel], coilWeight)
 			value = BodyMath.lerp(value, (jumpPose :: any)[channel], jumpWeight)
+			value = BodyMath.lerp(value, (leapPose :: any)[channel], leapWeight)
 			return BodyMath.lerp(value, (crashPose :: any)[channel], crashWeight)
 		end
 		local flex = blend("flex")
@@ -206,7 +212,7 @@ function FlightBody.attach(character: Model): Handle
 		local flightShare = 1 - coilWeight
 		-- Reactions settle out while the crash pose plays, so the recoil reads
 		-- cleanly instead of fighting inertia from the sudden stop.
-		local reactionScale = 1 - math.max(crashWeight, jumpWeight)
+		local reactionScale = 1 - math.max(crashWeight, jumpWeight, leapWeight)
 
 		if kind == "Neck" then
 			-- Lying along the path, the head must lift to keep the eyes on it.

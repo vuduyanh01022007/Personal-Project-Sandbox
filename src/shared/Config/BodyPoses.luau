@@ -179,6 +179,27 @@ BodyPoses.Jump = {
 	["Left Hip"] = a(52),
 } :: Pose
 
+-- The leap half of the F takeoff: the body stretches out of the crouch with
+-- the chest open, arms trailing and legs snapped straight.
+BodyPoses.JumpExtend = {
+	Neck = a(-8),
+	Waist = a(-12),
+	RightShoulder = a(-78, 8),
+	LeftShoulder = a(-78, 8),
+	RightElbow = a(6),
+	LeftElbow = a(6),
+	RightHip = a(-14, 5),
+	LeftHip = a(-14, 5),
+	RightKnee = a(8),
+	LeftKnee = a(8),
+	RightAnkle = a(34),
+	LeftAnkle = a(34),
+	["Right Shoulder"] = a(-78),
+	["Left Shoulder"] = a(-78),
+	["Right Hip"] = a(-14),
+	["Left Hip"] = a(-14),
+} :: Pose
+
 -- An arm thrown straight ahead like Superman: the second and third boom
 -- stages. Only the shoulders and elbows are listed.
 BodyPoses.Reach = {

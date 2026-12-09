@@ -129,7 +129,7 @@ end
 
 local function onPlayerAdded(player: Player)
 	-- Weak keys: a respawned character must not be retained for the session.
-	local seen: { [Model]: boolean } = setmetatable({}, { __mode = "k" })
+	local seen = setmetatable({}, { __mode = "k" }) :: any
 	local function bind(character: Model)
 		if seen[character] then
 			return
