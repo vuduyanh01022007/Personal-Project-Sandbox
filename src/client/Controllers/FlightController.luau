@@ -140,6 +140,7 @@ local hud: ScreenGui? = nil
 local speedLabel: TextLabel? = nil
 local modeLabel: TextLabel? = nil
 local promptLabel: TextLabel? = nil
+local toastLabel: TextLabel? = nil
 local chargeBar: Frame? = nil
 local chargeFill: Frame? = nil
 local notchMarker: Frame? = nil
@@ -318,6 +319,21 @@ local function buildHud()
 	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID"
 	prompt.Parent = gui
 
+	-- Standalone message line: toasts stay visible outside flight, above the
+	-- flight card and where the takeoff prompt used to sit.
+	local toast = Instance.new("TextLabel")
+	toast.Name = "Toast"
+	toast.AnchorPoint = Vector2.new(0.5, 1)
+	toast.Position = UDim2.new(0.5, 0, 1, -150)
+	toast.Size = UDim2.fromOffset(460, 22)
+	toast.BackgroundTransparency = 1
+	toast.Font = Enum.Font.GothamMedium
+	toast.TextSize = 14
+	toast.TextColor3 = WHITE
+	toast.TextStrokeTransparency = 0.6
+	toast.Text = ""
+	toast.Parent = gui
+
 	-- Reset lives in the top-right corner, clear of the flight card and the
 	-- Roblox menu. R does the same thing for keyboard players.
 	local reset = Instance.new("TextButton")
@@ -361,6 +377,7 @@ local function buildHud()
 	speedLabel = speedText
 	modeLabel = mode
 	promptLabel = prompt
+	toastLabel = toast
 	chargeBar = bar
 	chargeFill = fill
 	notchMarker = notch
@@ -1463,6 +1480,14 @@ function FlightController.start()
 	RunService:BindToRenderStep("SkylineCamera", Enum.RenderPriority.Camera.Value + 1, applyCameraEffects)
 
 	Net.on(Net.Events.Toast, function(message: string, tone: string)
+		if toastLabel and toastLabel.Parent then
+			toastLabel.Text = message
+			task.delay(3, function()
+				if toastLabel and toastLabel.Text == message then
+					toastLabel.Text = ""
+				end
+			end)
+		end
 		if tone == "error" then
 			local gui = hud
 			if gui then
