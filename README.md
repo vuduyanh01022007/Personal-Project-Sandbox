@@ -51,7 +51,7 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   throws asphalt chunks, with the same blast and camera shake.
 - **City reset.** The **RESET CITY** button (or `R`) rebuilds the city and
   returns everyone to the spawn plaza.
-- **A 164-test suite** that runs without Roblox Studio, including a headless
+- **A 167-test suite** that runs without Roblox Studio, including a headless
   world-generation pass over the real city code.
 
 ## Controls
