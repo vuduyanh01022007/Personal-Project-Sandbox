@@ -58,6 +58,10 @@ local launchingFromGround = false
 -- Flight only begins when the server grants it; movement stays grounded
 -- while the request is pending.
 local flightPending = false
+-- Monotonic id per flight request; the server tags its grant with it so a
+-- stale grant can never consume a newer request's pending state.
+local flightRequestSeq = 0
+local pendingRequestId = 0
 local pendingSince = 0
 -- True when the pending request came from a ground charge; the grant then
 -- starts the planted charge instead of a normal takeoff.
@@ -767,7 +771,9 @@ local function requestFlight(fromGround: boolean?, jump: boolean?)
 	pendingFromGround = fromGround == true
 	pendingJump = jump == true
 	pendingSince = os.clock()
-	Net.fireServer(Net.Events.FlightRequest, true)
+	flightRequestSeq += 1
+	pendingRequestId = flightRequestSeq
+	Net.fireServer(Net.Events.FlightRequest, true, pendingRequestId)
 end
 
 -- Drop a pending request and release any server state it may still earn, so
@@ -779,7 +785,7 @@ local function cancelPendingFlight()
 	flightPending = false
 	pendingFromGround = false
 	pendingJump = false
-	Net.fireServer(Net.Events.FlightRequest, false)
+	Net.fireServer(Net.Events.FlightRequest, false, pendingRequestId)
 end
 
 local function toggleFlight()
@@ -800,6 +806,10 @@ local function bindCharacter(character: Model)
 		return
 	end
 	if not newRoot or not newRoot:IsA("BasePart") then
+		return
+	end
+	-- A replacement may have spawned during the waits above.
+	if character ~= (player.Character :: Model) then
 		return
 	end
 
@@ -1352,7 +1362,10 @@ local function onChargeKey(_, inputState: Enum.UserInputState): Enum.ContextActi
 	elseif inputState == Enum.UserInputState.End then
 		if groundHolding and not flying then
 			groundHolding = false
-			jumpInPlace()
+			-- Pressed on a ledge but released after walking off: no jump.
+			if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+				jumpInPlace()
+			end
 		end
 		groundHolding = false
 		return Enum.ContextActionResult.Sink
@@ -1401,10 +1414,12 @@ end
 function FlightController.start()
 	buildHud()
 
-	if player.Character then
-		bindCharacter(player.Character)
-	end
+	-- Subscribe first: bindCharacter yields on WaitForChild, and a respawn
+	-- during that wait must not be missed.
 	player.CharacterAdded:Connect(bindCharacter)
+	if player.Character then
+		task.spawn(bindCharacter, player.Character)
+	end
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
@@ -1583,8 +1598,13 @@ function FlightController.start()
 		asteroidCooldown = 0
 	end)
 
-	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean)
+	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean, requestId: number?)
 		if userId ~= player.UserId then
+			return
+		end
+		-- Untagged grants are the reconciliation copies meant for other
+		-- clients; a grant for a different request is stale.
+		if typeof(requestId) ~= "number" or requestId ~= pendingRequestId then
 			return
 		end
 		if not isFlying then
@@ -1607,10 +1627,6 @@ function FlightController.start()
 			else
 				startFlight(false, jump)
 			end
-		elseif not flying then
-			-- A grant for a request this client already cancelled or timed
-			-- out: ask the server to release the state it just applied.
-			Net.fireServer(Net.Events.FlightRequest, false)
 		end
 	end)
 end
