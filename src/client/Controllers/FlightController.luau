@@ -78,6 +78,9 @@ local recoveringBody: FlightBody.Handle? = nil
 local takeoffAssistActive = false
 -- Local cooldown for the V asteroid skill. The server enforces its own copy.
 local asteroidCooldown = 0
+-- Short debounce while an asteroid request is in flight; the full cooldown
+-- starts only when the server accepts.
+local asteroidPending = false
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -1380,10 +1383,13 @@ end
 -- The server owns the fall, the destruction and the cooldown; this only picks
 -- a target and asks for the strike.
 local function requestAsteroid()
-	if asteroidCooldown > 0 or not root then
+	if asteroidCooldown > 0 or asteroidPending or not root then
 		return
 	end
-	asteroidCooldown = DestructionConfig.AsteroidCooldown
+	asteroidPending = true
+	task.delay(2, function()
+		asteroidPending = false
+	end)
 
 	local origin = camera.CFrame.Position
 	local direction = camera.CFrame.LookVector
@@ -1586,6 +1592,11 @@ function FlightController.start()
 		end
 	end)
 
+	Net.on(Net.Events.AsteroidAccepted, function()
+		asteroidPending = false
+		asteroidCooldown = DestructionConfig.AsteroidCooldown
+	end)
+
 	Net.on(Net.Events.CityReset, function()
 		stopFlight(false)
 		landingShake = nil
@@ -1596,6 +1607,7 @@ function FlightController.start()
 		crashPose = 0
 		boomStreak = 0
 		asteroidCooldown = 0
+		asteroidPending = false
 	end)
 
 	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean, requestId: number?)

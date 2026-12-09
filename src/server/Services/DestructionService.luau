@@ -837,6 +837,7 @@ local function onAsteroidRequest(player: Player, target: any)
 	end
 	lastAsteroidAt[player] = now
 	spawnAsteroid(target, root.Position)
+	Net.fireClient(player, Net.Events.AsteroidAccepted)
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
