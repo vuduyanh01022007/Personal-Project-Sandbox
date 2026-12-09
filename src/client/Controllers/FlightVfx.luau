@@ -363,6 +363,9 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	local scale = math.clamp(magnitude, 0.6, 4)
 	if kind == "enhanced" then
 		scale *= 2.2
+	elseif kind == "asteroid" then
+		-- A sky asteroid is the biggest effect in the game.
+		scale *= 3.2
 	end
 	playExplosionSound(position, scale, config)
 

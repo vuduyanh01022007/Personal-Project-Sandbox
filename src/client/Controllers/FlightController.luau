@@ -13,6 +13,7 @@
 --   S            move back, or brake when already fast
 --   A, D         strafe, until 100 mph
 --   Space        hold to charge, release to launch
+--   V            call a massive asteroid down on the point you are looking at
 --
 -- Below 100 mph a charge has a notch: releasing there dashes to 150 mph, and
 -- holding to full breaks it into a 300 mph sonic boom. From 100 mph a full
@@ -55,6 +56,8 @@ local groundHoldTime = 0
 local launchLiftTime = 0
 local launchingFromGround = false
 local takeoffAssistActive = false
+-- Local cooldown for the V asteroid skill. The server enforces its own copy.
+local asteroidCooldown = 0
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -283,13 +286,13 @@ local function buildHud()
 	prompt.Name = "Prompt"
 	prompt.AnchorPoint = Vector2.new(0.5, 1)
 	prompt.Position = UDim2.new(0.5, 0, 1, -122)
-	prompt.Size = UDim2.fromOffset(420, 24)
+	prompt.Size = UDim2.fromOffset(560, 24)
 	prompt.BackgroundTransparency = 1
 	prompt.Font = Enum.Font.GothamMedium
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID"
 	prompt.Parent = gui
 
 	-- Reset lives in the top-right corner, clear of the flight card and the
@@ -1235,6 +1238,41 @@ local function onChargeKey(_, inputState: Enum.UserInputState): Enum.ContextActi
 	return Enum.ContextActionResult.Pass
 end
 
+-- V skill: drop a massive asteroid on whatever the camera is pointing at.
+-- The server owns the fall, the destruction and the cooldown; this only picks
+-- a target and asks for the strike.
+local function requestAsteroid()
+	if asteroidCooldown > 0 or not root then
+		return
+	end
+	asteroidCooldown = DestructionConfig.AsteroidCooldown
+
+	local origin = camera.CFrame.Position
+	local direction = camera.CFrame.LookVector
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local filter: { Instance } = {}
+	if player.Character then
+		table.insert(filter, player.Character)
+	end
+	params.FilterDescendantsInstances = filter
+	local result = workspace:Raycast(origin, direction * DestructionConfig.AsteroidMaxTargetDistance, params)
+
+	local target: Vector3
+	if result then
+		target = result.Position
+	else
+		-- Looking at open sky: drop it into the city ahead instead.
+		local flat = Vector3.new(direction.X, 0, direction.Z)
+		if flat.Magnitude < 0.01 then
+			flat = Vector3.new(0, 0, -1)
+		end
+		local ahead = root.Position + flat.Unit * 260
+		target = Vector3.new(ahead.X, 0, ahead.Z)
+	end
+	Net.fireServer(Net.Events.AsteroidRequest, target)
+end
+
 function FlightController.start()
 	buildHud()
 
@@ -1249,6 +1287,8 @@ function FlightController.start()
 		end
 		if input.KeyCode == FlightConfig.ToggleKey then
 			toggleFlight()
+		elseif input.KeyCode == Enum.KeyCode.V then
+			requestAsteroid()
 		elseif input.KeyCode == Enum.KeyCode.R then
 			Net.fireServer(Net.Events.ResetCityRequest)
 		end
@@ -1264,6 +1304,7 @@ function FlightController.start()
 
 	RunService.RenderStepped:Connect(function(dt)
 		boomCooldown = math.max(0, boomCooldown - dt)
+		asteroidCooldown = math.max(0, asteroidCooldown - dt)
 		crashShake = math.max(0, crashShake - dt * 2.8)
 		updateGroundCharge(dt)
 		updateFlight(dt)
@@ -1374,6 +1415,34 @@ function FlightController.start()
 		FlightVfx.explode(position, 4, "enhanced", FlightConfig.Vfx)
 	end)
 
+	Net.on(Net.Events.AsteroidImpact, function(position: Vector3, radius: number, _size: number)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		crashShake = math.max(crashShake, 6)
+		FlightVfx.explode(position, 4, "asteroid", FlightConfig.Vfx)
+
+		-- A close hit throws a flying player backward like a crash does.
+		if not flying or not root then
+			return
+		end
+		local blastRadius = if typeof(radius) == "number" then radius else 80
+		if (root.Position - position).Magnitude > blastRadius + 60 then
+			return
+		end
+		local away = root.Position - position
+		away = Vector3.new(away.X, 0, away.Z)
+		if away.Magnitude < 0.01 then
+			away = Vector3.new(0, 0, 1)
+		end
+		crashBounceVelocity = away.Unit * FlightConfig.CrashBounceMax
+		crashBounceTime = FlightConfig.CrashBounceDuration
+		crashPose = 1
+		if humanoid then
+			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+		end
+	end)
+
 	Net.on(Net.Events.CityReset, function()
 		stopFlight(false)
 		landingShake = nil
@@ -1383,6 +1452,7 @@ function FlightController.start()
 		crashBounceVelocity = Vector3.zero
 		crashPose = 0
 		boomStreak = 0
+		asteroidCooldown = 0
 	end)
 end
 

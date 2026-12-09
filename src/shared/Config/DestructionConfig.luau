@@ -126,4 +126,35 @@ DestructionConfig.GroundDebrisMediumMin = 3.2
 DestructionConfig.GroundDebrisMediumMax = 5.5
 DestructionConfig.GroundExplosionRadius = 26
 
+-- V skill: call a massive asteroid down from the sky. Every strike picks a
+-- random size, and the size drives both the visible rock and the area it
+-- flattens.
+DestructionConfig.AsteroidCooldown = 12
+DestructionConfig.AsteroidMinSize = 24
+DestructionConfig.AsteroidMaxSize = 64
+-- How high above the target the rock appears, how far past the target it
+-- starts so it arcs into view from the sky, and how long it takes to fall.
+DestructionConfig.AsteroidSpawnHeight = 560
+DestructionConfig.AsteroidSpawnAhead = 320
+DestructionConfig.AsteroidDrift = 80
+DestructionConfig.AsteroidFallTime = 1.7
+-- The target must stay within this distance of the caster.
+DestructionConfig.AsteroidMaxTargetDistance = 1000
+-- No more than this many rocks may be falling at once on a server.
+DestructionConfig.AsteroidMaxActive = 3
+-- Destruction radius is the rock size times this scale.
+DestructionConfig.AsteroidDestroyRadiusScale = 4
+DestructionConfig.AsteroidMaxBuildings = 20
+DestructionConfig.AsteroidMaxDelay = 1.1
+DestructionConfig.AsteroidExplosionScale = 5
+-- Boulders thrown from the crater use the same random box shapes as debris.
+DestructionConfig.AsteroidDebrisCount = 130
+DestructionConfig.AsteroidDebrisSmallShare = 0.55
+DestructionConfig.AsteroidDebrisSmallMin = 2
+DestructionConfig.AsteroidDebrisSmallMax = 5
+DestructionConfig.AsteroidDebrisMediumMin = 5
+DestructionConfig.AsteroidDebrisMediumMax = 10
+DestructionConfig.AsteroidCraterRadiusScale = 2
+DestructionConfig.AsteroidMaxCraterRadius = 160
+
 return DestructionConfig

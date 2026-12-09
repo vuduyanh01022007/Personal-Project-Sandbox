@@ -40,6 +40,10 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
 - **Jump takeoff.** Pressing **F** from the ground tucks the body into a jump,
   lifts off the spot, and leaves a cluster of blasts behind with the same fire,
   smoke, sparks and layered sound as an impact explosion.
+- **Asteroid strike.** Pressing **V** calls a randomly sized asteroid out of the
+  sky onto the point you are looking at. It falls with a burning meteor trail
+  and a light, then flattens every building in its blast radius, carves a crater
+  and throws boulders. The bigger the rock, the wider the destruction.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and
@@ -64,6 +68,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Charge | Hold `Space` while flying |
 | Launch | Release `Space` |
 | Jump into flight | `F` from the ground, leaving a blast cluster behind |
+| Asteroid strike | `V`, aimed with the camera |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |

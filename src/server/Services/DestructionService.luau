@@ -10,6 +10,7 @@ local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -34,7 +35,13 @@ local buildingHits: { [Model]: number } = {}
 local sonicBoomCounts: { [Player]: number } = {}
 local lastSonicBoomAt: { [Player]: number } = {}
 local lastTakeoffBlastAt: { [Player]: number } = {}
+local lastAsteroidAt: { [Player]: number } = {}
 local lastResetAt = 0
+-- Falling rocks. Destroyed on a city reset so an old strike cannot land in
+-- the rebuilt city.
+local activeAsteroids: { BasePart } = {}
+-- Bumped on every reset. A rock spawned before the bump is cancelled.
+local cityGeneration = 0
 -- Newest last. Older chunks are culled when the cap is reached, so a busy
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
@@ -230,6 +237,18 @@ local function randomClusterChunkSize(rng: Random): Vector3
 		DestructionConfig.ClusterDebrisSmallMax,
 		DestructionConfig.ClusterDebrisMediumMin,
 		DestructionConfig.ClusterDebrisMediumMax
+	)
+end
+
+-- Boulders blasted out of an asteroid crater are larger on average.
+local function randomAsteroidChunkSize(rng: Random): Vector3
+	return randomBoxSize(
+		rng,
+		DestructionConfig.AsteroidDebrisSmallShare,
+		DestructionConfig.AsteroidDebrisSmallMin,
+		DestructionConfig.AsteroidDebrisSmallMax,
+		DestructionConfig.AsteroidDebrisMediumMin,
+		DestructionConfig.AsteroidDebrisMediumMax
 	)
 end
 
@@ -508,6 +527,254 @@ local function onTakeoffBlastRequest(player: Player, position: any, direction: a
 		)
 	end
 	Net.fireAll(Net.Events.TakeoffBlast, position)
+end
+
+-- Flatten every building inside the asteroid's radius, nearest first. The
+-- small delay per building makes the shockwave read as it spreads instead of
+-- popping the whole district in one frame.
+local function demolishArea(center: Vector3, radius: number, limit: number): number
+	local world = cityWorld
+	if not world then
+		return 0
+	end
+
+	local found: { { model: Model, distance: number } } = {}
+	for _, descendant in world:GetDescendants() do
+		if not descendant:IsA("Model") or descendant:GetAttribute("Building") ~= true then
+			continue
+		end
+		if destroyed[descendant] then
+			continue
+		end
+		local box = descendant:GetBoundingBox()
+		local distance = (box.Position - center).Magnitude
+		if distance > radius then
+			continue
+		end
+		table.insert(found, { model = descendant, distance = distance })
+	end
+	table.sort(found, function(a, b)
+		return a.distance < b.distance
+	end)
+
+	local count = 0
+	for index = 1, math.min(#found, limit) do
+		local target = found[index].model
+		local distance = found[index].distance
+		count += 1
+		local delay = math.min(distance / 700, DestructionConfig.AsteroidMaxDelay)
+		task.delay(delay, function()
+			if target.Parent and not destroyed[target] then
+				demolishBuilding(target, center, Vector3.new(0, -160, 0), false)
+			end
+		end)
+	end
+	return count
+end
+
+-- The asteroid has landed. Fire a central blast and a ring of secondary ones,
+-- carve a crater with boulders, and flatten the district around the point.
+local function asteroidImpact(center: Vector3, size: number)
+	local rng = Random.new()
+	local radius = size * DestructionConfig.AsteroidDestroyRadiusScale
+	local folder = debrisFolder()
+
+	blast(center + Vector3.new(0, size * 0.25, 0), radius * 0.8, DestructionConfig.AsteroidExplosionScale)
+	for _ = 1, 6 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local offset = Vector3.new(math.cos(angle), rng:NextNumber(-0.15, 0.3), math.sin(angle))
+			* radius
+			* rng:NextNumber(0.25, 0.65)
+		blast(
+			center + offset,
+			radius * rng:NextNumber(0.2, 0.45),
+			DestructionConfig.AsteroidExplosionScale * rng:NextNumber(0.45, 0.8)
+		)
+	end
+
+	local source = groundSource
+	if source and source.Parent then
+		local groundTop = source.Position.Y + source.Size.Y / 2
+		local craterCenter = Vector3.new(center.X, groundTop, center.Z)
+		local craterRadius = math.min(
+			size * DestructionConfig.AsteroidCraterRadiusScale,
+			DestructionConfig.AsteroidMaxCraterRadius
+		)
+
+		local crater = Instance.new("Part")
+		crater.Name = "AsteroidCrater"
+		crater.Shape = Enum.PartType.Cylinder
+		crater.Size = Vector3.new(0.5, craterRadius * 2, craterRadius * 2)
+		crater.CFrame = CFrame.new(craterCenter + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		crater.Color = source.Color:Lerp(Color3.new(0, 0, 0), 0.62)
+		crater.Material = Enum.Material.Slate
+		crater.Anchored = true
+		crater.CanCollide = false
+		crater.CanTouch = false
+		crater.CanQuery = false
+		crater.TopSurface = Enum.SurfaceType.Smooth
+		crater.BottomSurface = Enum.SurfaceType.Smooth
+		crater.Parent = folder
+		Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
+		table.insert(activeCraters, crater)
+
+		for _ = 1, DestructionConfig.AsteroidDebrisCount do
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local distance = rng:NextNumber(2, craterRadius)
+			local offset = Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
+			local chunkSize = randomAsteroidChunkSize(rng)
+			local cframe = CFrame.new(craterCenter + offset + Vector3.new(0, chunkSize.Y * 0.5, 0)) * randomTilt(rng)
+			local chunk = makeChunk(folder, source, chunkSize, cframe, craterCenter, Vector3.new(0, -200, 0), rng)
+			-- Throw the boulders much harder than ordinary crash debris.
+			chunk.AssemblyLinearVelocity = offset.Unit * rng:NextNumber(70, 160)
+				+ Vector3.new(0, rng:NextNumber(50, 120), 0)
+			chunk.AssemblyAngularVelocity = Vector3.new(
+				rng:NextNumber(-1, 1),
+				rng:NextNumber(-1, 1),
+				rng:NextNumber(-1, 1)
+			) * rng:NextNumber(12, 28)
+		end
+	end
+
+	local demolished = demolishArea(center, radius, DestructionConfig.AsteroidMaxBuildings)
+	Net.fireAll(Net.Events.AsteroidImpact, center, radius, size)
+	print(`[Skyline] Asteroid impact: size {math.floor(size)}, {demolished} buildings destroyed.`)
+end
+
+-- Drop a randomly sized rock from high above the target. It starts beyond the
+-- target along the caster's aim line, so the fall arcs into view from the sky
+-- instead of dropping straight down onto the camera.
+local function spawnAsteroid(target: Vector3, from: Vector3)
+	local rng = Random.new()
+	local size = rng:NextNumber(DestructionConfig.AsteroidMinSize, DestructionConfig.AsteroidMaxSize)
+
+	local toTarget = target - from
+	local flat = Vector3.new(toTarget.X, 0, toTarget.Z)
+	if flat.Magnitude < 1 then
+		flat = Vector3.new(0, 0, -1)
+	else
+		flat = flat.Unit
+	end
+	local side = Vector3.new(-flat.Z, 0, flat.X)
+	local spawn = target
+		+ flat * DestructionConfig.AsteroidSpawnAhead
+		+ side * rng:NextNumber(-DestructionConfig.AsteroidDrift, DestructionConfig.AsteroidDrift)
+		+ Vector3.new(0, DestructionConfig.AsteroidSpawnHeight, 0)
+
+	local asteroid = Instance.new("Part")
+	asteroid.Name = "Asteroid"
+	asteroid.Shape = Enum.PartType.Ball
+	asteroid.Size = Vector3.new(
+		size,
+		size * rng:NextNumber(0.82, 1.15),
+		size * rng:NextNumber(0.82, 1.15)
+	)
+	asteroid.CFrame = CFrame.new(spawn)
+	asteroid.Anchored = true
+	asteroid.CanCollide = false
+	asteroid.CanTouch = false
+	asteroid.CanQuery = false
+	asteroid.Material = Enum.Material.Slate
+	asteroid.Color = Color3.fromRGB(46, 41, 38)
+	asteroid.Parent = Workspace
+
+	local fire = Instance.new("Fire")
+	fire.Name = "AsteroidFire"
+	fire.Size = size * 0.8
+	fire.Heat = 14
+	fire.Color = Color3.fromRGB(255, 140, 48)
+	fire.SecondaryColor = Color3.fromRGB(255, 232, 150)
+	fire.Parent = asteroid
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 150, 60)
+	light.Brightness = 8
+	light.Range = size * 2.6
+	light.Parent = asteroid
+
+	local top = Instance.new("Attachment")
+	top.Position = Vector3.new(0, size * 0.45, 0)
+	top.Parent = asteroid
+	local bottom = Instance.new("Attachment")
+	bottom.Position = Vector3.new(0, -size * 0.45, 0)
+	bottom.Parent = asteroid
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Lifetime = 0.75
+	trail.MinLength = 4
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.55, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 236, 170)),
+		ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 140, 48)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+	})
+	trail.LightEmission = 1
+	trail.Parent = asteroid
+
+	table.insert(activeAsteroids, asteroid)
+	local generation = cityGeneration
+	local fall = TweenService:Create(
+		asteroid,
+		TweenInfo.new(DestructionConfig.AsteroidFallTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{
+			CFrame = CFrame.new(target)
+				* CFrame.Angles(rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2)),
+		}
+	)
+	fall:Play()
+	fall.Completed:Once(function()
+		if not asteroid.Parent then
+			return
+		end
+		asteroid:Destroy()
+		for index = #activeAsteroids, 1, -1 do
+			if activeAsteroids[index] == asteroid then
+				table.remove(activeAsteroids, index)
+			end
+		end
+		if generation ~= cityGeneration then
+			return
+		end
+		asteroidImpact(target, size)
+	end)
+end
+
+local function onAsteroidRequest(player: Player, target: any)
+	if typeof(target) ~= "Vector3" then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (root.Position - target).Magnitude > DestructionConfig.AsteroidMaxTargetDistance then
+		return
+	end
+	-- Never accept a point thrown far into the sky above the caster.
+	if target.Y > root.Position.Y + 500 then
+		return
+	end
+	if #activeAsteroids >= DestructionConfig.AsteroidMaxActive then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastAsteroidAt[player]
+	if last and now - last < DestructionConfig.AsteroidCooldown then
+		return
+	end
+	lastAsteroidAt[player] = now
+	spawnAsteroid(target, root.Position)
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
@@ -880,6 +1147,14 @@ local function resetCity(player: Player)
 	table.clear(sonicBoomCounts)
 	table.clear(lastSonicBoomAt)
 	table.clear(lastTakeoffBlastAt)
+	table.clear(lastAsteroidAt)
+	cityGeneration += 1
+	for _, asteroid in activeAsteroids do
+		if asteroid.Parent then
+			asteroid:Destroy()
+		end
+	end
+	table.clear(activeAsteroids)
 	groundSource = nil
 	for _, chunk in activeDebris do
 		if chunk.Parent then
@@ -915,6 +1190,7 @@ function DestructionService.init(world: Instance)
 	Net.on(Net.Events.ResetCityRequest, resetCity)
 	Net.on(Net.Events.GroundCrashRequest, onGroundCrashRequest)
 	Net.on(Net.Events.TakeoffBlastRequest, onTakeoffBlastRequest)
+	Net.on(Net.Events.AsteroidRequest, onAsteroidRequest)
 	Net.on(Net.Events.SonicBoom, onSonicBoom)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
@@ -922,6 +1198,7 @@ function DestructionService.init(world: Instance)
 		sonicBoomCounts[player] = nil
 		lastSonicBoomAt[player] = nil
 		lastTakeoffBlastAt[player] = nil
+		lastAsteroidAt[player] = nil
 	end)
 
 	-- Touched can be skipped at very high speed, so the same ground crash is

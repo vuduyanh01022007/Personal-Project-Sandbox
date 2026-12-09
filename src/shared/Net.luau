@@ -19,6 +19,8 @@ local EVENTS: { [string]: string } = {
 	GroundCrashRequest = "GroundCrashRequest",
 	-- Client -> server: the player jumped into flight with F.
 	TakeoffBlastRequest = "TakeoffBlastRequest",
+	-- Client -> server: the V skill, with the point to drop the asteroid on.
+	AsteroidRequest = "AsteroidRequest",
 	-- Client -> server: a sonic boom fired, with where and which way.
 	SonicBoom = "SonicBoom",
 
@@ -30,6 +32,8 @@ local EVENTS: { [string]: string } = {
 	SonicBoomEnhanced = "SonicBoomEnhanced",
 	-- An F takeoff left a blast cluster behind.
 	TakeoffBlast = "TakeoffBlast",
+	-- A sky asteroid hit the city, with its point, blast radius and size.
+	AsteroidImpact = "AsteroidImpact",
 	-- The city was rebuilt; clients stop flight and let the server reposition.
 	CityReset = "CityReset",
 }
