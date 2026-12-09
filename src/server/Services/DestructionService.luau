@@ -49,6 +49,15 @@ local activeDebris: { BasePart } = {}
 local activeCraters: { BasePart } = {}
 local MAX_ACTIVE_DEBRIS = 320
 
+local function trackCrater(part: BasePart)
+	table.insert(activeCraters, part)
+	for index = #activeCraters, 1, -1 do
+		if not activeCraters[index].Parent then
+			table.remove(activeCraters, index)
+		end
+	end
+end
+
 local function buildingFor(part: BasePart): Model?
 	local current: Instance? = part
 	while current do
@@ -323,7 +332,7 @@ local function scorchSurface(position: Vector3, normal: Vector3, radius: number)
 	scorch.BottomSurface = Enum.SurfaceType.Smooth
 	scorch.Parent = debrisFolder()
 	Debris:AddItem(scorch, DestructionConfig.ClusterScorchLifetime)
-	table.insert(activeCraters, scorch)
+	trackCrater(scorch)
 end
 
 -- Nearest point on the struck part to the player, so the burst lands on the
@@ -626,7 +635,7 @@ local function asteroidImpact(center: Vector3, size: number)
 		crater.BottomSurface = Enum.SurfaceType.Smooth
 		crater.Parent = folder
 		Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
-		table.insert(activeCraters, crater)
+		trackCrater(crater)
 
 		for _ = 1, DestructionConfig.AsteroidDebrisCount do
 			local angle = rng:NextNumber(0, math.pi * 2)
@@ -851,12 +860,7 @@ local function groundExplosion(source: BasePart, hitPosition: Vector3, playerVel
 	crater.BottomSurface = Enum.SurfaceType.Smooth
 	crater.Parent = folder
 	Debris:AddItem(crater, DestructionConfig.GroundCraterLifetime)
-	table.insert(activeCraters, crater)
-	for index = #activeCraters, 1, -1 do
-		if not activeCraters[index].Parent then
-			table.remove(activeCraters, index)
-		end
-	end
+	trackCrater(crater)
 
 	for _ = 1, DestructionConfig.GroundDebrisCount do
 		local angle = rng:NextNumber(0, math.pi * 2)
@@ -949,6 +953,11 @@ local function onGroundCrashRequest(player: Player, position: any, velocity: any
 		return
 	end
 	if velocity.Y > -DestructionConfig.GroundCrashDownSpeed then
+		return
+	end
+
+	-- The reported impact must match a descent the server itself observed.
+	if not FlightService.hadRecentDescent(player, 1.5) then
 		return
 	end
 
@@ -1111,6 +1120,11 @@ local function onSonicBoom(player: Player, position: any, direction: any)
 		return
 	end
 	if (root.Position - position).Magnitude > DestructionConfig.SonicBoomMaxPositionError then
+		return
+	end
+	-- The report only times the effect. A boom is real only when the server
+	-- saw a boost cross the sound barrier, and each boost authorizes once.
+	if not FlightService.consumeBoomEvidence(player) then
 		return
 	end
 	local now = os.clock()
