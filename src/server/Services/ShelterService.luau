@@ -17,6 +17,9 @@ local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 local FurnitureModels = require(Shared:WaitForChild("Models"):WaitForChild("FurnitureModels"))
 
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
+
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local EconomyService = require(script.Parent.EconomyService)
@@ -415,9 +418,20 @@ local function allocateLane(userId: number): number
 	if existing ~= nil then
 		return existing
 	end
-	local lane = nextLane
-	nextLane += 1
+	-- Reuse the lowest free lane so a long-running server does not keep
+	-- marching shelters past the edge of the baseplate.
+	local used: { [number]: boolean } = {}
+	for _, lane in laneByUserId do
+		used[lane] = true
+	end
+	local lane = 0
+	while used[lane] do
+		lane += 1
+	end
 	laneByUserId[userId] = lane
+	if lane >= nextLane then
+		nextLane = lane + 1
+	end
 	return lane
 end
 
@@ -452,15 +466,35 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 
 	addGuestbookStand(runtime)
 
+	local returned = 0
 	for uid, placed in data.Shelter.PlacedItems do
 		local model = spawnFurniture(runtime, uid, placed, tierDef)
 		if not model then
-			warn(`[ShelterService] Could not restore {uid} for {player.Name}; removing invalid placement.`)
+			-- Never destroy purchased furniture because a rebuild failed: give
+			-- it back to the satchel so the player can place it again.
+			warn(`[ShelterService] Could not restore {uid} for {player.Name}; returning it to the inventory.`)
 			data.Shelter.PlacedItems[uid] = nil
+			if InventoryService.add(player, placed.ItemId, 1, false) then
+				returned += 1
+			end
 		end
+	end
+	if returned > 0 then
+		InventoryService.sync(player)
+		toast(player, `{returned} piece(s) of furniture were returned to your satchel.`, "info")
 	end
 
 	syncState(player)
+end
+
+-- Destroy a leaving player's runtime zone and release their lane for reuse.
+local function releaseZone(player: Player)
+	local runtime = zonesByUserId[player.UserId]
+	if runtime then
+		runtime.Model:Destroy()
+		zonesByUserId[player.UserId] = nil
+	end
+	laneByUserId[player.UserId] = nil
 end
 
 local function readInteger(value: any): number?
@@ -614,6 +648,10 @@ local function upgradeShelter(player: Player)
 
 	if isVisiting(player) then
 		toast(player, "Finish your visit before upgrading your own shelter.", "info")
+		return
+	end
+	if not Proximity.isNear(player, CARPENTRY_POSITION, 22) then
+		toast(player, "Visit the carpentry stand to upgrade your shelter.", "info")
 		return
 	end
 
@@ -937,6 +975,8 @@ function ShelterService.init()
 	Net.on(Net.Events.UpgradeShelter, function(player: Player)
 		upgradeShelter(player)
 	end)
+
+	Players.PlayerRemoving:Connect(releaseZone)
 end
 
 return ShelterService

@@ -14,20 +14,23 @@ local Config = Shared:WaitForChild("Config")
 local CropsConfig = require(Config:WaitForChild("CropsConfig"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
+local Text = require(Utils:WaitForChild("Text"))
 
 local SCHEMA_VERSION = 6
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
+local SESSION_TTL = 300
 local STARTING_COINS = EconomyConfig.StartingCoins
-local MINIMUM_COINS = EconomyConfig.MinimumCoins
 
 type Profile = {
 	Data: Types.PlayerData,
 	CanSave: boolean,
+	SessionId: string,
 }
 
 local knownSeeds: { [string]: boolean } = {}
@@ -62,7 +65,7 @@ local function defaultData(): Types.PlayerData
 		Journal = {},
 		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
 		UnlockedZones = {},
-		Settings = { Privacy = "Everyone" },
+		Settings = { Privacy = "Everyone", BlockedVisitors = {} },
 		Guestbook = {
 			welcome_1 = {
 				Id = "welcome_1",
@@ -132,8 +135,14 @@ local function sanitizeData(raw: any): Types.PlayerData
 
 	local data = defaultData()
 	local now = os.time()
+	local rawVersion = if typeof(raw.SchemaVersion) == "number" then math.floor(raw.SchemaVersion) else 0
 
-	data.Coins = math.max(MINIMUM_COINS, safeNumber(raw.Coins, STARTING_COINS, 0))
+	-- The safety floor is a one-time courtesy for legacy profiles, never a
+	-- per-load refill: spending down to zero and rejoining must not mint coins.
+	data.Coins = math.max(0, safeNumber(raw.Coins, STARTING_COINS, 0))
+	if rawVersion < 3 then
+		data.Coins = math.max(EconomyConfig.MinimumCoins, data.Coins)
+	end
 
 	if typeof(raw.Inventory) == "table" then
 		local inventory: Types.Inventory = {}
@@ -143,16 +152,6 @@ local function sanitizeData(raw: any): Types.PlayerData
 			end
 		end
 		data.Inventory = inventory
-	end
-
-	-- Phase 3 migration: every existing homesteader receives a starter rod once.
-	if data.Inventory.tool_fishing_rod == nil then
-		data.Inventory.tool_fishing_rod = 1
-	end
-	-- Phase 4: existing profiles also receive the starter forage basket and the
-	-- tool-tier tables so upgrades start from a known baseline.
-	if data.Inventory.tool_forage_basket_reed == nil then
-		data.Inventory.tool_forage_basket_reed = 1
 	end
 
 	if typeof(raw.Plots) == "table" then
@@ -173,6 +172,9 @@ local function sanitizeData(raw: any): Types.PlayerData
 					end
 					if rawPlot.IsMutated == true then
 						save.IsMutated = true
+					end
+					if typeof(rawPlot.WaterMultiplier) == "number" then
+						save.WaterMultiplier = math.clamp(rawPlot.WaterMultiplier, 1, 10)
 					end
 					plots[plotId] = save
 				end
@@ -247,8 +249,27 @@ local function sanitizeData(raw: any): Types.PlayerData
 	end
 
 	if typeof(raw.Tools) == "table" then
-		for _, line in { "WateringCan", "FishingRod", "ForageBasket" } do
-			data.Tools[line] = math.clamp(safeNumber(raw.Tools[line], 1, 1), 1, 3)
+		for _, line in ToolsConfig.LineOrder do
+			data.Tools[line] = math.clamp(safeNumber(raw.Tools[line], 1, 1), 1, ToolsConfig.maxTier())
+		end
+	end
+
+	-- Tool inventory mirrors the saved tier exactly. This removes tier-1 items
+	-- that an older build re-granted after an upgrade and restores the correct
+	-- tier item only when it is genuinely missing (tools cannot be traded away).
+	for _, line in ToolsConfig.LineOrder do
+		local typed = line :: any
+		local tier = data.Tools[typed] or 1
+		local def = ToolsConfig.getTier(typed, tier)
+		if def then
+			for _, other in ToolsConfig.getLine(typed) do
+				if other.ItemId ~= def.ItemId then
+					data.Inventory[other.ItemId] = nil
+				end
+			end
+			if data.Inventory[def.ItemId] == nil then
+				data.Inventory[def.ItemId] = 1
+			end
 		end
 	end
 
@@ -265,6 +286,18 @@ local function sanitizeData(raw: any): Types.PlayerData
 	if typeof(raw.Settings) == "table" and isPrivacySetting(raw.Settings.Privacy) then
 		data.Settings.Privacy = raw.Settings.Privacy
 	end
+	local blocked: { [number]: boolean } = {}
+	if typeof(raw.Settings) == "table" and typeof(raw.Settings.BlockedVisitors) == "table" then
+		for userId, value in raw.Settings.BlockedVisitors do
+			-- DataStore JSON turns numeric keys into strings, so accept both.
+			local rawId = if typeof(userId) == "string" then tonumber(userId) else userId
+			local id = safeInteger(rawId, 0)
+			if id > 0 and value == true then
+				blocked[id] = true
+			end
+		end
+	end
+	data.Settings.BlockedVisitors = blocked
 
 	if typeof(raw.Guestbook) == "table" then
 		local entries: { Types.GuestbookEntry } = {}
@@ -273,14 +306,13 @@ local function sanitizeData(raw: any): Types.PlayerData
 				local message = rawEntry.Message
 				local authorName = rawEntry.AuthorName
 				if typeof(message) == "string" and typeof(authorName) == "string" then
-					local cleaned = (string.gsub(string.sub(message, 1, 140), "%c", ""))
-					cleaned = string.gsub(cleaned, "^%s*(.-)%s*$", "%1")
-					if #cleaned > 0 then
+					local cleaned = Text.clean(message, 140)
+					if Text.length(cleaned) > 0 then
 						local id = if typeof(key) == "string" and key ~= "" then key else HttpService:GenerateGUID(false)
 						table.insert(entries, {
 							Id = id,
 							AuthorUserId = safeInteger(rawEntry.AuthorUserId, 0),
-							AuthorName = string.sub(authorName, 1, 40),
+							AuthorName = Text.truncateUtf8(authorName, 40),
 							Message = cleaned,
 							CreatedAt = math.clamp(safeNumber(rawEntry.CreatedAt, now, 0), 0, now),
 						})
@@ -332,22 +364,65 @@ local function ensureStore(): DataStore?
 	return nil
 end
 
-local function loadFromStore(key: string): (boolean, any, string?)
+-- Claims (or refreshes) a session lock and returns the stored payload. The
+-- final attempt may steal an expired or abandoned lock: Roblox guarantees a
+-- UserId is only present in one server, so a stale lock from a crashed server
+-- must not lock the player out forever.
+local function claimSession(store: DataStore, key: string, sessionId: string, allowSteal: boolean): (boolean, any, string?)
+	local claimed: any = nil
+	local blocked = false
+
+	local ok, result = pcall(function()
+		return store:UpdateAsync(key, function(existing)
+			local existingTable = if typeof(existing) == "table" then existing :: any else nil
+			if
+				existingTable
+				and typeof(existingTable.__Session) == "string"
+				and existingTable.__Session ~= sessionId
+				and typeof(existingTable.__SessionExpiresAt) == "number"
+				and existingTable.__SessionExpiresAt > os.time()
+				and not allowSteal
+			then
+				blocked = true
+				return existing
+			end
+
+			local locked = if existingTable then deepCopy(existingTable) else {}
+			locked.__Session = sessionId
+			locked.__SessionExpiresAt = os.time() + SESSION_TTL
+			claimed = locked
+			return locked
+		end)
+	end)
+
+	if not ok then
+		return false, nil, tostring(result)
+	end
+	if blocked then
+		return false, nil, "__locked"
+	end
+	return true, claimed, nil
+end
+
+local function loadFromStore(key: string): (boolean, any, string?, string?)
 	local store = ensureStore()
 	if not store then
-		return false, nil, "DataStore API access is disabled"
+		return false, nil, "DataStore API access is disabled", nil
 	end
 
+	local sessionId = HttpService:GenerateGUID(false)
 	local lastError = "unknown DataStore error"
 	for attempt = 1, MAX_RETRIES do
-		local ok, result = pcall(function()
-			return store:GetAsync(key)
-		end)
+		local ok, stored, err = claimSession(store, key, sessionId, attempt == MAX_RETRIES)
 		if ok then
-			return true, result, nil
+			return true, stored, nil, sessionId
 		end
 
-		lastError = tostring(result)
+		lastError = err or "unknown DataStore error"
+		if lastError == "__locked" then
+			task.wait(attempt)
+			continue
+		end
 		if isAccessError(lastError) then
 			storeUnavailable = true
 			break
@@ -355,7 +430,7 @@ local function loadFromStore(key: string): (boolean, any, string?)
 		task.wait(attempt * 0.5)
 	end
 
-	return false, nil, lastError
+	return false, nil, lastError, nil
 end
 
 local function saveProfile(player: Player, profile: Profile): boolean
@@ -370,13 +445,37 @@ local function saveProfile(player: Player, profile: Profile): boolean
 	end
 
 	local key = `Player_{player.UserId}`
-	local payload = deepCopy(profile.Data)
+	local payload: any = deepCopy(profile.Data)
+	payload.__Session = profile.SessionId
+	payload.__SessionExpiresAt = os.time() + SESSION_TTL
 
 	for attempt = 1, MAX_RETRIES do
+		local lostLock = false
 		local ok, err = pcall(function()
-			store:SetAsync(key, payload)
+			store:UpdateAsync(key, function(existing)
+				local existingTable = if typeof(existing) == "table" then existing :: any else nil
+				if
+					existingTable
+					and typeof(existingTable.__Session) == "string"
+					and existingTable.__Session ~= profile.SessionId
+					and typeof(existingTable.__SessionExpiresAt) == "number"
+					and existingTable.__SessionExpiresAt > os.time()
+				then
+					lostLock = true
+					return existing
+				end
+				return payload
+			end)
 		end)
 		if ok then
+			if lostLock then
+				profile.CanSave = false
+				warn(
+					`[SaltpineCove][DataService] {player.Name}'s session lock was taken by another server; `
+						.. "saving stopped to avoid overwriting newer data."
+				)
+				return false
+			end
 			return true
 		end
 
@@ -391,6 +490,31 @@ local function saveProfile(player: Player, profile: Profile): boolean
 	end
 
 	return false
+end
+
+-- Clears the session lock after a clean save so a quick rejoin can load
+-- immediately instead of waiting for the lock TTL.
+local function releaseSession(player: Player, profile: Profile)
+	local store = ensureStore()
+	if not store then
+		return
+	end
+	local key = `Player_{player.UserId}`
+	pcall(function()
+		store:UpdateAsync(key, function(existing)
+			if typeof(existing) ~= "table" then
+				return existing
+			end
+			local existingTable = existing :: any
+			if existingTable.__Session == profile.SessionId then
+				local released = deepCopy(existingTable)
+				released.__Session = nil
+				released.__SessionExpiresAt = nil
+				return released
+			end
+			return existing
+		end)
+	end)
 end
 
 local function notifyLoaded(player: Player, data: Types.PlayerData)
@@ -412,7 +536,7 @@ local function loadPlayer(player: Player)
 	loading[player] = true
 
 	local key = `Player_{player.UserId}`
-	local ok, stored, err = loadFromStore(key)
+	local ok, stored, err, sessionId = loadFromStore(key)
 	local data: Types.PlayerData
 	local canSave = ok
 
@@ -432,10 +556,16 @@ local function loadPlayer(player: Player)
 				)
 			end
 		else
+			-- Never let a player farm, spend, or build on a throwaway profile:
+			-- that would silently discard every change when they leave.
 			warn(
-				`[SaltpineCove][DataService] Could not load {player.Name}; `
-					.. `saving is disabled for this session to avoid overwriting data. {tostring(err)}`
+				`[SaltpineCove][DataService] Could not load {player.Name}; kicking to protect their save. {tostring(err)}`
 			)
+			loading[player] = nil
+			if player:IsDescendantOf(Players) then
+				player:Kick("Your save could not be loaded. Please rejoin in a moment - nothing was lost.")
+			end
+			return
 		end
 	end
 
@@ -448,6 +578,7 @@ local function loadPlayer(player: Player)
 	profiles[player] = {
 		Data = data,
 		CanSave = canSave,
+		SessionId = sessionId or HttpService:GenerateGUID(false),
 	}
 	loading[player] = nil
 	notifyLoaded(player, data)
@@ -469,14 +600,27 @@ function DataService.init()
 		local profile = profiles[player]
 		if profile then
 			saveProfile(player, profile)
+			releaseSession(player, profile)
 		end
 		profiles[player] = nil
 		loading[player] = nil
 	end)
 
+	-- Save everyone concurrently so a full server fits inside the 30-second
+	-- shutdown window instead of waiting for one save after another.
 	game:BindToClose(function()
+		local remaining = 0
 		for player, profile in profiles do
-			saveProfile(player, profile)
+			remaining += 1
+			task.spawn(function()
+				pcall(saveProfile, player, profile)
+				pcall(releaseSession, player, profile)
+				remaining -= 1
+			end)
+		end
+		local deadline = os.clock() + 25
+		while remaining > 0 and os.clock() < deadline do
+			task.wait(0.1)
 		end
 	end)
 
@@ -484,7 +628,7 @@ function DataService.init()
 		while true do
 			task.wait(AUTOSAVE_INTERVAL)
 			for player, profile in profiles do
-				saveProfile(player, profile)
+				task.spawn(saveProfile, player, profile)
 			end
 		end
 	end)

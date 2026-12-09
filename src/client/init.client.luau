@@ -1,5 +1,6 @@
 --!strict
--- Phase 1 client bootstrap.
+-- Client bootstrap: UI, world interaction, held tools, fishing, music, and
+-- atmosphere.
 
 local UIController = require(script.Controllers.UIController)
 local InteractionController = require(script.Controllers.InteractionController)

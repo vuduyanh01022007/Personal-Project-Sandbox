@@ -2322,8 +2322,9 @@ local function refreshSocial()
 				TextColor3 = MUTED,
 				TextXAlignment = Enum.TextXAlignment.Right,
 			})
+			local ownBook = state.IsOwnGuestbook
 			makeLabel(row, {
-				Size = UDim2.new(1, -32, 0, 48),
+				Size = UDim2.new(1, if ownBook then -140 else -32, 0, 48),
 				Position = UDim2.fromOffset(16, 28),
 				Text = entry.Message,
 				Font = Enum.Font.Gotham,
@@ -2331,6 +2332,47 @@ local function refreshSocial()
 				TextColor3 = CHARCOAL,
 				TextWrapped = true,
 			})
+			if ownBook and entry.AuthorUserId ~= 0 then
+				local remove = makeButton(row, {
+					Position = UDim2.new(1, -14, 0, 28),
+					AnchorPoint = Vector2.new(1, 0),
+					Size = UDim2.fromOffset(104, 20),
+					BackgroundColor3 = BRICK,
+					Text = "REMOVE",
+					TextSize = 9,
+					TextColor3 = CREAM,
+					ZIndex = 4,
+				})
+				addCorner(remove, 7)
+				remove.Activated:Connect(function()
+					Net.fireServer(Net.Events.GuestbookDelete, entry.Id)
+				end)
+
+				local blocked = false
+				local neighbors = state.Neighbors
+				if neighbors then
+					for _, neighbor in neighbors do
+						if neighbor.UserId == entry.AuthorUserId then
+							blocked = neighbor.Blocked == true
+							break
+						end
+					end
+				end
+				local block = makeButton(row, {
+					Position = UDim2.new(1, -14, 0, 50),
+					AnchorPoint = Vector2.new(1, 0),
+					Size = UDim2.fromOffset(104, 20),
+					BackgroundColor3 = if blocked then SAND else CHARCOAL,
+					Text = if blocked then "UNBLOCK" else "BLOCK",
+					TextSize = 9,
+					TextColor3 = if blocked then CHARCOAL else CREAM,
+					ZIndex = 4,
+				})
+				addCorner(block, 7)
+				block.Activated:Connect(function()
+					Net.fireServer(Net.Events.GuestbookBlock, entry.AuthorUserId)
+				end)
+			end
 		end
 	else
 		local current = makeRow(ui.socialList, 58, rowIndex)
@@ -3229,15 +3271,6 @@ function UIController.start()
 	updateAtmosphereHud()
 	updateSerenityHud(nil)
 
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			if refs then
-				updateAtmosphereHud()
-			end
-		end
-	end)
-
 	Net.on(Net.Events.DataSync, function(incoming: any)
 		if typeof(incoming) == "table" then
 			applySnapshot(incoming :: Types.ClientSnapshot, false)
@@ -3553,12 +3586,16 @@ function UIController.start()
 		end
 	end)
 
+	-- Single 1 Hz UI tick: clock readout plus the merchant countdown while its
+	-- panel is open.
 	task.spawn(function()
 		while true do
 			task.wait(1)
-			updateAtmosphereHud()
-			if merchantState and merchantState.Docked and modalOpen and getRefs().merchantPanel.Visible then
-				refreshMerchant()
+			if refs then
+				updateAtmosphereHud()
+				if merchantState and merchantState.Docked and modalOpen and getRefs().merchantPanel.Visible then
+					refreshMerchant()
+				end
 			end
 		end
 	end)

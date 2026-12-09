@@ -72,6 +72,9 @@ export type PlotSave = {
 	PlantedAt: number,
 	WateredAt: number?,
 	IsMutated: boolean?,
+	-- Effective watering speed captured when the crop was watered, so tool
+	-- upgrades cannot retroactively change (or roll back) growth.
+	WaterMultiplier: number?,
 }
 
 export type PlotStage = "Empty" | "Sprout" | "Growing" | "Mature"
@@ -266,6 +269,8 @@ export type GuestbookEntry = {
 
 export type SettingsData = {
 	Privacy: PrivacySetting,
+	-- Authors the owner has blocked from visiting or signing the guestbook.
+	BlockedVisitors: { [number]: boolean }?,
 }
 
 export type NeighborInfo = {
@@ -278,6 +283,7 @@ export type NeighborInfo = {
 	Privacy: PrivacySetting,
 	CanVisit: boolean,
 	IsFriend: boolean,
+	Blocked: boolean?,
 	VisitingUserId: number?,
 	VisitingName: string?,
 }

@@ -124,7 +124,8 @@ local function applyLighting(clock: number)
 	local weather = AtmosphereConfig.getWeather(weatherRuntime.Kind) or AtmosphereConfig.Weather[1]
 	local intensity = weatherRuntime.Intensity
 
-	Lighting.ClockTime = clock
+	-- The client owns the visual clock (derived from the replicated sync), so
+	-- the server leaves Lighting.ClockTime alone to avoid the two fighting.
 	Lighting.Ambient = preset.Ambient
 	Lighting.OutdoorAmbient = preset.OutdoorAmbient
 	Lighting.Brightness = preset.Brightness * weather.BrightnessMultiplier

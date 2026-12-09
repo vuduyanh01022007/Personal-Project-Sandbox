@@ -13,8 +13,12 @@ local Config = Shared:WaitForChild("Config")
 local MerchantConfig = require(Config:WaitForChild("MerchantConfig"))
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
+
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
+local EconomyService = require(script.Parent.EconomyService)
 
 local MerchantService = {}
 
@@ -41,7 +45,11 @@ local visit = 0
 local departAt = 0
 local featured: { Featured } = {}
 local rare: { Rare } = {}
-local purchases: { [number]: { [string]: number } } = {}
+-- Per-visit purchase counts. Kept across a rejoin so leaving and coming back
+-- cannot reset the limited stock for the current dock visit.
+type PurchaseRecord = { Visit: number, Items: { [string]: number } }
+
+local purchases: { [number]: PurchaseRecord } = {}
 local boatModel: Model? = nil
 local initialised = false
 local rng = Random.new(927451)
@@ -199,12 +207,13 @@ end
 
 local function purchasesFor(player: Player): { [string]: number }
 	local key = player.UserId
-	local map = purchases[key]
-	if not map then
-		map = {}
-		purchases[key] = map
+	local record = purchases[key]
+	if not record or record.Visit ~= visit then
+		local fresh: PurchaseRecord = { Visit = visit, Items = {} }
+		purchases[key] = fresh
+		return fresh.Items
 	end
-	return map
+	return record.Items
 end
 
 local function payloadFor(player: Player)
@@ -249,9 +258,6 @@ local function arrive()
 	docked = true
 	visit += 1
 	departAt = os.time() + MerchantConfig.DockSeconds
-	for _, player in Players:GetPlayers() do
-		purchases[player.UserId] = {}
-	end
 	rollFeatured()
 	rollRare()
 	spawnBoat()
@@ -278,12 +284,20 @@ local function salePrice(itemId: string): (number, Featured?)
 	return 0, nil
 end
 
+local function nearMerchant(player: Player): boolean
+	return Proximity.isNear(player, MerchantConfig.NpcPosition, MerchantConfig.PromptRadius + 6)
+end
+
 local function sellOne(player: Player, itemId: any, quantity: any)
 	if not docked then
 		Net.fireClient(player, Net.Events.Toast, "The Ferryman has already departed.", "error")
 		return
 	end
 	if typeof(itemId) ~= "string" then
+		return
+	end
+	if not nearMerchant(player) then
+		Net.fireClient(player, Net.Events.Toast, "Visit the Ferryman at the pier.", "info")
 		return
 	end
 	local data = DataService.getData(player)
@@ -297,23 +311,28 @@ local function sellOne(player: Player, itemId: any, quantity: any)
 	end
 	local desired = typeof(quantity) == "number" and math.floor(quantity) or 1
 	local owned = InventoryService.count(player, itemId)
-	local amount = math.clamp(desired, 1, owned)
-	if amount <= 0 then
+	if owned <= 0 then
 		Net.fireClient(player, Net.Events.Toast, "You have none to sell.", "error")
 		return
 	end
+	local amount = math.clamp(desired, 1, owned)
 	if not InventoryService.remove(player, itemId, amount, false) then
 		return
 	end
-	data.Coins += price * amount
-	Net.fireClient(player, Net.Events.CoinsChanged, data.Coins)
 	InventoryService.sync(player)
+	if not EconomyService.addCoins(player, price * amount) then
+		return
+	end
 	Net.fireClient(player, Net.Events.Toast, `Sold {amount}x for {price * amount} Coins.`, "success")
 end
 
 local function sellAllFeatured(player: Player)
 	if not docked then
 		Net.fireClient(player, Net.Events.Toast, "The Ferryman has already departed.", "error")
+		return
+	end
+	if not nearMerchant(player) then
+		Net.fireClient(player, Net.Events.Toast, "Visit the Ferryman at the pier.", "info")
 		return
 	end
 	local data = DataService.getData(player)
@@ -331,10 +350,10 @@ local function sellAllFeatured(player: Player)
 		Net.fireClient(player, Net.Events.Toast, "You have no featured goods to sell.", "info")
 		return
 	end
-	data.Coins += total
-	Net.fireClient(player, Net.Events.CoinsChanged, data.Coins)
 	InventoryService.sync(player)
-	Net.fireClient(player, Net.Events.Toast, `Sold all featured goods for {total} Coins.`, "success")
+	if EconomyService.addCoins(player, total) then
+		Net.fireClient(player, Net.Events.Toast, `Sold all featured goods for {total} Coins.`, "success")
+	end
 end
 
 local function buyRare(player: Player, itemId: any)
@@ -343,6 +362,10 @@ local function buyRare(player: Player, itemId: any)
 		return
 	end
 	if typeof(itemId) ~= "string" then
+		return
+	end
+	if not nearMerchant(player) then
+		Net.fireClient(player, Net.Events.Toast, "Visit the Ferryman at the pier.", "info")
 		return
 	end
 	local entry: Rare? = nil
@@ -380,6 +403,7 @@ local function buyRare(player: Player, itemId: any)
 end
 
 local function runCycle()
+	task.wait(MerchantConfig.InitialDelaySeconds)
 	while true do
 		arrive()
 		task.wait(MerchantConfig.DockSeconds)
@@ -401,9 +425,6 @@ function MerchantService.init()
 		MerchantService.sync(player)
 	end)
 
-	Players.PlayerRemoving:Connect(function(player)
-		purchases[player.UserId] = nil
-	end)
 	DataService.onPlayerDataLoaded(function(player: Player)
 		MerchantService.sync(player)
 	end)

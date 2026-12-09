@@ -1,10 +1,9 @@
 # Saltpine Cove — Project Handoff
 
-**Repository:** `C:\Users\Admin\Documents\Personal-Project-Sandbox`
+**Repository:** Saltpine Cove (see the remote below for the checkout location)
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`
 **Branch:** `main`
-**Latest code commit:** `727bd59` - "Face arrivals toward their destination"
-**Latest repo commit:** `727bd59` - Phase 3-5 release, layout fixes, and arrival camera fix
+**Latest code commit:** see `git log -1`
 **Previous milestones:** `30bf0c3` Phase 2, `dfcf9c7` initial handoff
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
@@ -140,20 +139,22 @@ Project pillars: cozy not idle, a place of your own, exploration rewards curiosi
 - Persistent furniture placements, rotations, and campfire/lantern lit states.
 - Per-player shelter zones.
 
-### Not implemented yet
+### Implemented in later phases
 
 - Phase 4: tool tiers, land expansion, traveling merchant.
 - Phase 5: dynamic weather, serenity, visiting friends.
 
 ---
 
-## 3. Critical open bug
+## 3. Held harvested plant model
 
 ### Held harvested plant still sits awkwardly near the avatar’s head/bouquet
 
-This bug was reported multiple times and is **not fixed yet**. The user explicitly said to keep it in mind and that they will test it after every future patch.
+The bug was reported multiple times. The bundle now uses an explicit lowered
+`Tool.Grip = CFrame.new(0, -0.35, 0)` so it stays clear of the head. Re-verify
+in Studio after avatar or tool-pose changes.
 
-**Current state after commit `b55a3c7` (Phase 2 did not change this system):**
+**Historical state before the grip fix (commit `b55a3c7`):**
 
 - The held plant is created by `src/server/Services/EquipService.luau` in `buildHarvestBundle`.
 - The bundle was lowered to a base around `CFrame.new(0, -0.82, -0.62)` relative to the Handle and given smaller, more open leaves.
@@ -207,7 +208,7 @@ $out = .\.tools\luau-lsp\luau-lsp.exe analyze --sourcemap=sourcemap.json --defin
 $out
 ```
 
-At handoff: **TypecheckExit=0**, all **23** Luau files parse, and `rojo build` succeeds.
+At handoff: **TypecheckExit=0**, all **48** Luau files parse, and `rojo build` succeeds.
 
 ### Parse check
 
@@ -455,7 +456,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 The client sends `EquipItem` whenever selected item changes; the server validates ownership and equips/rebuilds the Tool. Tools are cleaned up on death/respawn and player removal.
 
-**Known bug:** harvested plant bundle placement/grip is still awkward.
+The harvest bundle grip was lowered to keep the plant away from the head.
 
 ---
 
@@ -562,7 +563,7 @@ Comfort = sum of `ComfortScore` of all placed furniture.
 
 ### Current runtime assumptions / limitations
 
-- One central carpentry stand at `x=44`; later player lanes at x=108, 172, etc. must walk back to it.
+- One central carpentry stand at `x=60`; player lanes start at `x=116` and step by 92 studs, and must walk back to it.
 - Shelter visuals are mostly non-collidable; furniture is mostly non-collidable except the chair Seat.
 - Only the zone owner can toggle their lighted furniture.
 - The build pad is east of the farm, not directly beside spawn. Entering Build Mode far away shows a hint toast.
@@ -715,7 +716,7 @@ These are the important technical decisions and why they were made.
 ### Verified automatically
 
 - Luau LSP analysis: 0 type errors.
-- All 23 Luau files parse with `luau-compile --only-parse`.
+- All 48 Luau files parse with `luau-compile --only-parse`.
 - `rojo build` succeeds.
 
 ### Not yet verified interactively (session 3)
@@ -854,4 +855,4 @@ Legacy Volleyball project:
 - Do not save a Studio Play session over the place file and then assume it reflects source.
 - The clean test path is `.\scripts\test-latest.ps1`.
 - Studio DataStore API access must be enabled for persistence testing.
-- The plant held-model bug is the only known unresolved user-facing bug. Fix after every future patch if the user reports it still exists.
+- The held harvest bundle now uses an explicit lowered Grip; re-check it in Studio after any avatar or tool-pose change.

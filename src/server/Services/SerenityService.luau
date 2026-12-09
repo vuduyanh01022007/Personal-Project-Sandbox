@@ -32,6 +32,9 @@ type Runtime = {
 local SerenityService = {}
 
 local runtimes: { [Player]: Runtime } = {}
+type LastSent = { Charge: number, Tier: number, Resting: boolean, Comfort: number, At: number }
+
+local lastSent: { [Player]: LastSent } = {}
 local initialised = false
 
 local function defaultRuntime(): Runtime
@@ -151,7 +154,39 @@ function SerenityService.getDoubleDropBonus(player: Player): number
 end
 
 function SerenityService.sync(player: Player)
-	Net.fireClient(player, Net.Events.SerenitySync, SerenityService.getState(player))
+	local state = SerenityService.getState(player)
+	lastSent[player] = {
+		Charge = state.Charge,
+		Tier = state.Tier,
+		Resting = state.Resting,
+		Comfort = state.Comfort,
+		At = os.clock(),
+	}
+	Net.fireClient(player, Net.Events.SerenitySync, state)
+end
+
+-- The detector runs at 1 Hz; only replicate when the meter, tier, or rest
+-- state actually moved, plus a slow heartbeat so late clients catch up.
+local function syncIfChanged(player: Player)
+	local state = SerenityService.getState(player)
+	local previous = lastSent[player]
+	local now = os.clock()
+	local changed = previous == nil
+		or math.abs(state.Charge - previous.Charge) >= 0.5
+		or state.Tier ~= previous.Tier
+		or state.Resting ~= previous.Resting
+		or state.Comfort ~= previous.Comfort
+	if not changed and previous and now - previous.At < 5 then
+		return
+	end
+	lastSent[player] = {
+		Charge = state.Charge,
+		Tier = state.Tier,
+		Resting = state.Resting,
+		Comfort = state.Comfort,
+		At = now,
+	}
+	Net.fireClient(player, Net.Events.SerenitySync, state)
 end
 
 local function updatePlayer(player: Player, dt: number)
@@ -224,7 +259,7 @@ local function updatePlayer(player: Player, dt: number)
 	end
 	runtime.LastTier = tierNumber
 
-	SerenityService.sync(player)
+	syncIfChanged(player)
 end
 
 local lastTick = os.clock()
@@ -264,6 +299,7 @@ function SerenityService.init()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		runtimes[player] = nil
+		lastSent[player] = nil
 	end)
 
 	task.spawn(loop)

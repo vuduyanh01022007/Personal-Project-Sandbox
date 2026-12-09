@@ -13,6 +13,9 @@ local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
+
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 
@@ -31,6 +34,14 @@ local SELLER_AVATAR_USER_ID = 16
 -- Bumped when the generated stand geometry/signage changes, so saved stands
 -- from an older build are rebuilt on server start.
 local STAND_BUILD_VERSION = 3
+
+-- Interaction points for the server-side distance checks. The panels still
+-- open from the stands' ProximityPrompts; these stop a remote spoofer from
+-- buying or selling from across the map.
+local SEED_SHOP_POSITION = Vector3.new(12, 0, 96)
+local SELL_STAND_POSITION = Vector3.new(36, 0, 96)
+local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
+local STAND_INTERACT_RADIUS = 20
 
 type StandSpec = {
 	Name: string,
@@ -346,6 +357,10 @@ local function buySeed(player: Player, seedId: any, quantity: any)
 	if not qty then
 		return
 	end
+	if not Proximity.isNear(player, SEED_SHOP_POSITION, STAND_INTERACT_RADIUS) then
+		toast(player, "Walk up to the Seed Shop to buy seeds.", "info")
+		return
+	end
 
 	local item = ItemsConfig.get(seedId)
 	local price = if item then item.BuyPrice else nil
@@ -388,6 +403,10 @@ end
 
 local function buyFurniture(player: Player, itemId: any)
 	if typeof(itemId) ~= "string" then
+		return
+	end
+	if not Proximity.isNear(player, CARPENTRY_POSITION, STAND_INTERACT_RADIUS) then
+		toast(player, "Visit the carpentry stand to buy furniture.", "info")
 		return
 	end
 
@@ -453,6 +472,10 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 	if not qty then
 		return
 	end
+	if not Proximity.isNear(player, SELL_STAND_POSITION, STAND_INTERACT_RADIUS) then
+		toast(player, "Walk up to the Selling Stand to sell harvests.", "info")
+		return
+	end
 
 	local item = ItemsConfig.get(cropId)
 	local price = if item then item.SellPrice else nil
@@ -485,6 +508,10 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 end
 
 local function sellAll(player: Player)
+	if not Proximity.isNear(player, SELL_STAND_POSITION, STAND_INTERACT_RADIUS) then
+		toast(player, "Walk up to the Selling Stand to sell harvests.", "info")
+		return
+	end
 	local data = DataService.getData(player)
 	if not data then
 		toast(player, "Your satchel is still being unpacked. One moment...", "info")

@@ -46,20 +46,24 @@ AtmosphereService.init()
 SerenityService.init()
 SocialService.init()
 
+local function emptySnapshot(player: Player): Types.ClientSnapshot
+	return {
+		Coins = 0,
+		Inventory = {},
+		Plots = {},
+		Shelter = ShelterService.getState(player),
+		Journal = {},
+		Tools = {},
+		UnlockedZones = {},
+		Settings = { Privacy = "Everyone" },
+		Guestbook = {},
+	}
+end
+
 local function buildSnapshot(player: Player): Types.ClientSnapshot
 	local data = DataService.getData(player)
 	if not data then
-		return {
-			Coins = 0,
-			Inventory = {},
-			Plots = {},
-			Shelter = ShelterService.getState(player),
-			Journal = {},
-			Tools = {},
-			UnlockedZones = {},
-			Settings = { Privacy = "Everyone" },
-			Guestbook = {},
-		}
+		return emptySnapshot(player)
 	end
 
 	return {
@@ -88,19 +92,9 @@ end)
 Net.handleFunction(Net.Functions.GetSnapshot, function(player: Player): Types.ClientSnapshot
 	local data = DataService.waitForData(player, 20)
 	if not data then
-		return {
-			Coins = 0,
-			Inventory = {},
-			Plots = {},
-			Shelter = ShelterService.getState(player),
-			Journal = {},
-			Tools = {},
-			UnlockedZones = {},
-			Settings = { Privacy = "Everyone" },
-			Guestbook = {},
-		}
+		return emptySnapshot(player)
 	end
 	return buildSnapshot(player)
 end)
 
-print("[SaltpineCove] Phase 5 server ready: dynamic atmosphere, serenity buffs, and neighbour visits are live.")
+print("[SaltpineCove] Server ready: farming, expansion, atmosphere, serenity, and neighbour visits are live.")

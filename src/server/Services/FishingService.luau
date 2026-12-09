@@ -27,6 +27,8 @@ type Session = {
 	BiteStartedAt: number?,
 	Token: number,
 	SweetSpotCenter: number?,
+	SweetSpotSize: number?,
+	MarkerSpeed: number?,
 }
 
 local sessions: { [Player]: Session } = {}
@@ -43,6 +45,8 @@ local function getSession(player: Player): Session
 			BiteStartedAt = nil,
 			Token = 0,
 			SweetSpotCenter = nil,
+			SweetSpotSize = nil,
+			MarkerSpeed = nil,
 		}
 		sessions[player] = session
 	end
@@ -54,6 +58,8 @@ local function resetSession(session: Session)
 	session.FishId = nil
 	session.BiteStartedAt = nil
 	session.SweetSpotCenter = nil
+	session.SweetSpotSize = nil
+	session.MarkerSpeed = nil
 end
 
 local function closestDistanceToPart(part: BasePart, point: Vector3): number
@@ -108,6 +114,56 @@ local function isWaterPoint(point: Vector3): boolean
 		and CollectionService:HasTag(hit.Instance, "FishingZone")
 end
 
+-- Any tier of rod works. Upgrades remove the tier-1 item, so look the equipped
+-- rod up by ToolKind instead of a single hard-coded item id.
+local function hasFishingRod(player: Player): boolean
+	local data = DataService.getData(player)
+	if not data then
+		return false
+	end
+	for itemId, count in data.Inventory do
+		if count > 0 then
+			local item = ItemsConfig.get(itemId)
+			if item and item.Category == "Tool" and item.ToolKind == "FishingRod" then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Marker position (0..1) after `elapsed` seconds, mirroring the client's
+-- triangle wave so the server can judge the reel without trusting the client.
+local function markerPosition(elapsed: number, speed: number): number
+	local cycle = (elapsed * speed) % 2
+	if cycle < 0 then
+		cycle += 2
+	end
+	return if cycle <= 1 then cycle else 2 - cycle
+end
+
+-- Allows a little network latency by checking whether the marker passed
+-- through the sweet spot in the moments before the click arrived.
+local function markerHitNoClientTrust(
+	elapsed: number,
+	speed: number,
+	center: number,
+	size: number
+): boolean
+	local half = math.max(0, size) * 0.5
+	local lookback = 0.3
+	local step = 0.02
+	local from = math.max(0, elapsed - lookback)
+	local t = from
+	while t <= elapsed + 0.0001 do
+		if math.abs(markerPosition(t, speed) - center) <= half then
+			return true
+		end
+		t += step
+	end
+	return false
+end
+
 -- Phase 4 rod tier luck, with a Phase 5 attribute hook that stacks cleanly.
 local function getLuckMultiplier(player: Player): number
 	local value = player:GetAttribute("LuckMultiplier")
@@ -137,7 +193,7 @@ local function cast(player: Player, target: any)
 	if not DataService.getData(player) then
 		return
 	end
-	if not InventoryService.has(player, "tool_fishing_rod", 1) then
+	if not hasFishingRod(player) then
 		Net.fireClient(player, Net.Events.FishingCancelled, {
 			Message = "You need a fishing rod first.",
 		})
@@ -206,14 +262,16 @@ local function cast(player: Player, target: any)
 		session.FishId = fish.Id
 		session.BiteStartedAt = os.clock()
 		session.SweetSpotCenter = sweetSpotCenter
+		session.SweetSpotSize = fish.SweetSpotSize + rod.SweetSpotBonus
+		session.MarkerSpeed = fish.MarkerSpeed
 
 		Net.fireClient(player, Net.Events.FishingBite, {
 			FishId = fish.Id,
 			DisplayName = fish.DisplayName,
 			Rarity = fish.Rarity,
 			AccentColor = fish.AccentColor,
-			SweetSpotSize = fish.SweetSpotSize + rod.SweetSpotBonus,
-			MarkerSpeed = fish.MarkerSpeed,
+			SweetSpotSize = session.SweetSpotSize,
+			MarkerSpeed = session.MarkerSpeed,
 			SweetSpotCenter = sweetSpotCenter,
 		})
 	end)
@@ -245,7 +303,7 @@ local function finishCatch(player: Player, session: Session)
 	resetSession(session)
 end
 
-local function reelResult(player: Player, success: any)
+local function reelResult(player: Player, _success: any)
 	local session = sessions[player]
 	if not session or session.State ~= "Reeling" or not session.FishId or not session.BiteStartedAt then
 		return
@@ -263,7 +321,17 @@ local function reelResult(player: Player, success: any)
 		return
 	end
 
-	if success == true then
+	local center = session.SweetSpotCenter
+	local size = session.SweetSpotSize
+	local speed = session.MarkerSpeed
+	if not center or not size or not speed then
+		cancelSession(player, true, "The line went slack.")
+		return
+	end
+
+	-- The client's button press is only a timestamp. Position is derived from
+	-- the server's own bite clock, so an exploiter cannot force a success flag.
+	if markerHitNoClientTrust(elapsed, speed, center, size) then
 		finishCatch(player, session)
 	else
 		Net.fireClient(player, Net.Events.FishingResult, {

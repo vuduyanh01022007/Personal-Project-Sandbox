@@ -86,6 +86,12 @@ scheduleFade = function(sound: Sound)
 
 		local length = sound.TimeLength
 		if length <= 0 then
+			-- Track never loaded (asset removed or failed). Skip to the next one
+			-- instead of going silent for the rest of the session.
+			if activeSound == sound then
+				warn("[SaltpineCove][Music] Track failed to load; skipping to the next.")
+				advance(sound)
+			end
 			return
 		end
 

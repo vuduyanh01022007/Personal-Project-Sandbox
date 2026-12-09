@@ -20,6 +20,9 @@ local LandConfig = require(Config:WaitForChild("LandConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
 
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
+
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local AtmosphereService = require(script.Parent.AtmosphereService)
@@ -105,14 +108,11 @@ local function wateringTierStats(tier: number): Types.ToolTierDef
 	return ToolsConfig.getTier("WateringCan", tier) or (ToolsConfig.Tiers :: any).WateringCan[1]
 end
 
-local function ownerWaterSpeed(ownerUserId: number): number
-	local owner = Players:GetPlayerByUserId(ownerUserId)
-	if not owner then
-		return wateringTierStats(1).WaterSpeedMultiplier or 1.5
-	end
-	local data = DataService.getData(owner)
-	local tier = if data then data.Tools.WateringCan else 1
-	return wateringTierStats(tier).WaterSpeedMultiplier or 1.5
+-- The best of the crop's own water bonus and the can tier. Stored on the plot
+-- when watered so later upgrades never speed up (or slow down) old crops.
+local function effectiveWaterMultiplier(crop: Types.CropDef, canTier: number?): number
+	local canSpeed = wateringTierStats(canTier or 1).WaterSpeedMultiplier or 1
+	return math.max(1, crop.WaterSpeedMultiplier, canSpeed)
 end
 
 local function buildState(
@@ -124,7 +124,7 @@ local function buildState(
 	local now = os.time()
 	local beforeWater = math.max(0, now - save.PlantedAt)
 	local effectiveElapsed = beforeWater
-	local waterSpeed = crop.WaterSpeedMultiplier * ownerWaterSpeed(ownerUserId)
+	local waterSpeed = save.WaterMultiplier or effectiveWaterMultiplier(crop, 1)
 	local zone = LandConfig.getZone(plotZones[plotId] or "")
 	local zoneSpeed = if zone then zone.GrowthMultiplier else 1
 	effectiveElapsed *= zoneSpeed
@@ -920,12 +920,9 @@ local function restorePlayerPlots(player: Player)
 			local ownerUserId = plotOwners[plotId]
 			if ownerUserId == nil or ownerUserId == player.UserId then
 				plotOwners[plotId] = player.UserId
-				plotSaves[plotId] = {
-					SeedId = save.SeedId,
-					PlantedAt = save.PlantedAt,
-					WateredAt = save.WateredAt,
-					IsMutated = save.IsMutated,
-				}
+				-- Keep the same table as data.Plots[plotId] so rain watering,
+				-- serenity time-shifts, and watering all persist on the next save.
+				plotSaves[plotId] = save
 				plotStates[plotId] = buildState(plotId, save, player.UserId, crop)
 				updatePlotVisual(plotId)
 			else
@@ -933,6 +930,20 @@ local function restorePlayerPlots(player: Player)
 					`[FarmingService] Plot {plotId} for {player.Name} is already claimed by another player this session.`
 				)
 			end
+		end
+	end
+end
+
+-- Free every plot a leaving player owned so the shared six-plot pool does not
+-- stay locked for the rest of the server's life. The crops live on in
+-- data.Plots and are restored when the player rejoins.
+local function releasePlayerPlots(player: Player)
+	for plotId, ownerUserId in plotOwners do
+		if ownerUserId == player.UserId then
+			plotOwners[plotId] = nil
+			plotSaves[plotId] = nil
+			plotStates[plotId] = emptyState(plotId)
+			updatePlotVisual(plotId)
 		end
 	end
 end
@@ -946,6 +957,10 @@ local function plant(player: Player, plotId: any, seedId: any)
 	local state = plotStates[plotId]
 	if not plot or not state then
 		toast(player, "That plot is not part of the farm.", "error")
+		return
+	end
+	if not Proximity.isNear(player, plot.Position, 16) then
+		toast(player, "Move closer to the plot.", "info")
 		return
 	end
 
@@ -1029,6 +1044,10 @@ local function water(player: Player, plotId: any, toolId: any)
 		toast(player, "That plot is not part of the farm.", "error")
 		return
 	end
+	if not Proximity.isNear(player, plot.Position, 16) then
+		toast(player, "Move closer to the plot.", "info")
+		return
+	end
 
 	local ownerUserId = plotOwners[plotId]
 	if ownerUserId ~= player.UserId then
@@ -1074,7 +1093,9 @@ local function water(player: Player, plotId: any, toolId: any)
 		return
 	end
 
+	local toolTier = data.Tools.WateringCan
 	save.WateredAt = os.time()
+	save.WaterMultiplier = effectiveWaterMultiplier(crop, toolTier)
 	data.Plots[plotId] = save
 	plotSaves[plotId] = save
 	local newState = buildState(plotId, save, player.UserId, crop)
@@ -1083,7 +1104,6 @@ local function water(player: Player, plotId: any, toolId: any)
 	sendPlot(player, newState)
 	toast(player, `Watered {crop.DisplayName}. Growth accelerated!`, "success")
 
-	local toolTier = data.Tools.WateringCan
 	local radius = wateringTierStats(toolTier).WaterRadius or 0
 	if radius <= 0 then
 		return
@@ -1100,6 +1120,7 @@ local function water(player: Player, plotId: any, toolId: any)
 			if otherSave and otherState and otherCrop and not otherSave.WateredAt and otherState.Stage ~= "Mature" then
 				if (otherPlot.Position - origin).Magnitude <= radius then
 					otherSave.WateredAt = os.time()
+					otherSave.WaterMultiplier = effectiveWaterMultiplier(otherCrop, toolTier)
 					data.Plots[otherId] = otherSave
 					plotSaves[otherId] = otherSave
 					local refreshed = buildState(otherId, otherSave, player.UserId, otherCrop)
@@ -1125,6 +1146,10 @@ local function harvest(player: Player, plotId: any)
 	local state = plotStates[plotId]
 	if not plot or not state then
 		toast(player, "That plot is not part of the farm.", "error")
+		return
+	end
+	if not Proximity.isNear(player, plot.Position, 16) then
+		toast(player, "Move closer to the plot.", "info")
 		return
 	end
 
@@ -1188,6 +1213,7 @@ local function rainAutoWater()
 		local crop = ItemsConfig.getCropBySeed(save.SeedId)
 		if state and ownerUserId and crop and not save.WateredAt and state.Stage ~= "Mature" then
 			save.WateredAt = os.time()
+			save.WaterMultiplier = effectiveWaterMultiplier(crop, nil)
 			plotSaves[plotId] = save
 			local newState = buildState(plotId, save, ownerUserId, crop)
 			plotStates[plotId] = newState
@@ -1303,6 +1329,7 @@ function FarmingService.init()
 	DataService.forEachLoadedPlayer(function(player: Player)
 		restorePlayerPlots(player)
 	end)
+	Players.PlayerRemoving:Connect(releasePlayerPlots)
 
 	Net.on(Net.Events.PlantRequest, function(player: Player, plotId: any, seedId: any)
 		plant(player, plotId, seedId)

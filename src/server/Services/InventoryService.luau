@@ -14,6 +14,14 @@ local DataService = require(script.Parent.DataService)
 
 local InventoryService = {}
 
+-- Internal change signal so services (e.g. held-tool visuals) can react without
+-- each system having to poll the inventory.
+local changedEvent = Instance.new("BindableEvent")
+
+function InventoryService.onChanged(callback: (Player) -> ()): RBXScriptConnection
+	return changedEvent.Event:Connect(callback)
+end
+
 local function copyInventory(inventory: Types.Inventory): Types.Inventory
 	local copy: Types.Inventory = {}
 	for itemId, count in inventory do
@@ -53,6 +61,7 @@ function InventoryService.sync(player: Player)
 		return
 	end
 	Net.fireClient(player, Net.Events.InventoryChanged, copyInventory(data.Inventory))
+	changedEvent:Fire(player)
 end
 
 function InventoryService.add(player: Player, itemId: string, quantity: number, shouldSync: boolean?): boolean

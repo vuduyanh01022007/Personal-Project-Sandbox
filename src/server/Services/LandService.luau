@@ -11,7 +11,10 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local LandConfig = require(Config:WaitForChild("LandConfig"))
-local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
+
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
@@ -21,7 +24,6 @@ local LandService = {}
 
 local ZONE_FOLDER_NAME = "ExpansionZones"
 local zoneModels: { [string]: Model } = {}
-local zoneGates: { [string]: Model } = {}
 local plotsSpawned: { [string]: boolean } = {}
 local initialised = false
 
@@ -195,7 +197,9 @@ local function buildFence(zone: Types.LandZoneDef, gate: Model)
 		Vector3.new(zone.Center.X - width / 2, topY, zone.Center.Z + depth / 2),
 	}
 	for index, corner in corners do
-		makePart(gate, "FencePost", Vector3.new(0.7, 4.4, 0.7), CFrame.new(corner), WOOD_DARK, Enum.Material.Wood)
+		-- The fence is decorative: physical blocking is shared between players,
+		-- so the server gates the land through planting rules instead.
+		makePart(gate, "FencePost", Vector3.new(0.7, 4.4, 0.7), CFrame.new(corner), WOOD_DARK, Enum.Material.Wood, false)
 		local nextCorner = corners[(index % #corners) + 1]
 		local midpoint = (corner + nextCorner) * 0.5
 		local length = (nextCorner - corner).Magnitude
@@ -206,7 +210,8 @@ local function buildFence(zone: Types.LandZoneDef, gate: Model)
 			Vector3.new(length, 0.18, 0.18),
 			CFrame.new(midpoint + Vector3.new(0, 2.6, 0)) * CFrame.Angles(0, -angle, 0),
 			WOOD,
-			Enum.Material.Wood
+			Enum.Material.Wood,
+			false
 		)
 		makePart(
 			gate,
@@ -214,7 +219,8 @@ local function buildFence(zone: Types.LandZoneDef, gate: Model)
 			Vector3.new(length, 0.1, 0.1),
 			CFrame.new(midpoint + Vector3.new(0, 1.8, 0)) * CFrame.Angles(0, -angle, 0),
 			ROPE,
-			Enum.Material.Fabric
+			Enum.Material.Fabric,
+			false
 		)
 	end
 end
@@ -266,7 +272,6 @@ local function buildZone(zone: Types.LandZoneDef)
 	local gate = Instance.new("Model")
 	gate.Name = "LockedBarrier"
 	gate.Parent = model
-	zoneGates[zone.Id] = gate
 	buildFence(zone, gate)
 
 	local prompt = buildDeedSign(zone, model)
@@ -285,11 +290,6 @@ local function syncZones(player: Player)
 				local zone = LandConfig.getZone(zoneId)
 				if zone then
 					spawnPlots(zone)
-					local gate = zoneGates[zoneId]
-					if gate then
-						gate:Destroy()
-						zoneGates[zoneId] = nil
-					end
 				end
 			end
 		end
@@ -325,8 +325,17 @@ local function unlock(player: Player, rawZoneId: any)
 		Net.fireClient(player, Net.Events.Toast, "You already own this land.", "info")
 		return
 	end
-	if data.Coins < zone.Cost then
-		Net.fireClient(player, Net.Events.Toast, `You need {zone.Cost - data.Coins} more Coins to claim {zone.DisplayName}.`, "error")
+	if not Proximity.isNear(player, zone.Center, 24) then
+		Net.fireClient(player, Net.Events.Toast, "Walk up to the deed sign to claim this land.", "info")
+		return
+	end
+	if data.Coins - zone.Cost < EconomyConfig.MinimumCoins then
+		Net.fireClient(
+			player,
+			Net.Events.Toast,
+			`You need {zone.Cost + EconomyConfig.MinimumCoins - data.Coins} more Coins to claim {zone.DisplayName} (and keep {EconomyConfig.MinimumCoins} in reserve).`,
+			"error"
+		)
 		return
 	end
 	if not hasMaterials(player, zone.Materials) then
@@ -334,22 +343,21 @@ local function unlock(player: Player, rawZoneId: any)
 		return
 	end
 
-	data.Coins -= zone.Cost
+	local removed: { [string]: number } = {}
 	for itemId, needed in zone.Materials do
 		if not InventoryService.remove(player, itemId, needed, false) then
-			data.Coins += zone.Cost
+			for removedId, removedCount in removed do
+				InventoryService.add(player, removedId, removedCount, false)
+			end
 			InventoryService.sync(player)
-			Net.fireClient(player, Net.Events.CoinsChanged, data.Coins)
+			Net.fireClient(player, Net.Events.Toast, "The claim could not be completed.", "error")
 			return
 		end
+		removed[itemId] = needed
 	end
+	data.Coins -= zone.Cost
 	data.UnlockedZones[zone.Id] = true
 
-	local gate = zoneGates[zone.Id]
-	if gate then
-		gate:Destroy()
-		zoneGates[zone.Id] = nil
-	end
 	spawnPlots(zone)
 	FarmingService.refreshPlotForOwner(player)
 

@@ -13,6 +13,7 @@ local Config = Shared:WaitForChild("Config")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 
 local DataService = require(script.Parent.DataService)
+local InventoryService = require(script.Parent.InventoryService)
 
 local BURLAP = Color3.fromRGB(205, 177, 132)
 local BURLAP_DARK = Color3.fromRGB(159, 131, 92)
@@ -425,7 +426,9 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		light.Parent = handle
 	end
 
-	tool.Grip = CFrame.new()
+	-- Lower the bundle slightly so it stays at chest height instead of drifting
+	-- toward the avatar's head when the hand is raised.
+	tool.Grip = CFrame.new(0, -0.35, 0)
 	return tool
 end
 
@@ -610,6 +613,54 @@ local function buildFishingRod(item: Types.ItemDef): Tool
 	return tool
 end
 
+local function buildForageBasket(item: Types.ItemDef): Tool
+	local tool = newTool(item)
+	local handle = makePart(tool, "Handle", Vector3.new(0.2, 0.45, 0.2), CFrame.new(), TWINE, Enum.Material.Fabric)
+
+	local body = addWelded(
+		tool,
+		handle,
+		"BasketBody",
+		Vector3.new(0.9, 0.5, 0.7),
+		CFrame.new(0, -0.45, 0),
+		BURLAP,
+		Enum.Material.Fabric
+	)
+	body:SetAttribute("Basket", true)
+
+	addWelded(
+		tool,
+		handle,
+		"BasketRim",
+		Vector3.new(0.98, 0.09, 0.78),
+		CFrame.new(0, -0.2, 0),
+		BURLAP_DARK,
+		Enum.Material.Fabric
+	)
+	addWelded(
+		tool,
+		handle,
+		"BasketHandle",
+		Vector3.new(0.08, 0.5, 0.08),
+		CFrame.new(0.36, 0, 0),
+		TWINE,
+		Enum.Material.Fabric
+	)
+	addWelded(
+		tool,
+		handle,
+		"BasketHandle",
+		Vector3.new(0.08, 0.5, 0.08),
+		CFrame.new(-0.36, 0, 0),
+		TWINE,
+		Enum.Material.Fabric
+	)
+
+	-- Keep the basket at hip height rather than up by the shoulder.
+	tool.Grip = CFrame.new(0, -0.3, 0)
+	return tool
+end
+
 local function buildTool(item: Types.ItemDef): Tool?
 	if item.Category == "Seed" then
 		return buildSeedBag(item)
@@ -620,6 +671,8 @@ local function buildTool(item: Types.ItemDef): Tool?
 		return buildWateringCan(item)
 	elseif item.Category == "Tool" and item.ToolKind == "FishingRod" then
 		return buildFishingRod(item)
+	elseif item.Category == "Tool" and item.ToolKind == "ForageBasket" then
+		return buildForageBasket(item)
 	end
 	return nil
 end
@@ -722,6 +775,16 @@ function EquipService.init()
 
 	Net.on(Net.Events.EquipItem, function(player: Player, itemId: any)
 		setSelected(player, itemId)
+	end)
+
+	-- Planting the last seed or selling the last crop should not leave a stale
+	-- tool in the hand.
+	InventoryService.onChanged(function(player: Player)
+		local itemId = selectedItems[player]
+		if itemId and not isStillOwned(player, itemId) then
+			selectedItems[player] = nil
+			destroyHeldTool(player)
+		end
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)

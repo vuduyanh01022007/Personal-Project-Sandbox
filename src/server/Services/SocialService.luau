@@ -7,12 +7,15 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local TravelConfig = require(Config:WaitForChild("TravelConfig"))
+local Utils = Shared:WaitForChild("Utils")
+local Text = require(Utils:WaitForChild("Text"))
 
 local DataService = require(script.Parent.DataService)
 local ShelterService = require(script.Parent.ShelterService)
@@ -25,8 +28,14 @@ local visitsByGuest: { [Player]: Player } = {}
 local guestsByHost: { [number]: { [Player]: boolean } } = {}
 local lastVisitAt: { [Player]: number } = {}
 local lastSignAt: { [Player]: number } = {}
-local signCounts: { [Player]: { [number]: number } } = {}
 local initialised = false
+
+-- Friend lookups cost a web call, so cache each pair for a minute and only ask
+-- when a "Friends"-privacy host actually needs the answer.
+local FRIEND_CACHE_TTL = 60
+type FriendCacheEntry = { Value: boolean, At: number }
+
+local friendCache: { [number]: { [number]: FriendCacheEntry } } = {}
 
 local function toast(player: Player, message: string, tone: Types.ToastTone?)
 	Net.fireClient(player, Net.Events.Toast, message, tone or "info")
@@ -38,10 +47,23 @@ local function privacyOf(player: Player): Types.PrivacySetting
 end
 
 local function isFriend(guest: Player, host: Player): boolean
+	local now = os.clock()
+	local guestCache = friendCache[guest.UserId]
+	if not guestCache then
+		guestCache = {}
+		friendCache[guest.UserId] = guestCache
+	end
+	local cached = guestCache[host.UserId]
+	if cached and now - cached.At < FRIEND_CACHE_TTL then
+		return cached.Value
+	end
+
 	local ok, result = pcall(function()
 		return guest:IsFriendsWithAsync(host.UserId)
 	end)
-	return ok and result == true
+	local value = ok and result == true
+	guestCache[host.UserId] = { Value = value, At = now }
+	return value
 end
 
 local function canVisit(guest: Player, host: Player): (boolean, string)
@@ -51,6 +73,9 @@ local function canVisit(guest: Player, host: Player): (boolean, string)
 	local data = DataService.getData(host)
 	if not data then
 		return false, "Their shelter is still being unpacked."
+	end
+	if data.Settings.BlockedVisitors and data.Settings.BlockedVisitors[guest.UserId] then
+		return false, "They are not accepting visitors right now."
 	end
 	local privacy = data.Settings.Privacy
 	if privacy == "Nobody" then
@@ -140,6 +165,14 @@ local function neighborsFor(player: Player): { Types.NeighborInfo }
 				allowed = canVisit(player, other)
 			end)
 			local visitingId, visitingName = guestName(other.UserId)
+			local otherData = DataService.getData(other)
+			local blockedByOther = otherData ~= nil
+				and otherData.Settings.BlockedVisitors ~= nil
+				and otherData.Settings.BlockedVisitors[player.UserId] == true
+			local otherPrivacy: Types.PrivacySetting = privacyOf(other)
+			-- Only spend an IsFriendsWithAsync web call when the host's privacy
+			-- actually depends on it.
+			local friendStatus = otherPrivacy == "Friends" and isFriend(player, other) or false
 			table.insert(neighbors, {
 				UserId = other.UserId,
 				Name = other.Name,
@@ -147,9 +180,10 @@ local function neighborsFor(player: Player): { Types.NeighborInfo }
 				Comfort = comfort,
 				SerenityTier = serenity.Tier,
 				SerenityTierName = serenity.TierName,
-				Privacy = privacyOf(other),
+				Privacy = otherPrivacy,
 				CanVisit = allowed,
-				IsFriend = isFriend(player, other),
+				IsFriend = friendStatus,
+				Blocked = blockedByOther,
 				VisitingUserId = visitingId,
 				VisitingName = visitingName,
 			})
@@ -275,8 +309,6 @@ local function visit(guest: Player, rawUserId: any)
 	set[guest] = true
 	guest:SetAttribute("VisitingUserId", host.UserId)
 	guest:SetAttribute("VisitingName", host.DisplayName)
-	signCounts[guest] = {}
-
 	toast(guest, `Visiting {host.DisplayName}'s shelter. Be a kind guest.`, "success")
 	toast(host, `{guest.DisplayName} is visiting your shelter.`, "info")
 	syncAll()
@@ -307,12 +339,45 @@ local function cleanMessage(raw: any): string?
 	if typeof(raw) ~= "string" then
 		return nil
 	end
-	local text = (string.gsub(string.sub(raw, 1, 140), "%c", ""))
-	text = string.gsub(text, "^%s*(.-)%s*$", "%1")
-	if #text < 2 then
+	local text = Text.clean(raw, 140)
+	if Text.length(text) < 2 then
 		return nil
 	end
 	return text
+end
+
+-- Roblox requires user-written text shown to other players to be filtered.
+-- Returns nil if the filter service refuses, so unfiltered text is never saved.
+local function filterForBroadcast(message: string, authorUserId: number): string?
+	local ok, result = pcall(function()
+		local filtered = TextService:FilterStringAsync(message, authorUserId, Enum.TextFilterContext.PublicChat)
+		return filtered:GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok or typeof(result) ~= "string" then
+		warn(`[SaltpineCove][Social] Guestbook filter failed: {tostring(result)}`)
+		return nil
+	end
+	local cleaned = Text.clean(result, 140)
+	if Text.length(cleaned) < 2 then
+		return nil
+	end
+	return cleaned
+end
+
+-- Persistent per-author cap: at most three notes per host per ten minutes,
+-- even if the author leaves and rejoins to reset visit state.
+local GUESTBOOK_WINDOW_SECONDS = 600
+local GUESTBOOK_AUTHOR_LIMIT = 3
+
+local function recentNotesFrom(hostData: Types.PlayerData, authorUserId: number): number
+	local now = os.time()
+	local count = 0
+	for _, entry in hostData.Guestbook do
+		if entry.AuthorUserId == authorUserId and now - entry.CreatedAt < GUESTBOOK_WINDOW_SECONDS then
+			count += 1
+		end
+	end
+	return count
 end
 
 local function signGuestbook(player: Player, rawMessage: any)
@@ -333,13 +398,11 @@ local function signGuestbook(player: Player, rawMessage: any)
 		return
 	end
 
-	local counts = signCounts[player]
-	if not counts then
-		counts = {}
-		signCounts[player] = counts
+	if hostData.Settings.BlockedVisitors and hostData.Settings.BlockedVisitors[player.UserId] then
+		toast(player, "The host is not taking notes from you right now.", "info")
+		return
 	end
-	local signed = counts[host.UserId] or 0
-	if signed >= 3 then
+	if recentNotesFrom(hostData, player.UserId) >= GUESTBOOK_AUTHOR_LIMIT then
 		toast(player, "Leave a little room for other visitors' notes.", "info")
 		return
 	end
@@ -350,14 +413,19 @@ local function signGuestbook(player: Player, rawMessage: any)
 		return
 	end
 
+	local filtered = filterForBroadcast(message, player.UserId)
+	if not filtered then
+		toast(player, "That note could not be posted. Please try different words.", "error")
+		return
+	end
+
 	lastSignAt[player] = now
-	counts[host.UserId] = signed + 1
 	local entryId = HttpService:GenerateGUID(false)
 	hostData.Guestbook[entryId] = {
 		Id = entryId,
 		AuthorUserId = player.UserId,
 		AuthorName = player.DisplayName,
-		Message = message,
+		Message = filtered,
 		CreatedAt = os.time(),
 	}
 	trimGuestbook(hostData)
@@ -370,10 +438,66 @@ local function signGuestbook(player: Player, rawMessage: any)
 	syncPlayer(host)
 end
 
+local function deleteGuestbookEntry(player: Player, rawEntryId: any)
+	if typeof(rawEntryId) ~= "string" then
+		return
+	end
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	local entry = data.Guestbook[rawEntryId]
+	if not entry then
+		return
+	end
+	data.Guestbook[rawEntryId] = nil
+	toast(player, "Note removed from your guestbook.", "info")
+	syncGuestbook(player)
+	syncPlayer(player)
+end
+
+local function toggleBlockedAuthor(player: Player, rawUserId: any)
+	if typeof(rawUserId) ~= "number" then
+		return
+	end
+	local targetUserId = math.floor(rawUserId)
+	if targetUserId <= 0 or targetUserId == player.UserId then
+		return
+	end
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	local blocked = data.Settings.BlockedVisitors or {}
+	data.Settings.BlockedVisitors = blocked
+
+	if blocked[targetUserId] then
+		blocked[targetUserId] = nil
+		toast(player, "That neighbour can visit and sign again.", "info")
+	else
+		blocked[targetUserId] = true
+		-- Also clear their old notes so a blocked author leaves no trace.
+		for entryId, entry in data.Guestbook do
+			if entry.AuthorUserId == targetUserId then
+				data.Guestbook[entryId] = nil
+			end
+		end
+		local target = Players:GetPlayerByUserId(targetUserId)
+		if target and visitsByGuest[target] == player then
+			endVisit(target, "The host ended your visit.", true)
+		end
+		toast(player, "That neighbour can no longer visit or sign.", "info")
+	end
+
+	syncGuestbook(player)
+	syncPlayer(player)
+	syncAll()
+end
+
 local function onPlayerRemoving(player: Player)
 	lastVisitAt[player] = nil
 	lastSignAt[player] = nil
-	signCounts[player] = nil
+	friendCache[player.UserId] = nil
 
 	if visitsByGuest[player] then
 		endVisit(player, nil, false)
@@ -393,8 +517,6 @@ local function onPlayerRemoving(player: Player)
 		end
 		guestsByHost[player.UserId] = nil
 	end
-	lastSignAt[player] = nil
-	signCounts[player] = nil
 	task.defer(syncAll)
 end
 
@@ -434,6 +556,8 @@ function SocialService.init()
 	Net.on(Net.Events.GuestbookRequest, function(player: Player)
 		syncGuestbook(player)
 	end)
+	Net.on(Net.Events.GuestbookDelete, deleteGuestbookEntry)
+	Net.on(Net.Events.GuestbookBlock, toggleBlockedAuthor)
 
 	DataService.onPlayerDataLoaded(function(player: Player)
 		syncPlayer(player)

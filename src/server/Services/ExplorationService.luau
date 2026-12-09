@@ -1895,17 +1895,17 @@ local function handleForageRequest(player: Player, nodeId: any)
 	doubleChance = math.clamp(doubleChance, 0, 0.75)
 
 	local rng = Random.new(os.clock() * 1000 + player.UserId)
-	local bonusItem = item
-	local bonusCount = 0
+	-- Double-drop applies to the base find; a luck roll awards its own item
+	-- (and gets its own journal entry) instead of overwriting the base drop.
 	if doubleChance > 0 and rng:NextNumber() < doubleChance then
-		bonusCount = 1
+		InventoryService.add(player, item.Id, 1, false)
 	end
 	if luck > 1 and rng:NextNumber() < math.min(0.35, (luck - 1) * 0.5) then
-		bonusItem = ExplorationConfig.rollForage(runtime.Biome, luck)
-		bonusCount += 1
-	end
-	if bonusCount > 0 then
-		InventoryService.add(player, bonusItem.Id, bonusCount, false)
+		local luckyItem = ExplorationConfig.rollForage(runtime.Biome, luck)
+		if luckyItem then
+			InventoryService.add(player, luckyItem.Id, 1, false)
+			JournalService.RecordDiscovery(player, luckyItem.Id)
+		end
 	end
 	InventoryService.sync(player)
 

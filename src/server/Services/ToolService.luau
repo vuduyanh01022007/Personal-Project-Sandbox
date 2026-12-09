@@ -8,11 +8,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
-local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
+local Utils = Shared:WaitForChild("Utils")
+local Proximity = require(Utils:WaitForChild("Proximity"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
@@ -111,6 +112,10 @@ local function handleUpgrade(player: Player, rawLine: any)
 		return
 	end
 	local toolLine = line :: ToolsConfig.ToolLine
+	if not Proximity.isNear(player, WORKSHOP_POSITION, 22) then
+		Net.fireClient(player, Net.Events.Toast, "Visit the Workshop Bench to upgrade tools.", "info")
+		return
+	end
 	local current = tierFor(player, toolLine :: ToolsConfig.ToolLine)
 	local nextDef = ToolsConfig.nextTier(toolLine :: any, current)
 	if not nextDef then
@@ -127,23 +132,37 @@ local function handleUpgrade(player: Player, rawLine: any)
 		Net.fireClient(player, Net.Events.Toast, `You need {nextDef.Cost - data.Coins} more Coins for the {nextDef.Name}.`, "error")
 		return
 	end
+	if data.Coins - nextDef.Cost < EconomyConfig.MinimumCoins then
+		Net.fireClient(
+			player,
+			Net.Events.Toast,
+			`You must keep at least {EconomyConfig.MinimumCoins} Coins in reserve. Grow and sell a crop first.`,
+			"info"
+		)
+		return
+	end
 	if not countMaterials(player, nextDef.Materials) then
 		Net.fireClient(player, Net.Events.Toast, "You are missing the materials for that upgrade.", "error")
 		return
 	end
 
-	data.Coins -= nextDef.Cost
+	-- Remove materials first; if any step fails, put back what was taken so the
+	-- player never loses materials on a partially applied upgrade.
+	local removed: { [string]: number } = {}
 	for itemId, needed in nextDef.Materials do
 		if not InventoryService.remove(player, itemId, needed, false) then
-			-- Should be unreachable after countMaterials; refund and bail cleanly.
-			data.Coins += nextDef.Cost
+			for removedId, removedCount in removed do
+				InventoryService.add(player, removedId, removedCount, false)
+			end
 			InventoryService.sync(player)
-			Net.fireClient(player, Net.Events.CoinsChanged, data.Coins)
+			Net.fireClient(player, Net.Events.Toast, "The upgrade could not be completed.", "error")
 			return
 		end
+		removed[itemId] = needed
 	end
+	data.Coins -= nextDef.Cost
 
-	(data.Tools :: any)[toolLine] = nextDef.Tier
+	;(data.Tools :: any)[toolLine] = nextDef.Tier
 	local oldDef = ToolsConfig.getTier(toolLine :: any, current)
 	if oldDef and oldDef.ItemId ~= nextDef.ItemId then
 		InventoryService.remove(player, oldDef.ItemId, 1, false)
@@ -171,16 +190,32 @@ local function makePart(parent: Instance, name: string, size: Vector3, cframe: C
 	return part
 end
 
+local function connectWorkshopPrompt(prompt: ProximityPrompt)
+	prompt.Triggered:Connect(function(player: Player)
+		if player.Parent then
+			ToolService.sync(player)
+			Net.fireClient(player, Net.Events.OpenPanel, "Workshop")
+		end
+	end)
+end
+
 local function ensureWorkshopBench()
 	if workshopSpawned then
 		return
 	end
+	workshopSpawned = true
 	local existing = Workspace:FindFirstChild("WorkshopBench")
 	if existing then
-		workshopSpawned = true
+		-- A saved bench already exists: connect its prompt instead of silently
+		-- leaving the bench inert.
+		local prompt = existing:FindFirstChild("UpgradeTools", true)
+		if prompt and prompt:IsA("ProximityPrompt") then
+			connectWorkshopPrompt(prompt)
+		else
+			warn("[SaltpineCove][Tool] Existing WorkshopBench has no UpgradeTools prompt.")
+		end
 		return
 	end
-	workshopSpawned = true
 
 	local groundY = 1
 	local probe = Workspace:Raycast(Vector3.new(WORKSHOP_POSITION.X, 100, WORKSHOP_POSITION.Z), Vector3.new(0, -200, 0))
@@ -210,12 +245,7 @@ local function ensureWorkshopBench()
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.Parent = base
-	prompt.Triggered:Connect(function(player: Player)
-		if player.Parent then
-			ToolService.sync(player)
-			Net.fireClient(player, Net.Events.OpenPanel, "Workshop")
-		end
-	end)
+	connectWorkshopPrompt(prompt)
 
 	return base
 end

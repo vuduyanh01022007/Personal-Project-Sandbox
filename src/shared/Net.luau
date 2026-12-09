@@ -2,6 +2,7 @@
 -- Centralised remote plumbing. Server creates one RemoteEvent per channel and
 -- one RemoteFunction for the initial snapshot; clients wait for the folder.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -63,6 +64,8 @@ local EVENTS: { [string]: string } = {
 	SetPrivacy = "SetPrivacy",
 	GuestbookSign = "GuestbookSign",
 	GuestbookRequest = "GuestbookRequest",
+	GuestbookDelete = "GuestbookDelete",
+	GuestbookBlock = "GuestbookBlock",
 }
 
 local FUNCTIONS: { [string]: string } = {
@@ -78,8 +81,57 @@ local Net = {
 local remoteCache: { [string]: Instance } = {}
 local initialised = false
 
+type Bucket = {
+	Tokens: number,
+	Last: number,
+}
+
+-- Default server-side anti-spam budget for client remotes. High-frequency
+-- gameplay channels (equip, cast) fit comfortably; UI enumeration calls get a
+-- tighter budget below so they cannot be used to amplify web requests.
+local DEFAULT_RATE = 12
+local DEFAULT_BURST = 24
+local CHANNEL_BUDGETS: { [string]: { Rate: number, Burst: number } } = {
+	SocialRequest = { Rate = 1, Burst = 3 },
+	GuestbookRequest = { Rate = 1, Burst = 3 },
+	GuestbookSign = { Rate = 0.4, Burst = 2 },
+	GuestbookDelete = { Rate = 0.5, Burst = 3 },
+	GuestbookBlock = { Rate = 0.5, Burst = 3 },
+	VisitRequest = { Rate = 0.5, Burst = 2 },
+	LeaveVisit = { Rate = 0.5, Burst = 2 },
+	SetPrivacy = { Rate = 0.5, Burst = 2 },
+}
+local buckets: { [Player]: { [string]: Bucket } } = {}
+
 local function isServer(): boolean
 	return RunService:IsServer()
+end
+
+-- Per-player token bucket. Returns false when the channel budget is exhausted.
+local function allowRemote(player: Player, name: string): boolean
+	local budget = CHANNEL_BUDGETS[name]
+	local rate = if budget then budget.Rate else DEFAULT_RATE
+	local burst = if budget then budget.Burst else DEFAULT_BURST
+
+	local playerBuckets = buckets[player]
+	if not playerBuckets then
+		playerBuckets = {}
+		buckets[player] = playerBuckets
+	end
+	local bucket = playerBuckets[name]
+	local now = os.clock()
+	if not bucket then
+		bucket = { Tokens = burst, Last = now }
+		playerBuckets[name] = bucket
+	end
+
+	bucket.Tokens = math.min(burst, bucket.Tokens + (now - bucket.Last) * rate)
+	bucket.Last = now
+	if bucket.Tokens < 1 then
+		return false
+	end
+	bucket.Tokens -= 1
+	return true
 end
 
 local function getRemote(name: string, className: string): Instance
@@ -154,6 +206,10 @@ function Net.init()
 			fn.Parent = folder
 		end
 	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		buckets[player] = nil
+	end)
 end
 
 -- Server callbacks receive (player, ...). Client callbacks receive (...).
@@ -161,6 +217,9 @@ function Net.on(name: string, callback: EventCallback): RBXScriptConnection
 	local remote = getRemote(name, "RemoteEvent") :: RemoteEvent
 	if isServer() then
 		return remote.OnServerEvent:Connect(function(player, ...)
+			if not allowRemote(player, name) then
+				return
+			end
 			callback(player, ...)
 		end)
 	end
@@ -199,6 +258,9 @@ function Net.handleFunction(name: string, handler: FunctionHandler)
 	end
 	local remote = getRemote(name, "RemoteFunction") :: RemoteFunction
 	remote.OnServerInvoke = function(player, ...)
+		if not allowRemote(player, name) then
+			return nil
+		end
 		return handler(player, ...)
 	end
 end

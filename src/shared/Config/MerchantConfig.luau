@@ -1,6 +1,6 @@
 --!strict
--- Phase 4 traveling Ferryman tuning. The cycle is intentionally short for
--- testing; raise DockSeconds and AwaySeconds for a slower production rhythm.
+-- Phase 4 traveling Ferryman tuning. The first visit waits InitialDelaySeconds
+-- so the boat does not arrive on top of server start-up.
 --
 -- Each visit rolls one featured Crop, one featured Fish, and one featured
 -- Forage/RareFind. The three featured items sell at a random 1.5x-2.0x value.
@@ -8,8 +8,9 @@
 
 local MerchantConfig = {}
 
-MerchantConfig.DockSeconds = 180
-MerchantConfig.AwaySeconds = 60
+MerchantConfig.DockSeconds = 300
+MerchantConfig.AwaySeconds = 120
+MerchantConfig.InitialDelaySeconds = 60
 MerchantConfig.ToastOnArrival = true
 
 -- End of the coastal pier. Keep the boat beside the deck so the prompt is

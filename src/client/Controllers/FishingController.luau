@@ -17,6 +17,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local ExplorationConfig = require(Config:WaitForChild("ExplorationConfig"))
 local FishingConfig = require(Config:WaitForChild("FishingConfig"))
+local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 
 local UIController = require(script.Parent.UIController)
 
@@ -31,7 +32,6 @@ local CHARCOAL = Color3.fromRGB(58, 56, 50)
 local MUTED = Color3.fromRGB(132, 124, 110)
 local GOLD = Color3.fromRGB(195, 158, 72)
 
-local ROD_ID = "tool_fishing_rod"
 local CAST_DISTANCE = FishingConfig.CastDistance
 local CANCEL_DISTANCE = FishingConfig.CancelDistance
 
@@ -251,8 +251,15 @@ local function distanceToFishingZone(): number?
 	return best
 end
 
+-- Any rod tier counts; upgrades replace the tier-1 item, so matching the
+-- ToolKind keeps fishing working after a purchase.
 local function isRodSelected(): boolean
-	return UIController.getSelectedItemId() == ROD_ID
+	local itemId = UIController.getSelectedItemId()
+	if not itemId then
+		return false
+	end
+	local item = ItemsConfig.get(itemId)
+	return item ~= nil and item.Category == "Tool" and item.ToolKind == "FishingRod"
 end
 
 local function canCast(): boolean
@@ -476,9 +483,10 @@ function FishingController.reel()
 	if not biting then
 		return
 	end
-	local success = math.abs(markerT - sweetSpotCenter) <= sweetSpotSize * 0.5
+	-- The server recomputes the marker from the bite timestamp; never send a
+	-- client-decided success flag.
 	stopMinigame()
-	Net.fireServer(Net.Events.FishingReelResult, success)
+	Net.fireServer(Net.Events.FishingReelResult)
 end
 
 function FishingController.cast()
