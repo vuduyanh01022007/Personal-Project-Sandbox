@@ -20,6 +20,7 @@ local Validation = require(Shared:WaitForChild("Utils"):WaitForChild("Validation
 local Net = require(Shared:WaitForChild("Net"))
 
 local FlightService = require(script.Parent.FlightService)
+local AvatarService = require(script.Parent.AvatarService)
 local CityBuilder = require(script.Parent.CityBuilder)
 
 local DestructionService = {}
@@ -1179,16 +1180,27 @@ local function registerCity(root: Instance)
 	end
 end
 
-local function teleportHome(player: Player)
+-- Returns true when the player was moved to the plaza. A dead or missing
+-- character respawns through AvatarService so the accessory-free description
+-- loads and one load per player is enforced there.
+local function teleportHome(player: Player): boolean
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not humanoid or humanoid.Health <= 0 then
-		player:LoadCharacter()
-		character = player.Character or player.CharacterAdded:Wait()
+		AvatarService.Respawn(player)
+		local deadline = os.clock() + 15
+		while os.clock() < deadline do
+			character = player.Character
+			humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if character and humanoid and humanoid.Health > 0 then
+				break
+			end
+			task.wait(0.1)
+		end
 	end
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if not root or not root:IsA("BasePart") then
-		return
+		return false
 	end
 	root.CFrame = CFrame.new(DestructionConfig.ResetSpawn)
 	root.AssemblyLinearVelocity = Vector3.zero
@@ -1196,6 +1208,7 @@ local function teleportHome(player: Player)
 	if humanoid and humanoid.Health > 0 then
 		humanoid:ChangeState(Enum.HumanoidStateType.Landed)
 	end
+	return true
 end
 
 local function resetCity(player: Player)
@@ -1255,11 +1268,27 @@ local function resetCity(player: Player)
 	local root = CityBuilder.build(world)
 	registerCity(root)
 
+	local returned = 0
+	local failed = 0
 	for _, other in Players:GetPlayers() do
-		teleportHome(other)
+		local ok, moved = pcall(teleportHome, other)
+		if ok and moved then
+			returned += 1
+		else
+			failed += 1
+			warn(`[Skyline] Reset could not return {other.Name} to the plaza.`)
+		end
 	end
 
-	Net.fireAll(Net.Events.Toast, "City rebuilt. Back to the plaza.", "info")
+	if failed == 0 then
+		Net.fireAll(Net.Events.Toast, "City rebuilt. Back to the plaza.", "info")
+	else
+		Net.fireAll(
+			Net.Events.Toast,
+			`City rebuilt. {returned} at the plaza, {failed} still respawning.`,
+			"info"
+		)
+	end
 	print("[Skyline] City rebuilt after a reset.")
 end
 
