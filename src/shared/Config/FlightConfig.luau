@@ -36,6 +36,9 @@ FlightConfig.HardSpeedCap = 1100
 FlightConfig.GuardInterval = 0.12
 FlightConfig.SpeedTolerance = 1.12
 FlightConfig.GuardSlack = 12
+-- A server-observed descent faster than this stamps the record for ground
+-- crash evidence (DestructionService).
+FlightConfig.GuardDescentSpeed = 10
 -- Seconds the client waits for a server flight grant before giving up.
 FlightConfig.FlightGrantTimeout = 5
 

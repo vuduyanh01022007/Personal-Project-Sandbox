@@ -25,7 +25,22 @@ type FlightRecord = {
 	Boosting: boolean,
 	LastPosition: Vector3,
 	LastCheck: number,
+	-- Fastest speed observed while boosting; consumed as boom evidence.
+	PeakSpeed: number,
+	-- Time of the last server-observed fast descent, for ground crash evidence.
+	LastDescentAt: number,
 }
+
+local function newRecord(): FlightRecord
+	return {
+		Flying = false,
+		Boosting = false,
+		LastPosition = Vector3.zero,
+		LastCheck = os.clock(),
+		PeakSpeed = 0,
+		LastDescentAt = 0,
+	}
+end
 
 local records: { [Player]: FlightRecord } = {}
 
@@ -73,7 +88,7 @@ local function restoreGroundMovement(player: Player)
 	humanoid.UseJumpPower = true
 end
 
-local function setFlying(player: Player, flying: boolean)
+local function setFlying(player: Player, flying: boolean, requestId: number?)
 	local record = records[player]
 	if not record then
 		return
@@ -96,33 +111,44 @@ local function setFlying(player: Player, flying: boolean)
 	if root then
 		record.LastPosition = root.Position
 		record.LastCheck = os.clock()
+		-- Server authority while flying: with the server owning the assembly a
+		-- modified client's simulation cannot outrun the cap between samples.
+		root:SetNetworkOwner(if flying then nil else player)
 	end
 
-	-- Everyone reconciles against this; duplicates are already suppressed
-	-- because onFlightRequest returns early when state is unchanged.
-	Net.fireAll(Net.Events.FlightState, player.UserId, flying)
+	-- The requester gets the grant tagged with its request id so a stale or
+	-- superseded grant can never start someone else's flight. Everyone else
+	-- reconciles against the untagged copy.
+	for _, other in Players:GetPlayers() do
+		if other == player then
+			Net.fireClient(other, Net.Events.FlightState, player.UserId, flying, requestId)
+		else
+			Net.fireClient(other, Net.Events.FlightState, player.UserId, flying)
+		end
+	end
 end
 
-local function onFlightRequest(player: Player, wanted: any)
+local function onFlightRequest(player: Player, wanted: any, requestId: any)
 	if type(wanted) ~= "boolean" then
 		return
 	end
 	if not isAlive(player) then
 		return
 	end
+	local taggedId = if typeof(requestId) == "number" then requestId else nil
 
 	local record = records[player]
 	if not record then
-		record = {
-			Flying = false,
-			Boosting = false,
-			LastPosition = Vector3.zero,
-			LastCheck = os.clock(),
-		}
+		record = newRecord()
 		records[player] = record
 	end
 
 	if wanted == record.Flying then
+		-- A redundant request may be a client resyncing after a lost grant:
+		-- republish the current state tagged with its id.
+		if taggedId then
+			Net.fireClient(player, Net.Events.FlightState, player.UserId, wanted, taggedId)
+		end
 		return
 	end
 
@@ -130,17 +156,17 @@ local function onFlightRequest(player: Player, wanted: any)
 		local humanoid = getHumanoid(player)
 		if not isAlive(player) or (humanoid and humanoid:GetState() == Enum.HumanoidStateType.Dead) then
 			-- Deny explicitly so a waiting client can clear its pending state.
-			Net.fireClient(player, Net.Events.FlightState, player.UserId, false)
+			Net.fireClient(player, Net.Events.FlightState, player.UserId, false, taggedId)
 			return
 		end
 		if not getRoot(player) then
 			-- Without a root the guard cannot track the character.
-			Net.fireClient(player, Net.Events.FlightState, player.UserId, false)
+			Net.fireClient(player, Net.Events.FlightState, player.UserId, false, taggedId)
 			return
 		end
 	end
 
-	setFlying(player, wanted)
+	setFlying(player, wanted, taggedId)
 end
 
 local function onBoostRequest(player: Player, wanted: any)
@@ -152,6 +178,11 @@ local function onBoostRequest(player: Player, wanted: any)
 		return
 	end
 	record.Boosting = wanted
+	if wanted then
+		-- Peak speed measures the boost itself, not whatever came before.
+		local root = getRoot(player)
+		record.PeakSpeed = if root then root.AssemblyLinearVelocity.Magnitude else 0
+	end
 end
 
 -- The server does not simulate the flight path. It watches the character and
@@ -175,12 +206,18 @@ local function guardMovement(dt: number)
 		-- Instantaneous speed cap. The displacement check below catches
 		-- teleports, but without this a client could hold a speed just above
 		-- the cap and pass every averaged sample forever.
+		local now = os.clock()
 		local velocity = root.AssemblyLinearVelocity
+		if record.Boosting then
+			record.PeakSpeed = math.max(record.PeakSpeed, velocity.Magnitude)
+		end
+		if velocity.Y < -FlightConfig.GuardDescentSpeed then
+			record.LastDescentAt = now
+		end
 		if velocity.Magnitude > FlightConfig.HardSpeedCap then
 			root.AssemblyLinearVelocity = velocity.Unit * FlightConfig.HardSpeedCap
 		end
 
-		local now = os.clock()
 		local elapsed = now - record.LastCheck
 		if elapsed < FlightConfig.GuardInterval then
 			continue
@@ -203,12 +240,7 @@ local function guardMovement(dt: number)
 end
 
 local function onCharacterAdded(player: Player, character: Model)
-	records[player] = {
-		Flying = false,
-		Boosting = false,
-		LastPosition = Vector3.zero,
-		LastCheck = os.clock(),
-	}
+	records[player] = newRecord()
 
 	restoreGroundMovement(player)
 
@@ -219,6 +251,10 @@ local function onCharacterAdded(player: Player, character: Model)
 			if record then
 				record.Flying = false
 				record.Boosting = false
+				local deadRoot = getRoot(player)
+				if deadRoot then
+					deadRoot:SetNetworkOwner(player)
+				end
 			end
 		end)
 	end
@@ -229,16 +265,12 @@ local function onCharacterAdded(player: Player, character: Model)
 	if record and root then
 		record.LastPosition = root.Position
 		record.LastCheck = os.clock()
+		root:SetNetworkOwner(player)
 	end
 end
 
 local function onPlayerAdded(player: Player)
-	records[player] = {
-		Flying = false,
-		Boosting = false,
-		LastPosition = Vector3.zero,
-		LastCheck = os.clock(),
-	}
+	records[player] = newRecord()
 
 	player.CharacterAdded:Connect(function(character)
 		onCharacterAdded(player, character)
@@ -286,6 +318,26 @@ end
 function FlightService.isBoosting(player: Player): boolean
 	local record = records[player]
 	return record ~= nil and record.Flying and record.Boosting
+end
+
+-- True once per boost that actually reached the sound barrier; the evidence
+-- is consumed so one boost cannot authorize repeated boom reports.
+function FlightService.consumeBoomEvidence(player: Player): boolean
+	local record = records[player]
+	if not record or not record.Flying or not record.Boosting then
+		return false
+	end
+	if record.PeakSpeed < FlightConfig.SonicBoomSpeed then
+		return false
+	end
+	record.PeakSpeed = 0
+	return true
+end
+
+-- True when the server itself observed a fast descent within `within` seconds.
+function FlightService.hadRecentDescent(player: Player, within: number): boolean
+	local record = records[player]
+	return record ~= nil and os.clock() - record.LastDescentAt <= within
 end
 
 -- Used by a city reset. The client also receives CityReset so its local flight
