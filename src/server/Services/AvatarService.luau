@@ -121,8 +121,15 @@ spawnCharacter = function(player: Player)
 	end)
 end
 
+-- Public respawn entry point: loads this player's accessory-free character,
+-- retrying transient failures. Safe to call when a usable character exists.
+function AvatarService.Respawn(player: Player)
+	spawnCharacter(player)
+end
+
 local function onPlayerAdded(player: Player)
-	local seen: { [Model]: boolean } = {}
+	-- Weak keys: a respawned character must not be retained for the session.
+	local seen: { [Model]: boolean } = setmetatable({}, { __mode = "k" })
 	local function bind(character: Model)
 		if seen[character] then
 			return
