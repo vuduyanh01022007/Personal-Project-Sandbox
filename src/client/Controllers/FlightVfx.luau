@@ -51,8 +51,8 @@ export type Signals = {
 
 export type Handle = {
 	update: (Signals, dt: number) -> (),
-	launch: (direction: Vector3, speed: number, grounded: boolean, charge: number) -> (),
-	sonicBoom: (direction: Vector3, stage: number, enhanced: boolean?) -> (),
+	launch: (direction: Vector3, speed: number, grounded: boolean, charge: number, ground: GroundSample?) -> (),
+	sonicBoom: (direction: Vector3, stage: number, ground: GroundSample?, enhanced: boolean?) -> (),
 	notchBreak: (direction: Vector3) -> (),
 	land: (impactSpeed: number) -> (),
 	getShake: () -> Vector3,
@@ -125,6 +125,16 @@ export type Config = {
 	BoomFireballSize: number,
 	BoomFireballDistance: number,
 	NotchShake: number,
+	NotchShockSpeed: number,
+	NotchShockLifetime: number,
+}
+
+-- A ground reading taken at the moment an effect fires, so delayed callbacks
+-- keep the event's sample instead of a stale or resampled one.
+export type GroundSample = {
+	altitude: number,
+	position: Vector3?,
+	color: Color3,
 }
 
 -- One ribbon on a hand or a foot. The two attachments sit either side of the
@@ -229,7 +239,14 @@ end
 -- A flat shock front perpendicular to the flight path. At Mach 1 the pressure
 -- waves pile up on the body, so the front moves with it while it spreads at
 -- sound speed.
-local function shockFront(config: Config, follow: BasePart, direction: Vector3, color: Color3)
+local function shockFront(
+	config: Config,
+	follow: BasePart,
+	direction: Vector3,
+	color: Color3,
+	lifetime: number?,
+	waveSpeed: number?
+)
 	local forward = if direction.Magnitude > 0.001 then direction.Unit else Vector3.new(0, 0, -1)
 	local right = forward:Cross(Vector3.new(0, 1, 0))
 	right = if right.Magnitude < 0.001 then Vector3.new(1, 0, 0) else right.Unit
@@ -247,16 +264,18 @@ local function shockFront(config: Config, follow: BasePart, direction: Vector3, 
 	end
 
 	local start = os.clock()
+	local span = lifetime or config.ShockLifetime
+	local wave = waveSpeed or config.SoundSpeed
 	local connection: RBXScriptConnection
 	connection = RunService.Heartbeat:Connect(function()
 		local age = os.clock() - start
-		if age >= config.ShockLifetime or not follow.Parent then
+		if age >= span or not follow.Parent then
 			connection:Disconnect()
 			model:Destroy()
 			return
 		end
-		local progress = age / config.ShockLifetime
-		local radius = 4 + config.SoundSpeed * age
+		local progress = age / span
+		local radius = 4 + wave * age
 		local centre = follow.Position
 		local arc = 2 * math.pi * radius / config.ShockSegments * 0.75
 		local thickness = 0.4 * (1 - progress * 0.6)
@@ -453,6 +472,17 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 
 	local function dustColor(signals: Signals): Color3
 		return signals.groundColor:Lerp(config.DustGrey, config.DustGreyMix)
+	end
+
+	-- Prefer the event's own ground sample; fall back to the last frame's.
+	local function groundOf(ground: GroundSample?, signals: Signals?): (number?, Vector3?, Color3?)
+		if ground then
+			return ground.altitude, ground.position, ground.color
+		end
+		if signals then
+			return signals.altitude, signals.groundPosition, signals.groundColor
+		end
+		return nil, nil, nil
 	end
 
 	-- Ground dust host, moved to the ground point under the body each frame.
@@ -832,14 +862,20 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			updateSteerTrails(signals)
 		end,
 
-		launch = function(direction: Vector3, speed: number, grounded: boolean, charge: number)
+		launch = function(
+			direction: Vector3,
+			speed: number,
+			grounded: boolean,
+			charge: number,
+			sample: GroundSample?
+		)
 			if not alive then
 				return
 			end
-			local signals = latest
+			local altitude, gpos, gcolor = groundOf(sample, latest)
 			local position = rootPart.Position
-			local nearGround = signals ~= nil and signals.altitude < config.GroundDustHeight
-			local color = if signals and nearGround then dustColor(signals) else config.Vapour
+			local nearGround = altitude ~= nil and altitude < config.GroundDustHeight
+			local color = if nearGround and gcolor then gcolor:Lerp(config.DustGrey, config.DustGreyMix) else config.Vapour
 
 			-- Newton's third law: the kick pushes air backward.
 			local host = burstHost(CFrame.lookAt(position, position - direction), Vector3.new(2, 2, 2), 2)
@@ -858,10 +894,9 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			end
 			backwash:Emit(math.min(60, math.floor(8 + speed / 10)))
 
-			local ground = signals and signals.groundPosition
-			if grounded and signals and ground then
-				dustRing(config, ground, dustColor(signals), math.floor(10 + 40 * charge), NumberRange.new(18, 38), 2)
-				debris(config, ground, signals.groundColor, math.floor(config.MaxDebris * charge + 0.5), 55)
+			if grounded and altitude and gpos and gcolor then
+				dustRing(config, gpos, gcolor:Lerp(config.DustGrey, config.DustGreyMix), math.floor(10 + 40 * charge), NumberRange.new(18, 38), 2)
+				debris(config, gpos, gcolor, math.floor(config.MaxDebris * charge + 0.5), 55)
 				startShake(0.25 * charge, 0.25)
 			end
 		end,
@@ -871,14 +906,14 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			if not alive then
 				return
 			end
-			shockFront(config, rootPart, direction, config.Vapour)
+			shockFront(config, rootPart, direction, config.Vapour, config.NotchShockLifetime, config.NotchShockSpeed)
 			startShake(config.NotchShake, 0.2)
 		end,
 
 		-- stage is 1 for the first boom and 2 for the second, which is harder
 		-- on every count: a second wave a beat later, more vapour, a bigger
 		-- shake.
-		sonicBoom = function(direction: Vector3, stage: number, enhanced: boolean?)
+		sonicBoom = function(direction: Vector3, stage: number, sample: GroundSample?, enhanced: boolean?)
 			if not alive then
 				return
 			end
@@ -887,7 +922,9 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			sonicBoomFire(config, rootPart, direction, stage, enhanced == true)
 			if stage >= 2 then
 				task.delay(0.12, function()
-					if alive then
+					-- The second front belongs to the one-shot effect: flight
+					-- teardown must not cancel it, it only needs the body.
+					if rootPart.Parent then
 						shockFront(config, rootPart, direction, config.Vapour)
 					end
 				end)
@@ -909,13 +946,12 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 			puff:Emit(if stage >= 2 then 75 else 40)
 
 			-- The pressure wave reaches the ground after travelling down at
-			-- sound speed.
-			local signals = latest
-			local ground = signals and signals.groundPosition
-			if signals and ground and signals.altitude < config.BoomGroundHeight then
-				local color = dustColor(signals)
-				task.delay(math.max(signals.altitude, 0) / config.SoundSpeed, function()
-					dustRing(config, ground, color, 30, NumberRange.new(30, 50), 4)
+			-- sound speed. The event's own ground sample is kept for the delay.
+			local altitude, gpos, gcolor = groundOf(sample, latest)
+			if altitude and gpos and gcolor and altitude < config.BoomGroundHeight then
+				local color = gcolor:Lerp(config.DustGrey, config.DustGreyMix)
+				task.delay(math.max(altitude, 0) / config.SoundSpeed, function()
+					dustRing(config, gpos, color, 30, NumberRange.new(30, 50), 4)
 				end)
 			end
 

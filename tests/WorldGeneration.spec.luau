@@ -308,10 +308,11 @@ local maxExtent = 0
 local cityExtent = 0
 for _, part in parts do
 	local p = part.Position
-	if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
-		nonFinite += 1
-	end
-	if p.Y == math.huge or p.Y == -math.huge then
+	local finite = p.X == p.X and p.Y == p.Y and p.Z == p.Z
+		and p.X ~= math.huge and p.X ~= -math.huge
+		and p.Y ~= math.huge and p.Y ~= -math.huge
+		and p.Z ~= math.huge and p.Z ~= -math.huge
+	if not finite then
 		nonFinite += 1
 	end
 	maxY = math.max(maxY, p.Y)
@@ -345,6 +346,38 @@ for _, part in parts do
 end
 check("spawn plaza is clear of towers", blockersNearSpawn == 0, `{blockersNearSpawn} blockers`)
 
+-- The landmark owns cell (0, -2): no towers or trees may grow in it, and its
+-- shaft must stand on its base (base top is at Y 10).
+local landmarkParts: { [any]: boolean } = {}
+local shaftMinY = math.huge
+for _, child in world:GetDescendants() do
+	if child.Name == "Landmark" then
+		for _, part in child:GetDescendants() do
+			landmarkParts[part] = true
+			if part:GetAttribute("StructureKind") == "Shaft" then
+				shaftMinY = math.min(shaftMinY, part.Position.Y - part.Size.Y * 0.5)
+			end
+		end
+	end
+end
+
+local CELL = 130 -- BlockSize 96 + StreetWidth 34
+local cellHalf = CELL * 0.5
+local landmarkCenterZ = -CELL * 2
+local landmarkIntruders = 0
+for _, part in parts do
+	if not landmarkParts[part] then
+		local p = part.Position
+		if p.Y > 12
+			and math.abs(p.X) < cellHalf + part.Size.X * 0.5
+			and math.abs(p.Z - landmarkCenterZ) < cellHalf + part.Size.Z * 0.5 then
+			landmarkIntruders += 1
+		end
+	end
+end
+check("landmark cell is free of towers and trees", landmarkIntruders == 0, `{landmarkIntruders} intruding parts`)
+check("landmark shaft connects to its base", shaftMinY <= 11, `shaft bottom at Y {shaftMinY}`)
+
 -- Destructible tagging: the whole point of the game.
 local destructible = 0
 for _, part in parts do
@@ -367,6 +400,7 @@ check("street trees are planted", trees > 20, `{trees} trees`)
 -- extend well past it. Roblox caps a single part at 2048 studs, so this also
 -- catches an untiled baseplate that physics would reject in Studio.
 local groundTiles = 0
+local oversizedGround = 0
 local groundReach = 0
 for _, part in parts do
 	if part.Name == "Ground" then
@@ -378,11 +412,12 @@ for _, part in parts do
 			math.abs(part.Position.Z) + size.Z * 0.5
 		)
 		if size.X > 2048 or size.Z > 2048 then
-			nonFinite += 1
+			oversizedGround += 1
 		end
 	end
 end
 check("ground is tiled, not one oversized part", groundTiles > 1, `{groundTiles} tiles`)
+check("no ground tile exceeds the Roblox size cap", oversizedGround == 0, `{oversizedGround} oversized tiles`)
 check("ground reaches well past the city", groundReach > 4000, `reach {groundReach}`)
 
 -- Determinism: the same seed must produce the same world every server start.

@@ -301,6 +301,15 @@ BodyPoses.Reaction = {
 	LandHipShare = 0.8,
 	LandWaistShare = 0.35,
 	LandArmAbduct = 25,
+	-- Landing pose shaping: shoulder and elbow flex in degrees, hip abduction
+	-- in degrees, and how neck and ankle follow the knee flexion. The impact
+	-- impulse drives the knees with this gain.
+	LandArmFlex = 20,
+	LandElbowFlex = 30,
+	LandHipAbduct = 4,
+	LandNeckShare = 0.15,
+	LandAnkleShare = 0.3,
+	LandKneeImpulseGain = 8,
 	-- Seconds the crouch is held before standing back up: a harder landing
 	-- takes longer to absorb (LandHold + LandHoldPerSpeed * impact, capped).
 	-- Then the body has up to LandRecoverMax to stand before the default

@@ -13,11 +13,12 @@ local TreeModels = require(Shared:WaitForChild("Models"):WaitForChild("TreeModel
 
 local CityBuilder = {}
 
-local BLOCK = 96
-local STREET = 34
-local CELL = BLOCK + STREET
-local GRID = 4 -- cells from the centre in each direction
-local SEED = 20261207
+local CityConfig = require(Shared:WaitForChild("Config"):WaitForChild("CityConfig"))
+
+local BLOCK = CityConfig.BlockSize
+local CELL = BLOCK + CityConfig.StreetWidth
+local GRID = CityConfig.GridExtent -- cells from the centre in each direction
+local SEED = CityConfig.Seed
 
 -- Facade sets: body glass, structural trim, lit window band, and metal crown.
 type Facade = {
@@ -360,8 +361,10 @@ local function buildLandmark(parent: Instance)
 	base:SetAttribute("StructureKind", "Base")
 
 	-- Tapering shaft: three stacked sections that narrow toward the tip.
+	-- The first section runs from the base top (Y 10) up to the second
+	-- section's start (Y 140); the rest keep their alignment.
 	local sections = {
-		{ size = Vector3.new(26, 90, 26), y = 95 },
+		{ size = Vector3.new(26, 130, 26), y = 75 },
 		{ size = Vector3.new(18, 70, 18), y = 175 },
 		{ size = Vector3.new(11, 50, 11), y = 235 },
 	}
@@ -377,17 +380,19 @@ local function buildLandmark(parent: Instance)
 		part:SetAttribute("StructureKind", "Shaft")
 	end
 
-	for _, ringY in { 142, 212 } do
-		local ring = box(
+	-- Collars sit just wider than the shaft section they wrap, so the metal
+	-- band reads from the air instead of hiding inside the marble.
+	for _, ring in { { y = 142, width = 24 }, { y = 212, width = 17 } } do
+		local part = box(
 			model,
 			"Collar",
-			Vector3.new(4, 4, 4),
-			Vector3.new(0, ringY, baseZ),
+			Vector3.new(ring.width, 4, ring.width),
+			Vector3.new(0, ring.y, baseZ),
 			Enum.Material.Metal,
 			Color3.fromRGB(198, 168, 96)
 		)
-		ring.CanCollide = false
-		ring:SetAttribute("StructureKind", "Collar")
+		part.CanCollide = false
+		part:SetAttribute("StructureKind", "Collar")
 	end
 
 	local spire = box(
@@ -417,11 +422,11 @@ local function scatterTrees(parent: Instance, rng: Random)
 
 	for gx = -GRID, GRID do
 		for gz = -GRID, GRID do
-			if gx == 0 and gz == 0 then
+			if (gx == 0 and gz == 0) or (gx == 0 and gz == -2) then
 				continue
 			end
 			-- Street trees on some corners only, so the avenues stay readable.
-			if rng:NextNumber() < 0.45 then
+			if rng:NextNumber() > CityConfig.TreeChance then
 				continue
 			end
 			local offsetX = rng:NextNumber(-BLOCK * 0.4, BLOCK * 0.4)
@@ -457,11 +462,13 @@ function CityBuilder.build(parent: Instance)
 		for gz = -GRID, GRID do
 			local centre = Vector3.new(gx * CELL, 0, gz * CELL)
 			local isPlaza = gx == 0 and gz == 0
+			local isLandmarkCell = gx == 0 and gz == -2
 
 			buildSidewalk(cityFolder, centre, BLOCK + 10, BLOCK + 10)
 
-			if isPlaza then
-				-- Leave the spawn plaza open so the player can take off cleanly.
+			if isPlaza or isLandmarkCell then
+				-- Leave the spawn plaza open so the player can take off cleanly,
+				-- and keep the landmark's cell clear around its base.
 				continue
 			end
 
@@ -486,7 +493,7 @@ function CityBuilder.build(parent: Instance)
 				rng
 			)
 
-			if rng:NextNumber() < 0.34 then
+			if rng:NextNumber() < CityConfig.CompanionChance then
 				local side = rng:NextInteger(1, 4)
 				local offset = Vector3.zero
 				if side == 1 then

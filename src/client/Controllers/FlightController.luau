@@ -55,6 +55,22 @@ local groundHolding = false
 local groundHoldTime = 0
 local launchLiftTime = 0
 local launchingFromGround = false
+-- Flight only begins when the server grants it; movement stays grounded
+-- while the request is pending.
+local flightPending = false
+local pendingSince = 0
+-- True when the pending request came from a ground charge; the grant then
+-- starts the planted charge instead of a normal takeoff.
+local pendingFromGround = false
+-- True when the pending request came from F: the grant starts with the jump
+-- takeoff and the blast cluster.
+local pendingJump = false
+-- Set by releaseCharge so the pitched launch direction survives the release
+-- frame; camera steering resumes on the next frame.
+local steerLock = false
+-- A FlightBody recovering from a landing. Kept so it can be destroyed before
+-- a new attach instead of both writing the same joints.
+local recoveringBody: FlightBody.Handle? = nil
 local takeoffAssistActive = false
 -- Local cooldown for the V asteroid skill. The server enforces its own copy.
 local asteroidCooldown = 0
@@ -517,6 +533,7 @@ local function probeGround(characterRoot: BasePart, characterHumanoid: Humanoid)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Instance }
 	params.IgnoreWater = true
+	params.RespectCanCollide = true
 
 	local feetDrop = characterHumanoid.HipHeight + characterRoot.Size.Y / 2
 	local reach = feetDrop + FlightConfig.GroundProbeDistance
@@ -541,6 +558,12 @@ end
 
 -- fromGround starts a charge on the spot instead of a forward takeoff kick.
 local function startFlight(fromGround: boolean, jump: boolean?)
+	if recoveringBody then
+		-- The recovering body still writes the same joints; end it before a
+		-- new one attaches.
+		recoveringBody.destroy()
+		recoveringBody = nil
+	end
 	if flying then
 		return
 	end
@@ -577,6 +600,10 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 	jumpBoostTime = 0
 	dashElapsed = 0
 	boomPending = false
+	-- A boom punch from the previous flight must not resume here.
+	boomFovTime = 0
+	boomFovPunch = 0
+	steerLock = false
 	takeoffAssistActive = not fromGround
 	hideTakeoffPrompt()
 
@@ -702,6 +729,9 @@ local function stopFlight(landed: boolean)
 	if body then
 		if landed then
 			body.land(impactSpeed)
+			-- The body owns its own recovery; keep the handle so a new flight
+			-- can destroy it before attaching another one.
+			recoveringBody = body
 		else
 			body.destroy()
 		end
@@ -721,11 +751,45 @@ local function stopFlight(landed: boolean)
 	end
 end
 
+-- The server owns flight permission: send the request and stay grounded
+-- until the FlightState grant arrives.
+local function requestFlight(fromGround: boolean?, jump: boolean?)
+	if flying or flightPending then
+		return
+	end
+	if not humanoid or not root then
+		return
+	end
+	if humanoid.Health <= 0 then
+		return
+	end
+	flightPending = true
+	pendingFromGround = fromGround == true
+	pendingJump = jump == true
+	pendingSince = os.clock()
+	Net.fireServer(Net.Events.FlightRequest, true)
+end
+
+-- Drop a pending request and release any server state it may still earn, so
+-- a late grant cannot leave WalkSpeed at zero on a grounded client.
+local function cancelPendingFlight()
+	if not flightPending then
+		return
+	end
+	flightPending = false
+	pendingFromGround = false
+	pendingJump = false
+	Net.fireServer(Net.Events.FlightRequest, false)
+end
+
 local function toggleFlight()
 	if flying then
 		stopFlight(false)
+	elseif flightPending then
+		-- Cancel before the server grants anything.
+		cancelPendingFlight()
 	else
-		startFlight(false, true)
+		requestFlight(nil, true)
 	end
 end
 
@@ -741,6 +805,14 @@ local function bindCharacter(character: Model)
 
 	-- A respawn mid-flight leaves the old rig and mouse lock behind.
 	stopFlight(false)
+	if recoveringBody then
+		recoveringBody.destroy()
+		recoveringBody = nil
+	end
+	flightPending = false
+	pendingFromGround = false
+	pendingJump = false
+	steerLock = false
 
 	humanoid = newHumanoid
 	root = newRoot
@@ -764,12 +836,12 @@ local function shouldLand(): boolean
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Instance }
 	params.IgnoreWater = true
+	params.RespectCanCollide = true
 
 	local hit = workspace:Raycast(root.Position, Vector3.new(0, -FlightConfig.LandProbeDistance, 0), params)
 	if not hit then
 		return false
 	end
-
 	-- Skimming a building at speed is a crash, not a landing. Slow down to
 	-- set down on a roof; the server still shatters the building on impact.
 	local velocity = root.AssemblyLinearVelocity
@@ -784,13 +856,13 @@ local function shouldLand(): boolean
 		end
 	end
 
-	return velocity.Y < -6
+	return velocity.Y < -FlightConfig.LandDescentSpeed
 		or (humanoid ~= nil and humanoid:GetState() == Enum.HumanoidStateType.Landed)
 end
 
 -- Releasing the charge key either launches a dash or, for a short tap,
 -- cancels the charge.
-local function releaseCharge(direction: Vector3)
+local function releaseCharge(direction: Vector3, ground: Ground)
 	local releasedCharge = charge
 	local outcome = FlightMath.chargeOutcome(releasedCharge, speed, boomCooldown <= 0, FlightConfig)
 	charge = 0
@@ -832,8 +904,11 @@ local function releaseCharge(direction: Vector3)
 		body.launch(outcome.speed)
 	end
 	if vfx then
-		vfx.launch(direction, outcome.speed, grounded, releasedCharge)
+		vfx.launch(direction, outcome.speed, grounded, releasedCharge, ground)
 	end
+	-- Keep the direction releaseCharge chose (pitched for a ground launch)
+	-- for this frame; camera steering resumes on the next one.
+	steerLock = true
 end
 
 -- Holding the charge key on the ground charges in place and then launches.
@@ -849,10 +924,18 @@ local function updateGroundCharge(dt: number)
 	end
 
 	groundHolding = false
-	launchingFromGround = true
-	startFlight(true)
-	charge = FlightConfig.MinCharge
-	setState("Charge")
+	-- The request only goes to the server; the planted charge starts on the
+	-- grant, never before permission.
+	if flightPending then
+		return
+	end
+	-- Walking off a ledge before the charge commits: drop the hold so
+	-- releasing Space cannot trigger the manual jump.
+	if not humanoid or humanoid.FloorMaterial == Enum.Material.Air then
+		groundHoldTime = 0
+		return
+	end
+	requestFlight(true)
 end
 
 -- Per-frame flight -----------------------------------------------------------
@@ -870,7 +953,7 @@ local function readKeys(): Keys
 	}
 end
 
-local function updateState(dt: number, lookDirection: Vector3, keys: Keys)
+local function updateState(dt: number, lookDirection: Vector3, keys: Keys, ground: Ground)
 	if keys.charge then
 		if state ~= "Charge" then
 			charge = 0
@@ -887,7 +970,7 @@ local function updateState(dt: number, lookDirection: Vector3, keys: Keys)
 			end
 		end
 	elseif state == "Charge" then
-		releaseCharge(lookDirection)
+		releaseCharge(lookDirection, ground)
 	end
 
 	if state == "Dash" and dashElapsed >= dashRampTime then
@@ -897,7 +980,7 @@ local function updateState(dt: number, lookDirection: Vector3, keys: Keys)
 	end
 end
 
-local function fireSonicBoom()
+local function fireSonicBoom(ground: Ground)
 	boomFovTime = FlightConfig.BoomFovDuration
 	boomFovPunch = if boomStage == 2 then FlightConfig.BoomFovPunchTwo else FlightConfig.BoomFovPunch
 	boomStreak += 1
@@ -909,11 +992,11 @@ local function fireSonicBoom()
 		Net.fireServer(Net.Events.SonicBoom, root.Position, travelDirection, boomStage)
 	end
 	if vfx then
-		vfx.sonicBoom(travelDirection, boomStage, enhanced)
+		vfx.sonicBoom(travelDirection, boomStage, ground, enhanced)
 	end
 end
 
-local function stepSpeed(dt: number, keys: Keys)
+local function stepSpeed(dt: number, keys: Keys, ground: Ground)
 	if state == "Dash" and dashElapsed < dashRampTime then
 		local previous = speed
 		dashElapsed += dt
@@ -921,7 +1004,7 @@ local function stepSpeed(dt: number, keys: Keys)
 		local barrier = dashTargetSpeed * FlightConfig.BoomCrossing
 		if boomPending and BodyMath.crossed(previous, speed, barrier) then
 			boomPending = false
-			fireSonicBoom()
+			fireSonicBoom(ground)
 		end
 		return
 	end
@@ -935,16 +1018,14 @@ local function stepSpeed(dt: number, keys: Keys)
 end
 
 -- Walking sideways and backwards below 100 mph. S only moves the body back
--- once it has nearly stopped. Above that it brakes the forward speed, and
--- from 100 mph A and D do nothing.
-local BACKWARD_SPEED_LIMIT = 8
-
+-- once it has nearly stopped (BackwardSpeedLimit). Above that it brakes the
+-- forward speed, and from 100 mph A and D do nothing.
 local function stepLateral(dt: number, keys: Keys, lookDirection: Vector3)
 	local target = Vector3.zero
 	local free = state ~= "Charge" and state ~= "Dash" and speed < FlightConfig.FastSpeed
 	if free then
 		local strafe = (if keys.right then 1 else 0) - (if keys.left then 1 else 0)
-		local back = if keys.back and not keys.forward and speed < BACKWARD_SPEED_LIMIT then 1 else 0
+		local back = if keys.back and not keys.forward and speed < FlightConfig.BackwardSpeedLimit then 1 else 0
 		local direction = camera.CFrame.RightVector * strafe - lookDirection * back
 		if direction.Magnitude > 1 then
 			direction = direction.Unit
@@ -975,24 +1056,49 @@ local function updateFlight(dt: number)
 		return
 	end
 
+	-- Roblox can replace CurrentCamera; never steer through a stale one.
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+	end
+
 	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
 	jumpPose = math.max(0, jumpPose - dt / FlightConfig.TakeoffJumpPoseDuration)
 
-	local lookDirection = camera.CFrame.LookVector
-	local keys = readKeys()
-	updateState(dt, lookDirection, keys)
-	stepSpeed(dt, keys)
-	stepLateral(dt, keys, lookDirection)
+	-- Probe the ground before effects so a launch or boom on this frame uses
+	-- the current sample instead of last frame's.
+	local ground = probeGround(root, humanoid)
 
-	-- Flying, dashing, and charging follow the camera. Hovering keeps the last
-	-- direction so the character glides to a stop along its path.
-	if state ~= "Hover" then
-		travelDirection = lookDirection
+	local lookDirection = camera.CFrame.LookVector
+	-- While a text box has focus, flight input is suspended: typing W in chat
+	-- must not accelerate the character. A charge in progress is cancelled
+	-- without launching.
+	local keys: Keys
+	if UserInputService:GetFocusedTextBox() ~= nil then
+		if state == "Charge" then
+			charge = 0
+			launchingFromGround = false
+			setState("Hover")
+		end
+		keys = { forward = false, back = false, left = false, right = false, charge = false }
+	else
+		keys = readKeys()
 	end
 
-	local ground = probeGround(root, humanoid)
+	updateState(dt, lookDirection, keys, ground)
+
+	-- Resolve steering before the speed step so a boom fired on the
+	-- barrier-crossing frame uses this frame's direction. The frame that
+	-- released a charge keeps the pitched launch direction instead, and
+	-- camera steering resumes on the next one.
+	if state ~= "Hover" and not steerLock then
+		travelDirection = lookDirection
+	end
+	steerLock = false
+
+	stepSpeed(dt, keys, ground)
+	stepLateral(dt, keys, lookDirection)
 	local velocity = travelDirection * speed + lateralVelocity
 	-- A crash bounce briefly overrides normal flight so the body separates
 	-- from the thing it hit before control resumes.
@@ -1023,7 +1129,15 @@ local function updateFlight(dt: number)
 		local standHeight = humanoid.HipHeight + root.Size.Y / 2
 		local crouchHeight = standHeight - humanoid.HipHeight * BodyPoses.Reaction.CrouchDepth * charge
 		local targetY = groundPosition.Y + crouchHeight
-		velocity = Vector3.new(0, math.clamp((targetY - root.Position.Y) * 12, -20, 20), 0)
+		velocity = Vector3.new(
+			0,
+			math.clamp(
+				(targetY - root.Position.Y) * FlightConfig.CrouchSpringGain,
+				-FlightConfig.CrouchSpringMax,
+				FlightConfig.CrouchSpringMax
+			),
+			0
+		)
 	end
 	if velocityConstraint then
 		velocityConstraint.VectorVelocity = velocity
@@ -1117,10 +1231,18 @@ local function updateFlight(dt: number)
 
 	updateHud()
 
-	-- A charge in place should not count as landing, or a ground charge would
-	-- cancel itself before it can fill. A crash grace window also suppresses
-	-- landing so a building hit does not end flight.
-	if state ~= "Charge" and flightTime > FlightConfig.LandGrace and crashGrace <= 0 and shouldLand() then
+	-- A charge planted on the ground should not count as landing, or a ground
+	-- charge would cancel itself before it can fill. A charge in the air is
+	-- free to land: it meets the normal touchdown conditions like any flight.
+	-- A crash grace window also suppresses landing so a building hit does not
+	-- end flight.
+	local chargingInPlace = state == "Charge" and launchingFromGround
+	if
+		not chargingInPlace
+		and flightTime > FlightConfig.LandGrace
+		and crashGrace <= 0
+		and shouldLand()
+	then
 		local impactVelocity = if root then root.AssemblyLinearVelocity else Vector3.zero
 		local downSpeed = math.max(0, -impactVelocity.Y)
 		if
@@ -1175,6 +1297,9 @@ end
 -- re-applied right after the camera updates. The sonic boom shake is added
 -- here too, for the same reason: it must land after the camera moves.
 local function applyCameraEffects()
+	if workspace.CurrentCamera then
+		camera = workspace.CurrentCamera
+	end
 	if flying then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
@@ -1306,6 +1431,9 @@ function FlightController.start()
 		boomCooldown = math.max(0, boomCooldown - dt)
 		asteroidCooldown = math.max(0, asteroidCooldown - dt)
 		crashShake = math.max(0, crashShake - dt * 2.8)
+		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
+			cancelPendingFlight()
+		end
 		updateGroundCharge(dt)
 		updateFlight(dt)
 		restoreCamera(dt)
@@ -1453,6 +1581,37 @@ function FlightController.start()
 		crashPose = 0
 		boomStreak = 0
 		asteroidCooldown = 0
+	end)
+
+	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean)
+		if userId ~= player.UserId then
+			return
+		end
+		if not isFlying then
+			flightPending = false
+			pendingFromGround = false
+			pendingJump = false
+			return
+		end
+		if flightPending and not flying then
+			flightPending = false
+			local fromGround = pendingFromGround
+			local jump = pendingJump
+			pendingFromGround = false
+			pendingJump = false
+			if fromGround then
+				launchingFromGround = true
+				startFlight(true)
+				charge = FlightConfig.MinCharge
+				setState("Charge")
+			else
+				startFlight(false, jump)
+			end
+		elseif not flying then
+			-- A grant for a request this client already cancelled or timed
+			-- out: ask the server to release the state it just applied.
+			Net.fireServer(Net.Events.FlightRequest, false)
+		end
 	end)
 end
 

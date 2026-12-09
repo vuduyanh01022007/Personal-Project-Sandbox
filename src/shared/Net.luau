@@ -26,6 +26,9 @@ local EVENTS: { [string]: string } = {
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
+	-- Server -> all clients: accepted flight-state transitions, so everyone
+	-- reconciles against the server's authority.
+	FlightState = "FlightState",
 	-- A building or the ground was hit, with the point, shake and kind.
 	CityCrash = "CityCrash",
 	-- The enhanced sonic boom detonated at a point.
