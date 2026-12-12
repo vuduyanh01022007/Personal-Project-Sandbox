@@ -271,6 +271,17 @@ FlightConfig.Vfx = {
 	ExplosionFireSize = 22,
 	ExplosionFlashBrightness = 12,
 	ExplosionFlashRange = 90,
+	-- Sonic boom audio. The rush carries the speed, the explosion carries the
+	-- punch, and the enhanced boom adds a rising power-up shriek and a heavier
+	-- body. Flying fast should sound like a jet tearing past and cracking the air.
+	SonicBoomSoundId = "rbxassetid://9120769331",
+	SonicBoomZipId = "rbxassetid://9125985764",
+	SonicBoomPowerupId = "rbxassetid://9125805579",
+	SonicBoomSoundVolume = 2.7,
+	SonicBoomZipVolume = 1.35,
+	SonicBoomPowerupVolume = 1.3,
+	SonicBoomRolloffMin = 45,
+	SonicBoomRolloffMax = 1600,
 	-- Sonic boom fire, fired along the flight direction.
 	BoomFireCount = 70,
 	BoomFireSpeed = 120,

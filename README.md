@@ -204,6 +204,11 @@ sidewalks are explicitly `Destructible = false`.
   same impact sound at low, mid and high pitch through `FlightVfx.explode`, so
   it reads as a deep boom rather than one flat sample. The sound and particle
   tuning lives in `FlightConfig.Vfx`.
+- **Sonic boom sound.** Breaking the barrier layers a wind rush and low-end
+  impact, a fast zip whoosh, and a deep explosion punch at the body. The second
+  boom adds another zip; the enhanced boom adds a rising power-up shriek and a
+  heavier, slower body and aftershock. Tuning is in `FlightConfig.Vfx` under
+  `SonicBoom*`, so each layer can be balanced without touching the effect code.
 - **Sonic boom fire.** Each boom fires a short meteor-like flame burst and a
   point light along the flight direction. From the third stage the burst
   doubles. After `BoomStreakToEnhance` normal booms the next boom is enhanced:

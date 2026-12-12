@@ -149,6 +149,14 @@ export type Config = {
 	ExplosionFireSize: number,
 	ExplosionFlashBrightness: number,
 	ExplosionFlashRange: number,
+	SonicBoomSoundId: string,
+	SonicBoomZipId: string,
+	SonicBoomPowerupId: string,
+	SonicBoomSoundVolume: number,
+	SonicBoomZipVolume: number,
+	SonicBoomPowerupVolume: number,
+	SonicBoomRolloffMin: number,
+	SonicBoomRolloffMax: number,
 	BoomFireCount: number,
 	BoomFireSpeed: number,
 	BoomFireLifetime: number,
@@ -423,6 +431,31 @@ local function playExplosionSound(position: Vector3, scale: number, kind: string
 	end
 
 	Debris:AddItem(host, if big then 10 else 6)
+end
+
+-- One voice of the sonic boom. The host part carries the rolloff, so a boom
+-- fired at altitude still reaches the player instead of cutting off.
+local function sonicVoice(host: BasePart, id: string, volume: number, speed: number, delay: number, config: Config)
+	local function play()
+		if host.Parent == nil then
+			return
+		end
+		local sound = Instance.new("Sound")
+		sound.SoundId = id
+		sound.Volume = volume
+		sound.PlaybackSpeed = speed
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = config.SonicBoomRolloffMin
+		sound.RollOffMaxDistance = config.SonicBoomRolloffMax
+		sound.SoundGroup = getExplosionGroup()
+		sound.Parent = host
+		sound:Play()
+	end
+	if delay > 0 then
+		task.delay(delay, play)
+	else
+		play()
+	end
 end
 
 local function sonicBoomFire(config: Config, rootPart: BasePart, direction: Vector3, stage: number, enhanced: boolean)
@@ -1384,6 +1417,37 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 				return
 			end
 			local position = rootPart.Position
+			-- The boom is heard where it formed: a fast rush, a hard explosion
+			-- and, for the enhanced boom, a rising power-up shriek.
+			local soundHost = makePart(workspace, "SonicBoomSound", Vector3.new(0.1, 0.1, 0.1))
+			soundHost.CFrame = CFrame.new(position)
+			local isEnhanced = enhanced == true
+			local body = config.SonicBoomSoundVolume * (if isEnhanced then 1.55 elseif stage >= 2 then 1.15 else 1)
+			sonicVoice(soundHost, config.SonicBoomSoundId, body, if isEnhanced then 0.85 else 1.15, 0, config)
+			sonicVoice(
+				soundHost,
+				config.SonicBoomZipId,
+				config.SonicBoomZipVolume * (if isEnhanced then 1.35 elseif stage >= 2 then 1.15 else 1),
+				if isEnhanced then 1 else 1.35,
+				0.02,
+				config
+			)
+			sonicVoice(
+				soundHost,
+				config.ExplosionSoundId,
+				config.ExplosionSoundVolume * (if isEnhanced then 1.1 else 0.7),
+				if isEnhanced then 0.42 else 0.5,
+				0,
+				config
+			)
+			if stage >= 2 then
+				sonicVoice(soundHost, config.SonicBoomZipId, config.SonicBoomZipVolume * 0.8, 1.55, 0.12, config)
+			end
+			if isEnhanced then
+				sonicVoice(soundHost, config.SonicBoomPowerupId, config.SonicBoomPowerupVolume, 1, 0.04, config)
+				sonicVoice(soundHost, config.SonicBoomSoundId, body * 0.7, 0.62, 0.18, config)
+			end
+			Debris:AddItem(soundHost, if isEnhanced then 8 else 6)
 			shockFront(config, rootPart, direction, config.Vapour)
 			sonicBoomFire(config, rootPart, direction, stage, enhanced == true)
 			if stage >= 2 then
