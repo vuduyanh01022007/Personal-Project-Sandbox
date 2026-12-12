@@ -51,8 +51,9 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   throws boulders. The HUD shows a skill counter and cooldown.
 - **Lightning barrage.** Pressing **C** calls a barrage of bolts onto the point
   you are looking at. The sky turns deep blue with heavy clouds, each bolt falls
-  from the cloud layer, and whatever it touches explodes: buildings shed chunks,
-  the ground cracks open, and the sky eases back over several seconds. The HUD
+  from the cloud layer and punches the camera, and whatever it touches explodes:
+  buildings shed chunks, the ground cracks open, and nearby buildings inside the
+  blast take collapse hits too. The sky eases back over several seconds. The HUD
   shows a second skill counter and cooldown.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.

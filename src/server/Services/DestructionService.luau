@@ -965,6 +965,50 @@ local function lightningContact(aim: Vector3): (Vector3?, Vector3?, BasePart?)
 	return result.Position, result.Normal, result.Instance
 end
 
+local function lightningBuildingHit(model: Model, point: Vector3)
+	if not model.Parent or destroyed[model] then
+		return
+	end
+	local hits = math.min((buildingHits[model] or 0) + 1, DestructionConfig.ClusterHitsToCollapse)
+	buildingHits[model] = hits
+	if hits >= DestructionConfig.ClusterHitsToCollapse then
+		buildingHits[model] = nil
+		task.delay(DestructionConfig.ClusterCollapseDelay, function()
+			if model.Parent and not destroyed[model] then
+				demolishBuilding(model, point, Vector3.new(0, -120, 0), false)
+			end
+		end)
+	end
+end
+
+-- The blast reaches past the contact point: nearby buildings inside
+-- LightningBlastRadius take a hit too, nearest first.
+local function lightningHitNearby(center: Vector3, direct: Model?)
+	local world = cityWorld
+	if not world then
+		return
+	end
+	local found: { { model: Model, distance: number } } = {}
+	for _, descendant in world:GetDescendants() do
+		if not descendant:IsA("Model") or descendant:GetAttribute("Building") ~= true then
+			continue
+		end
+		if descendant == direct or destroyed[descendant] then
+			continue
+		end
+		local distance = (descendant:GetBoundingBox().Position - center).Magnitude
+		if distance <= DestructionConfig.LightningBlastRadius then
+			table.insert(found, { model = descendant, distance = distance })
+		end
+	end
+	table.sort(found, function(a, b)
+		return a.distance < b.distance
+	end)
+	for index = 1, math.min(#found, DestructionConfig.LightningMaxSideBuildings) do
+		lightningBuildingHit(found[index].model, center)
+	end
+end
+
 local function lightningImpact(point: Vector3, normal: Vector3, part: BasePart)
 	local surface = if normal.Magnitude > 0.01 then normal.Unit else Vector3.yAxis
 	local model = buildingFor(part)
@@ -1000,30 +1044,22 @@ local function lightningImpact(point: Vector3, normal: Vector3, part: BasePart)
 		local size = if model then randomClusterChunkSize(rng) else randomGroundChunkSize(rng)
 		local cframe = CFrame.new(point + offset + surface * 0.6) * randomTilt(rng)
 		local chunk = makeChunk(folder, source, size, cframe, point, Vector3.new(0, -80, 0), rng)
-		chunk.AssemblyLinearVelocity = radial * rng:NextNumber(30, 70)
-			+ surface * rng:NextNumber(20, 50)
-			+ Vector3.new(0, rng:NextNumber(18, 55), 0)
+		chunk.AssemblyLinearVelocity = radial * rng:NextNumber(45, 100)
+			+ surface * rng:NextNumber(30, 70)
+			+ Vector3.new(0, rng:NextNumber(26, 80), 0)
 		chunk.AssemblyAngularVelocity = Vector3.new(
 			rng:NextNumber(-1, 1),
 			rng:NextNumber(-1, 1),
 			rng:NextNumber(-1, 1)
-		) * rng:NextNumber(12, 26)
+		) * rng:NextNumber(18, 34)
 	end
 
 	Net.fireAll(Net.Events.LightningStrike, point, surface, if model then "building" else "ground")
 
-	if model and model.Parent and not destroyed[model] then
-		local hits = math.min((buildingHits[model] or 0) + 1, DestructionConfig.ClusterHitsToCollapse)
-		buildingHits[model] = hits
-		if hits >= DestructionConfig.ClusterHitsToCollapse then
-			buildingHits[model] = nil
-			task.delay(DestructionConfig.ClusterCollapseDelay, function()
-				if model.Parent and not destroyed[model] then
-					demolishBuilding(model, point, Vector3.new(0, -120, 0), false)
-				end
-			end)
-		end
+	if model then
+		lightningBuildingHit(model, point)
 	end
+	lightningHitNearby(point, model)
 end
 
 local function onLightningRequest(player: Player, target: any)

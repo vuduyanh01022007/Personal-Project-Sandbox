@@ -1848,7 +1848,10 @@ function FlightController.start()
 			FlightConfig.Vfx
 		)
 		local distance = if root then (root.Position - position).Magnitude else 999
-		crashShake = math.max(crashShake, math.clamp(1.8 - distance / 80, 0.25, 1.8))
+		local near = FlightConfig.Vfx.LightningShakeNear
+		local far = FlightConfig.Vfx.LightningShakeFar
+		local falloff = math.clamp(distance / FlightConfig.Vfx.LightningShakeDistance, 0, 1)
+		crashShake = math.max(crashShake, near + (far - near) * falloff)
 	end)
 
 	Net.on(Net.Events.LightningAccepted, function()

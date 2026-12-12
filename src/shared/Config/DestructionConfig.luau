@@ -175,11 +175,11 @@ DestructionConfig.AsteroidMaxCraterRadius = 160
 -- area, connects with whatever is under it, and detonates on contact. The sky
 -- turns deep blue and heavy with clouds for the duration.
 DestructionConfig.LightningCooldown = 14
-DestructionConfig.LightningMaxTargetDistance = 1200
+DestructionConfig.LightningMaxTargetDistance = 1600
 -- How many bolts and how long the barrage takes to rake the area.
 DestructionConfig.LightningBarrageMin = 7
 DestructionConfig.LightningBarrageMax = 10
-DestructionConfig.LightningBarrageRadius = 95
+DestructionConfig.LightningBarrageRadius = 140
 DestructionConfig.LightningBarrageDuration = 2.4
 -- The sky has already darkened by the time the first bolt lands.
 DestructionConfig.LightningTelegraphTime = 1.1
@@ -188,10 +188,12 @@ DestructionConfig.LightningSkyLinger = 4
 DestructionConfig.LightningMaxActive = 2
 -- Bolts are raycast down from this height so they always fall from the sky.
 DestructionConfig.LightningStrikeHeight = 520
-DestructionConfig.LightningBlastRadius = 24
-DestructionConfig.LightningExplosionScale = 2.2
-DestructionConfig.LightningCraterRadius = 12
+DestructionConfig.LightningBlastRadius = 46
+DestructionConfig.LightningExplosionScale = 3.2
+DestructionConfig.LightningCraterRadius = 24
 DestructionConfig.LightningCraterLifetime = 45
-DestructionConfig.LightningDebrisCount = 16
+DestructionConfig.LightningDebrisCount = 28
+-- A bolt also registers on the nearest buildings inside its blast.
+DestructionConfig.LightningMaxSideBuildings = 3
 
 return DestructionConfig

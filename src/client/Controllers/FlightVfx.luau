@@ -143,6 +143,9 @@ export type Config = {
 	LightningExplosionMagnitude: number,
 	LightningMarkColor: Color3,
 	LightningMarkLifetime: number,
+	LightningShakeNear: number,
+	LightningShakeFar: number,
+	LightningShakeDistance: number,
 	ExplosionFireCount: number,
 	ExplosionSmokeCount: number,
 	ExplosionSparkCount: number,
@@ -852,7 +855,7 @@ function FlightVfx.lightningStrike(position: Vector3, normal: Vector3, _kind: st
 		Brightness = 0,
 	}):Play()
 	TweenService:Create(contact, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(26, 26, 26),
+		Size = Vector3.new(44, 44, 44),
 		Transparency = 1,
 	}):Play()
 	Debris:AddItem(contact, 0.32)
