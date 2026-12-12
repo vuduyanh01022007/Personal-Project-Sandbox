@@ -17,7 +17,8 @@ local CityConfig = require(Shared:WaitForChild("Config"):WaitForChild("CityConfi
 
 local BLOCK = CityConfig.BlockSize
 local CELL = BLOCK + CityConfig.StreetWidth
-local GRID = CityConfig.GridExtent -- cells from the centre in each direction
+local CORE = CityConfig.GridExtent -- downtown cells from the centre in each direction
+local EXTENT = CityConfig.NeighborhoodExtent -- whole city, including neighbourhoods
 local SEED = CityConfig.Seed
 
 -- Facade sets: body glass, structural trim, lit window band, and metal crown.
@@ -153,8 +154,8 @@ end
 -- Lane markings down the middle of each street. One long thin part per street
 -- segment is cheap and makes the grid read as roads from altitude.
 local function buildLaneMarkings(parent: Instance)
-	local span = (GRID * 2 + 1) * CELL
-	for line = -GRID, GRID do
+	local span = (EXTENT * 2 + 1) * CELL
+	for line = -EXTENT, EXTENT do
 		local offset = line * CELL + CELL * 0.5
 
 		local alongZ = makePart(parent, {
@@ -415,13 +416,299 @@ local function buildLandmark(parent: Instance)
 	return model
 end
 
+local HOUSE_COLORS = {
+	Color3.fromRGB(196, 178, 148),
+	Color3.fromRGB(180, 156, 132),
+	Color3.fromRGB(208, 194, 170),
+	Color3.fromRGB(166, 176, 180),
+	Color3.fromRGB(188, 164, 146),
+	Color3.fromRGB(150, 168, 156),
+}
+
+local ROOF_COLORS = {
+	Color3.fromRGB(96, 72, 58),
+	Color3.fromRGB(112, 84, 66),
+	Color3.fromRGB(74, 80, 86),
+	Color3.fromRGB(88, 96, 92),
+}
+
+-- A single house: walls, a lit band of windows, a door and a slanted roof.
+-- Kept deliberately simple so a whole neighbourhood stays cheap.
+local function buildHouse(
+	parent: Instance,
+	centre: Vector3,
+	footprint: Vector2,
+	height: number,
+	rng: Random
+)
+	local model = Instance.new("Model")
+	model.Name = "House"
+
+	local wallColor = HOUSE_COLORS[rng:NextInteger(1, #HOUSE_COLORS)]
+	local roofColor = ROOF_COLORS[rng:NextInteger(1, #ROOF_COLORS)]
+
+	local walls = box(
+		model,
+		"Walls",
+		Vector3.new(footprint.X, height, footprint.Y),
+		centre + Vector3.new(0, height / 2, 0),
+		Enum.Material.Concrete,
+		wallColor
+	)
+	walls:SetAttribute("StructureKind", "Walls")
+
+	-- One glowing band reads as a row of windows from the air.
+	local band = box(
+		model,
+		"Windows",
+		Vector3.new(footprint.X + 0.8, math.clamp(height * 0.16, 1.4, 3), footprint.Y + 0.8),
+		centre + Vector3.new(0, height * 0.58, 0),
+		Enum.Material.Neon,
+		Color3.fromRGB(238, 224, 172)
+	)
+	band.CanCollide = false
+	band:SetAttribute("StructureKind", "WindowBand")
+
+	local door = box(
+		model,
+		"Door",
+		Vector3.new(math.min(4.5, footprint.X * 0.22), math.min(7, height * 0.45), 0.6),
+		centre + Vector3.new(0, math.min(7, height * 0.45) / 2, footprint.Y / 2 + 0.35),
+		Enum.Material.Wood,
+		Color3.fromRGB(84, 60, 44),
+		false
+	)
+	door.CanCollide = false
+
+	-- Two panels leaning on each other form a gable roof.
+	local roofHeight = rng:NextNumber(4, 8)
+	local panelWidth = footprint.X * 0.62
+	local panelDepth = footprint.Y + 4
+	for _, side in { -1, 1 } do
+		local panel = makePart(model, {
+			Name = "Roof",
+			Size = Vector3.new(panelWidth, 1.1, panelDepth),
+			CFrame = CFrame.new(
+				centre
+					+ Vector3.new(
+						side * footprint.X * 0.25,
+						height + roofHeight * 0.45,
+						0
+					)
+			) * CFrame.Angles(0, 0, math.rad(side * 28)),
+			Material = Enum.Material.Slate,
+			Color = roofColor,
+			CanCollide = false,
+		})
+		panel:SetAttribute("Destructible", true)
+		panel:SetAttribute("StructureKind", "Roof")
+	end
+
+	model:SetAttribute("Height", height + roofHeight)
+	model:SetAttribute("Building", true)
+	model:SetAttribute("BuildingKind", "House")
+	model.Parent = parent
+	return model
+end
+
+-- A low office block: a shaft with a few lit bands and a flat crown. Much
+-- cheaper than the downtown towers, so outer blocks can hold many of them.
+local function buildOffice(
+	parent: Instance,
+	centre: Vector3,
+	footprint: Vector2,
+	height: number,
+	rng: Random
+)
+	local model = Instance.new("Model")
+	model.Name = "Office"
+
+	local facade = FACADES[rng:NextInteger(1, #FACADES)]
+	local floors = math.max(2, math.floor(height / 18))
+	local floorHeight = height / floors
+	for floor = 1, floors do
+		local y = (floor - 1) * floorHeight
+		local body = box(
+			model,
+			"Shaft",
+			Vector3.new(footprint.X, floorHeight, footprint.Y),
+			centre + Vector3.new(0, y + floorHeight / 2, 0),
+			facade.BodyMaterial,
+			facade.Body
+		)
+		body:SetAttribute("StructureKind", "Shaft")
+		if facade.BodyMaterial == Enum.Material.Glass then
+			body.Transparency = 0.1
+			body.Reflectance = 0.12
+		end
+
+		if floor < floors then
+			local band = box(
+				model,
+				"WindowBand",
+				Vector3.new(footprint.X + 1.4, 1.8, footprint.Y + 1.4),
+				centre + Vector3.new(0, y + floorHeight, 0),
+				Enum.Material.Concrete,
+				facade.Glow,
+				false
+			)
+			band.CanCollide = false
+			band:SetAttribute("StructureKind", "WindowBand")
+		end
+	end
+
+	local crown = box(
+		model,
+		"Crown",
+		Vector3.new(footprint.X * 0.8, 3.5, footprint.Y * 0.8),
+		centre + Vector3.new(0, height + 1.75, 0),
+		Enum.Material.Metal,
+		facade.Metal
+	)
+	crown:SetAttribute("StructureKind", "Crown")
+
+	model:SetAttribute("Height", height)
+	model:SetAttribute("Building", true)
+	model:SetAttribute("BuildingKind", "Office")
+	model.Parent = parent
+	return model
+end
+
+-- Neighbourhoods fill every cell outside the downtown core: offices in the
+-- first few rings, then houses in the outer streets.
+local function buildNeighborhood(parent: Instance, rng: Random)
+	for gx = -EXTENT, EXTENT do
+		for gz = -EXTENT, EXTENT do
+			if math.abs(gx) <= CORE and math.abs(gz) <= CORE then
+				continue
+			end
+			if rng:NextNumber() > CityConfig.NeighborhoodChance then
+				continue
+			end
+
+			local ring = math.max(math.abs(gx), math.abs(gz)) - CORE
+			local centre = Vector3.new(
+				gx * CELL + rng:NextNumber(-BLOCK * 0.08, BLOCK * 0.08),
+				0,
+				gz * CELL + rng:NextNumber(-BLOCK * 0.08, BLOCK * 0.08)
+			)
+
+			if ring <= CityConfig.OfficeRingDepth then
+				local width = rng:NextNumber(24, 36)
+				local depth = rng:NextNumber(24, 36)
+				buildOffice(
+					parent,
+					centre,
+					Vector2.new(width, depth),
+					rng:NextNumber(CityConfig.OfficeMinHeight, CityConfig.OfficeMaxHeight),
+					rng
+				)
+				if rng:NextNumber() < CityConfig.CompanionChance then
+					buildOffice(
+						parent,
+						centre + Vector3.new(BLOCK * 0.27, 0, BLOCK * 0.12),
+						Vector2.new(rng:NextNumber(16, 24), rng:NextNumber(16, 24)),
+						rng:NextNumber(CityConfig.OfficeMinHeight * 0.6, CityConfig.OfficeMaxHeight * 0.7),
+						rng
+					)
+				end
+			else
+				local houseCount = rng:NextInteger(1, 2)
+				for index = 1, houseCount do
+					local offset
+					if houseCount == 1 then
+						offset = Vector3.new(rng:NextNumber(-10, 10), 0, rng:NextNumber(-10, 10))
+					else
+						offset = if index == 1
+							then Vector3.new(-BLOCK * 0.22, 0, rng:NextNumber(-10, 10))
+							else Vector3.new(BLOCK * 0.22, 0, rng:NextNumber(-10, 10))
+					end
+					buildHouse(
+						parent,
+						centre + offset,
+						Vector2.new(rng:NextNumber(16, 26), rng:NextNumber(16, 26)),
+						rng:NextNumber(CityConfig.HouseMinHeight, CityConfig.HouseMaxHeight),
+						rng
+					)
+				end
+			end
+		end
+	end
+end
+
+-- A dense pine and broadleaf ring beyond the barrier. The forest is scenery:
+-- the barrier is what stops the player reaching it.
+local function buildForest(parent: Instance, rng: Random)
+	local forest = Instance.new("Folder")
+	forest.Name = "Forest"
+	forest.Parent = parent
+
+	local inner = CityConfig.ForestInnerRadius
+	local outer = CityConfig.ForestOuterRadius
+	local spacing = CityConfig.ForestSpacing
+	local kinds: { TreeModels.TreeKind } = { "pine", "pine", "pine", "broadleaf", "maple", "birch" }
+
+	for x = -outer, outer, spacing do
+		for z = -outer, outer, spacing do
+			local radius = math.sqrt(x * x + z * z)
+			if radius < inner or radius > outer then
+				continue
+			end
+			-- Denser at the city edge, thinning toward open country.
+			local edge = (outer - radius) / (outer - inner)
+			local chance = CityConfig.ForestChance * (0.55 + edge * 0.75)
+			if rng:NextNumber() > chance then
+				continue
+			end
+			local base = Vector3.new(
+				x + rng:NextNumber(-spacing * 0.4, spacing * 0.4),
+				1.5,
+				z + rng:NextNumber(-spacing * 0.4, spacing * 0.4)
+			)
+			TreeModels.spawn(forest, base, rng, kinds[rng:NextInteger(1, #kinds)])
+		end
+	end
+end
+
+-- The invisible wall around the city. It runs from the ground well into the
+-- sky so a flight cannot simply climb over it.
+local function buildBarrier(parent: Instance)
+	local boundary = Instance.new("Folder")
+	boundary.Name = "Boundary"
+	boundary.Parent = parent
+
+	local half = CityConfig.BarrierHalfExtent
+	local height = CityConfig.BarrierHeight
+	local sides = {
+		{ size = Vector3.new(half * 2, height, 4), position = Vector3.new(0, height / 2, -half) },
+		{ size = Vector3.new(half * 2, height, 4), position = Vector3.new(0, height / 2, half) },
+		{ size = Vector3.new(4, height, half * 2), position = Vector3.new(-half, height / 2, 0) },
+		{ size = Vector3.new(4, height, half * 2), position = Vector3.new(half, height / 2, 0) },
+	}
+	for _, side in sides do
+		local wall = makePart(boundary, {
+			Name = "Barrier",
+			Size = side.size,
+			Position = side.position,
+			Material = Enum.Material.ForceField,
+			Color = Color3.fromRGB(120, 200, 255),
+			Transparency = 1,
+			CanCollide = true,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+		})
+		wall:SetAttribute("Destructible", false)
+	end
+end
+
 local function scatterTrees(parent: Instance, rng: Random)
 	local treeFolder = Instance.new("Folder")
 	treeFolder.Name = "Trees"
 	treeFolder.Parent = parent
 
-	for gx = -GRID, GRID do
-		for gz = -GRID, GRID do
+	for gx = -EXTENT, EXTENT do
+		for gz = -EXTENT, EXTENT do
 			if (gx == 0 and gz == 0) or (gx == 0 and gz == -2) then
 				continue
 			end
@@ -458,8 +745,8 @@ function CityBuilder.build(parent: Instance)
 	buildBaseplate(cityFolder)
 	buildLaneMarkings(cityFolder)
 
-	for gx = -GRID, GRID do
-		for gz = -GRID, GRID do
+	for gx = -CORE, CORE do
+		for gz = -CORE, CORE do
 			local centre = Vector3.new(gx * CELL, 0, gz * CELL)
 			local isPlaza = gx == 0 and gz == 0
 			local isLandmarkCell = gx == 0 and gz == -2
@@ -474,7 +761,7 @@ function CityBuilder.build(parent: Instance)
 
 			-- Downtown sits at the centre; heights fall off toward the edges.
 			local distance = math.sqrt(gx * gx + gz * gz)
-			local centrality = math.clamp(1 - distance / (GRID + 1.4), 0, 1)
+			local centrality = math.clamp(1 - distance / (CORE + 1.4), 0, 1)
 			local height = 40 + centrality ^ 1.5 * 210 + rng:NextNumber(0, 34)
 
 			-- One main tower, plus a shorter companion on some blocks.
@@ -518,6 +805,10 @@ function CityBuilder.build(parent: Instance)
 
 	buildLandmark(cityFolder)
 	scatterTrees(cityFolder, rng)
+	buildNeighborhood(cityFolder, rng)
+
+	buildBarrier(root)
+	buildForest(root, rng)
 
 	return root
 end

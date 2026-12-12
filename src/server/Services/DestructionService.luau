@@ -39,8 +39,10 @@ local lastSonicBoomAt: { [Player]: number } = {}
 local lastTakeoffBlastAt: { [Player]: number } = {}
 local lastAsteroidAt: { [Player]: number } = {}
 local lastLightningAt: { [Player]: number } = {}
+local lastRealityAt: { [Player]: number } = {}
 -- Barrages currently running. A shared cap keeps a crowd from stacking storms.
 local activeLightning = 0
+local activeReality = 0
 local lastResetAt = 0
 -- Falling rocks. Destroyed on a city reset so an old strike cannot land in
 -- the rebuilt city.
@@ -983,11 +985,13 @@ end
 
 -- The blast reaches past the contact point: nearby buildings inside
 -- LightningBlastRadius take a hit too, nearest first.
-local function lightningHitNearby(center: Vector3, direct: Model?)
+local function lightningHitNearby(center: Vector3, direct: Model?, radius: number?, maxBuildings: number?)
 	local world = cityWorld
 	if not world then
 		return
 	end
+	local reach = radius or DestructionConfig.LightningBlastRadius
+	local limit = maxBuildings or DestructionConfig.LightningMaxSideBuildings
 	local found: { { model: Model, distance: number } } = {}
 	for _, descendant in world:GetDescendants() do
 		if not descendant:IsA("Model") or descendant:GetAttribute("Building") ~= true then
@@ -997,14 +1001,14 @@ local function lightningHitNearby(center: Vector3, direct: Model?)
 			continue
 		end
 		local distance = (descendant:GetBoundingBox().Position - center).Magnitude
-		if distance <= DestructionConfig.LightningBlastRadius then
+		if distance <= reach then
 			table.insert(found, { model = descendant, distance = distance })
 		end
 	end
 	table.sort(found, function(a, b)
 		return a.distance < b.distance
 	end)
-	for index = 1, math.min(#found, DestructionConfig.LightningMaxSideBuildings) do
+	for index = 1, math.min(#found, limit) do
 		lightningBuildingHit(found[index].model, center)
 	end
 end
@@ -1127,6 +1131,125 @@ local function onLightningRequest(player: Player, target: any)
 		activeLightning = math.max(0, activeLightning - 1)
 	end)
 	print(string.format("[Skyline] Lightning barrage called: %d bolts.", count))
+end
+
+local function realityChunks(point: Vector3, normal: Vector3, source: BasePart, count: number, spread: number)
+	local rng = Random.new()
+	local folder = debrisFolder()
+	local up = if math.abs(normal.Y) > 0.9 then Vector3.zAxis else Vector3.yAxis
+	local tangent = normal:Cross(up)
+	if tangent.Magnitude < 0.01 then
+		tangent = normal:Cross(Vector3.xAxis)
+	end
+	tangent = tangent.Unit
+	local bitangent = normal:Cross(tangent).Unit
+	for _ = 1, count do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local radial = tangent * math.cos(angle) + bitangent * math.sin(angle)
+		local offset = radial * spread * rng:NextNumber(0.1, 1)
+		local size = if source:GetAttribute("Ground") == true
+			then randomGroundChunkSize(rng)
+			else randomClusterChunkSize(rng)
+		local chunk = makeChunk(folder, source, size, CFrame.new(point + offset), point, Vector3.new(0, -80, 0), rng)
+		chunk.AssemblyLinearVelocity = radial * rng:NextNumber(45, 105)
+			+ normal * rng:NextNumber(30, 70)
+			+ Vector3.new(0, rng:NextNumber(25, 75), 0)
+	end
+end
+
+local function realityContact(point: Vector3): (Vector3?, Vector3?, BasePart?)
+	local world = cityWorld
+	if not world then
+		return nil, nil, nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { world }
+	params.IgnoreWater = true
+	local origin = Vector3.new(point.X, point.Y + 220, point.Z)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -460, 0), params)
+	if not result then
+		return nil, nil, nil
+	end
+	return result.Position, result.Normal, result.Instance
+end
+
+local function realityImpact(point: Vector3, normal: Vector3, part: BasePart, final: boolean)
+	local surface = if normal.Magnitude > 0.01 then normal.Unit else Vector3.yAxis
+	local model = buildingFor(part)
+	local source = if model then part else (if part:GetAttribute("Ground") == true then part else groundSource)
+	if not source or not source.Parent then
+		return
+	end
+	local radius = if final then DestructionConfig.RealityBreakFinalRadius else DestructionConfig.RealityBreakBlastRadius
+	local scale = if final then DestructionConfig.RealityBreakFinalScale else DestructionConfig.RealityBreakExplosionScale
+	local crater = if final then DestructionConfig.RealityBreakFinalCraterRadius else DestructionConfig.RealityBreakCraterRadius
+	blast(point + surface * 2, radius, scale, Color3.fromRGB(255, 250, 228))
+	craterModel(point, surface, crater, source.Color, DestructionConfig.LightningCraterLifetime)
+	realityChunks(point, surface, source, if final then 50 else 18, crater)
+	if model then
+		lightningBuildingHit(model, point)
+	end
+	lightningHitNearby(
+		point,
+		model,
+		radius,
+		if final then DestructionConfig.RealityBreakFinalMaxBuildings else DestructionConfig.RealityBreakMaxBuildings
+	)
+	Net.fireAll(Net.Events.RealityBreakHit, point, final)
+end
+
+local function onRealityRequest(player: Player, path: any)
+	if typeof(path) ~= "table" then
+		return
+	end
+	local points = {}
+	for _, point in path do
+		if not Validation.isFiniteVector(point) then
+			return
+		end
+		table.insert(points, point)
+	end
+	local count = #points
+	if count < DestructionConfig.RealityBreakMinPoints or count > 10 then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (points[1] - root.Position).Magnitude > 120 then
+		return
+	end
+	if activeReality >= DestructionConfig.RealityBreakMaxActive then
+		return
+	end
+	local now = os.clock()
+	local last = lastRealityAt[player]
+	if last and now - last < DestructionConfig.RealityBreakCooldown then
+		return
+	end
+	lastRealityAt[player] = now
+	activeReality += 1
+	Net.fireClient(player, Net.Events.RealityBreakAccepted)
+	Net.fireAll(Net.Events.RealityBreakIncoming, points, player.UserId)
+	local generation = cityGeneration
+	for index = 2, count do
+		task.delay(0.28 * (index - 2), function()
+			if generation ~= cityGeneration then
+				return
+			end
+			local final = index == count
+			local point, normal, part = realityContact(points[index])
+			if point and normal and part then
+				realityImpact(point, normal, part, final)
+			end
+		end)
+	end
+	task.delay(0.28 * count + 1.5, function()
+		activeReality = math.max(0, activeReality - 1)
+	end)
 end
 
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
@@ -1521,6 +1644,7 @@ local function resetCity(player: Player)
 	table.clear(lastTakeoffBlastAt)
 	table.clear(lastAsteroidAt)
 	table.clear(lastLightningAt)
+	table.clear(lastRealityAt)
 	cityGeneration += 1
 	for _, asteroid in activeAsteroids do
 		if asteroid.Parent then
@@ -1581,6 +1705,7 @@ function DestructionService.init(world: Instance)
 	Net.on(Net.Events.TakeoffBlastRequest, onTakeoffBlastRequest)
 	Net.on(Net.Events.AsteroidRequest, onAsteroidRequest)
 	Net.on(Net.Events.LightningRequest, onLightningRequest)
+	Net.on(Net.Events.RealityBreakRequest, onRealityRequest)
 	Net.on(Net.Events.SonicBoom, onSonicBoom)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
@@ -1590,6 +1715,7 @@ function DestructionService.init(world: Instance)
 		lastTakeoffBlastAt[player] = nil
 		lastAsteroidAt[player] = nil
 		lastLightningAt[player] = nil
+		lastRealityAt[player] = nil
 	end)
 
 	-- Touched can be skipped at very high speed, so the same ground crash is

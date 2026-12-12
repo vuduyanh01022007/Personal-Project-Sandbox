@@ -31,6 +31,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FlightConfig = require(Shared:WaitForChild("Config"):WaitForChild("FlightConfig"))
 local DestructionConfig = require(Shared:WaitForChild("Config"):WaitForChild("DestructionConfig"))
+local CityConfig = require(Shared:WaitForChild("Config"):WaitForChild("CityConfig"))
 local FlightMath = require(Shared:WaitForChild("Utils"):WaitForChild("FlightMath"))
 local BodyMath = require(Shared:WaitForChild("Utils"):WaitForChild("BodyMath"))
 local BodyPoses = require(Shared:WaitForChild("Config"):WaitForChild("BodyPoses"))
@@ -38,6 +39,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local FlightBody = require(script.Parent:WaitForChild("FlightBody"))
 local FlightVfx = require(script.Parent:WaitForChild("FlightVfx"))
 local StormSky = require(script.Parent:WaitForChild("StormSky"))
+local RealityBreak = require(script.Parent:WaitForChild("RealityBreak"))
 
 local FlightController = {}
 
@@ -90,6 +92,16 @@ local lightningCooldown = 0
 local lightningPending = false
 -- Successful lightning casts this session, shown in the HUD skill counter.
 local lightningCasts = 0
+-- X skill: reality break. Local cooldown, debounce, cast count and the active
+-- movement state.
+local realityCooldown = 0
+local realityPending = false
+local realityCasts = 0
+local realityActive = false
+local realityPath: { Vector3 } = {}
+local realitySegment = 1
+local realitySegmentTime = 0
+local realityFinished = false
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -162,6 +174,7 @@ local notchMarker: Frame? = nil
 local stagePips: { Frame } = {}
 local skillLabel: TextLabel? = nil
 local lightningLabel: TextLabel? = nil
+local realityLabel: TextLabel? = nil
 local boomLabel: TextLabel? = nil
 
 local function buildHud()
@@ -333,7 +346,7 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK"
 	prompt.Parent = gui
 
 	-- Standalone message line: toasts stay visible outside flight, above the
@@ -389,6 +402,19 @@ local function buildHud()
 	end
 	lightning.Parent = gui
 	lightningLabel = lightning
+
+	-- The reality break gets a third row.
+	local reality = skill:Clone()
+	reality.Name = "RealityCounter"
+	reality.Position = UDim2.new(1, -18, 0, 100)
+	reality.Text = "X  REALITY BREAK      0 CASTS  ·  READY"
+	reality.TextColor3 = Color3.fromRGB(255, 236, 160)
+	local realityStroke = reality:FindFirstChildOfClass("UIStroke")
+	if realityStroke then
+		realityStroke.Color = Color3.fromRGB(255, 236, 160)
+	end
+	reality.Parent = gui
+	realityLabel = reality
 
 	-- Reset lives in the top-right corner, clear of the flight card and the
 	-- Roblox menu. R does the same thing for keyboard players.
@@ -534,6 +560,20 @@ local function updateSkillHud()
 	else
 		lightningLabel.Text = string.format("C  LIGHTNING      %s  ·  READY", bolts)
 		lightningLabel.TextColor3 = CYAN
+	end
+	if not realityLabel then
+		return
+	end
+	local breaks = if realityCasts == 1 then "1 BREAK" else string.format("%d BREAKS", realityCasts)
+	if realityActive then
+		realityLabel.Text = "X  REALITY BREAK      ACTIVE"
+		realityLabel.TextColor3 = Color3.fromRGB(255, 236, 160)
+	elseif realityCooldown > 0 then
+		realityLabel.Text = string.format("X  REALITY BREAK      %s  ·  %.1fs", breaks, realityCooldown)
+		realityLabel.TextColor3 = MUTED
+	else
+		realityLabel.Text = string.format("X  REALITY BREAK      %s  ·  READY", breaks)
+		realityLabel.TextColor3 = Color3.fromRGB(255, 236, 160)
 	end
 end
 
@@ -801,6 +841,9 @@ local function stopFlight(landed: boolean)
 	jumpCrouchPose = 0
 	takeoffHoldTime = 0
 	jumpBoostTime = 0
+	realityActive = false
+	realityPath = {}
+	RealityBreak.stop()
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -1177,6 +1220,30 @@ local function updateFlight(dt: number)
 	end
 
 	flightTime += dt
+
+	-- Reality break drives the body itself: a hard zigzag through the path the
+	-- server accepted. Normal steering, speed and landing are skipped.
+	if realityActive then
+		if #realityPath >= 2 and realitySegment < #realityPath then
+			local from = realityPath[realitySegment]
+			local to = realityPath[realitySegment + 1]
+			local delta = to - from
+			local length = math.max(delta.Magnitude, 1)
+			realitySegmentTime += dt
+			local t = math.clamp(realitySegmentTime * DestructionConfig.RealityBreakSpeed / length, 0, 1)
+			root.CFrame = CFrame.lookAt(from:Lerp(to, t), to)
+			root.AssemblyLinearVelocity = delta.Unit * DestructionConfig.RealityBreakSpeed
+			if t >= 1 then
+				realitySegment += 1
+				realitySegmentTime = 0
+			end
+		else
+			realityFinished = true
+		end
+		camera.FieldOfView = FlightMath.approach(camera.FieldOfView, targetFov() + 14, 18, dt)
+		updateHud()
+		return
+	end
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
 	-- The planted crouch holds until takeoffHoldTime runs out, then the body
@@ -1600,6 +1667,48 @@ local function requestLightning()
 	Net.fireServer(Net.Events.LightningRequest, target)
 end
 
+-- X skill: pinball across the city. Build a zigzag path from the caster's
+-- position, ask the server to run it, and let the server own the damage.
+local function requestRealityBreak()
+	if realityCooldown > 0 or realityPending or realityActive or not root then
+		return
+	end
+	realityPending = true
+	task.delay(2, function()
+		realityPending = false
+	end)
+
+	local rng = Random.new()
+	local points: { Vector3 } = { root.Position }
+	local count = rng:NextInteger(
+		DestructionConfig.RealityBreakMinPoints,
+		DestructionConfig.RealityBreakMaxPoints
+	)
+	local look = camera.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	if flat.Magnitude < 0.01 then
+		flat = Vector3.new(0, 0, -1)
+	end
+	flat = flat.Unit
+	local side = Vector3.new(-flat.Z, 0, flat.X)
+	local lateral = if rng:NextNumber() < 0.5 then -1 else 1
+	local step = 260
+	local height = math.clamp(root.Position.Y + 40, 70, 240)
+	for index = 2, count do
+		lateral = -lateral
+		local along = flat * (step * (index - 1))
+		local across = side * (lateral * step * 0.9)
+		local point = root.Position + along + across
+		local last = index == count
+		points[index] = Vector3.new(
+			math.clamp(point.X, -2800, 2800),
+			if last then 30 else height,
+			math.clamp(point.Z, -2800, 2800)
+		)
+	end
+	Net.fireServer(Net.Events.RealityBreakRequest, points)
+end
+
 function FlightController.start()
 	buildHud()
 
@@ -1620,6 +1729,8 @@ function FlightController.start()
 			requestAsteroid()
 		elseif input.KeyCode == Enum.KeyCode.C then
 			requestLightning()
+		elseif input.KeyCode == Enum.KeyCode.X then
+			requestRealityBreak()
 		elseif input.KeyCode == Enum.KeyCode.R then
 			Net.fireServer(Net.Events.ResetCityRequest)
 		end
@@ -1637,6 +1748,7 @@ function FlightController.start()
 		boomCooldown = math.max(0, boomCooldown - dt)
 		asteroidCooldown = math.max(0, asteroidCooldown - dt)
 		lightningCooldown = math.max(0, lightningCooldown - dt)
+		realityCooldown = math.max(0, realityCooldown - dt)
 		crashShake = math.max(0, crashShake - dt * 2.8)
 		updateSkillHud()
 		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
@@ -1860,6 +1972,41 @@ function FlightController.start()
 		lightningCasts += 1
 	end)
 
+	Net.on(Net.Events.RealityBreakAccepted, function()
+		realityPending = false
+		realityCooldown = DestructionConfig.RealityBreakCooldown
+		realityCasts += 1
+	end)
+
+	Net.on(Net.Events.RealityBreakIncoming, function(path: { Vector3 }, _caster: number)
+		if typeof(path) ~= "table" or #path < 2 then
+			return
+		end
+		realityPath = path
+		realitySegment = 1
+		realitySegmentTime = 0
+		realityFinished = false
+		realityActive = true
+		RealityBreak.start(#path * 0.45 + 0.6)
+		if flying then
+			crashShake = math.max(crashShake, 1.2)
+		end
+	end)
+
+	Net.on(Net.Events.RealityBreakHit, function(position: Vector3, final: boolean?)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		local distance = if root then (root.Position - position).Magnitude else 999
+		local shake = if final then 8 else math.clamp(2.4 - distance / 220, 0.4, 2.4)
+		crashShake = math.max(crashShake, shake)
+		if final then
+			FlightVfx.lightBurst(position, DestructionConfig.RealityBreakFinalRadius, FlightConfig.Vfx)
+			realityActive = false
+			RealityBreak.stop()
+		end
+	end)
+
 	Net.on(Net.Events.CityReset, function()
 		stopFlight(false)
 		landingShake = nil
@@ -1873,6 +2020,11 @@ function FlightController.start()
 		asteroidPending = false
 		lightningCooldown = 0
 		lightningPending = false
+		realityCooldown = 0
+		realityPending = false
+		realityActive = false
+		realityPath = {}
+		RealityBreak.stop()
 		StormSky.reset()
 	end)
 

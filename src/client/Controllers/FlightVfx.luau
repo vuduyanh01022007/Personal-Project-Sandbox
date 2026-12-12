@@ -1542,4 +1542,67 @@ function FlightVfx.attach(character: Model, rootPart: BasePart, config: Config):
 	}
 end
 
+-- The final light explosion: a white-gold shell that blooms past the buildings
+-- and a point light that lights the whole neighbourhood.
+function FlightVfx.lightBurst(position: Vector3, radius: number, config: Config)
+	local size = math.max(radius, 40) * 2
+	local shell = makePart(workspace, "LightBurst", Vector3.new(12, 12, 12))
+	shell.Shape = Enum.PartType.Ball
+	shell.Material = Enum.Material.Neon
+	shell.Color = Color3.fromRGB(255, 252, 236)
+	shell.Transparency = 0.05
+	shell.CanCollide = false
+	shell.CanQuery = false
+	shell.CanTouch = false
+	shell.Anchored = true
+	shell.CFrame = CFrame.new(position)
+	shell.TopSurface = Enum.SurfaceType.Smooth
+	shell.BottomSurface = Enum.SurfaceType.Smooth
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 248, 214)
+	light.Brightness = 22
+	light.Range = math.max(radius * 1.6, 200)
+	light.Parent = shell
+
+	TweenService:Create(shell, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(size, size, size),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(light, TweenInfo.new(0.7), {
+		Brightness = 0,
+		Range = 0,
+	}):Play()
+	Debris:AddItem(shell, 0.9)
+
+	local flash = makePart(workspace, "LightBurstFlash", Vector3.new(2, 2, 2))
+	flash.Material = Enum.Material.Neon
+	flash.Color = Color3.fromRGB(255, 255, 255)
+	flash.Transparency = 0
+	flash.CanCollide = false
+	flash.CanQuery = false
+	flash.Anchored = true
+	flash.CFrame = CFrame.new(position)
+	TweenService:Create(flash, TweenInfo.new(0.22), { Transparency = 1, Size = Vector3.new(40, 40, 40) }):Play()
+	Debris:AddItem(flash, 0.3)
+
+	for _ = 1, 3 do
+		local ring = makePart(workspace, "LightBurstRing", Vector3.new(8, 1, 8))
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Material = Enum.Material.Neon
+		ring.Color = Color3.fromRGB(255, 250, 228)
+		ring.Transparency = 0.15
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.Anchored = true
+		ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.pi / 2)
+		local target = math.max(radius, 40) * 1.2
+		TweenService:Create(ring, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(target, 1, target),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(ring, 0.75)
+	end
+end
+
 return FlightVfx

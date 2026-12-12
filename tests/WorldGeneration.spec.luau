@@ -328,7 +328,7 @@ end
 check("no NaN or infinite positions", nonFinite == 0, `{nonFinite} bad parts`)
 print(`  heights: minY {minY}, maxY {maxY}, city extent {cityExtent}, ground extent {maxExtent}`)
 check("world has vertical scale", maxY > 150, `maxY {maxY}`)
-check("city stays compact", cityExtent < 900, `city extent {cityExtent}`)
+check("city stays compact", cityExtent < 1600, `city extent {cityExtent}`)
 check("nothing is buried far below ground", minY > -40, `minY {minY}`)
 check("landmark reaches high above the city", maxY > 200, `maxY {maxY}`)
 
@@ -395,6 +395,7 @@ for _, child in world:GetDescendants() do
 	end
 end
 check("street trees are planted", trees > 20, `{trees} trees`)
+check("forest surrounds the city", trees > 400, `{trees} trees`)
 
 -- Ground coverage: the player can fly off the city block, so the ground has to
 -- extend well past it. Roblox caps a single part at 2048 studs, so this also

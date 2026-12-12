@@ -174,13 +174,13 @@ DestructionConfig.AsteroidMaxCraterRadius = 160
 -- C skill: a barrage of lightning bolts. Each bolt falls from above the target
 -- area, connects with whatever is under it, and detonates on contact. The sky
 -- turns deep blue and heavy with clouds for the duration.
-DestructionConfig.LightningCooldown = 14
+DestructionConfig.LightningCooldown = 12
 DestructionConfig.LightningMaxTargetDistance = 1600
 -- How many bolts and how long the barrage takes to rake the area.
-DestructionConfig.LightningBarrageMin = 7
-DestructionConfig.LightningBarrageMax = 10
+DestructionConfig.LightningBarrageMin = 10
+DestructionConfig.LightningBarrageMax = 14
 DestructionConfig.LightningBarrageRadius = 140
-DestructionConfig.LightningBarrageDuration = 2.4
+DestructionConfig.LightningBarrageDuration = 1.2
 -- The sky has already darkened by the time the first bolt lands.
 DestructionConfig.LightningTelegraphTime = 1.1
 -- The blue sky holds this long after the last bolt before it clears.
@@ -195,5 +195,23 @@ DestructionConfig.LightningCraterLifetime = 45
 DestructionConfig.LightningDebrisCount = 28
 -- A bolt also registers on the nearest buildings inside its blast.
 DestructionConfig.LightningMaxSideBuildings = 3
+
+-- X skill: reality break. The caster pinballs across the city in a zigzag,
+-- exploding at every corner and ending in a wide light blast.
+DestructionConfig.RealityBreakCooldown = 18
+DestructionConfig.RealityBreakSpeed = 520
+DestructionConfig.RealityBreakMinPoints = 5
+DestructionConfig.RealityBreakMaxPoints = 7
+DestructionConfig.RealityBreakMaxDistance = 2400
+DestructionConfig.RealityBreakBlastRadius = 70
+DestructionConfig.RealityBreakFinalRadius = 430
+DestructionConfig.RealityBreakExplosionScale = 3.2
+DestructionConfig.RealityBreakFinalScale = 10
+DestructionConfig.RealityBreakCraterRadius = 28
+DestructionConfig.RealityBreakFinalCraterRadius = 150
+DestructionConfig.RealityBreakMaxBuildings = 18
+DestructionConfig.RealityBreakFinalMaxBuildings = 30
+DestructionConfig.RealityBreakInvertDuration = 1.6
+DestructionConfig.RealityBreakMaxActive = 1
 
 return DestructionConfig

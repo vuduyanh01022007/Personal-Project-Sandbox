@@ -19,6 +19,8 @@ local EVENTS: { [string]: string } = {
 	GroundCrashRequest = "GroundCrashRequest",
 	-- Client -> server: the player jumped into flight with F.
 	TakeoffBlastRequest = "TakeoffBlastRequest",
+	-- Client -> server: the X skill, with the zigzag path to fly and slam.
+	RealityBreakRequest = "RealityBreakRequest",
 	-- Client -> server: the V skill, with the point to drop the asteroid on.
 	AsteroidRequest = "AsteroidRequest",
 	-- Client -> server: the C skill, with the point to focus the storm on.
@@ -47,6 +49,10 @@ local EVENTS: { [string]: string } = {
 	AsteroidIncoming = "AsteroidIncoming",
 	-- A lightning barrage is about to rake the area; the sky turns deep blue.
 	LightningIncoming = "LightningIncoming",
+	-- The X skill was accepted; clients invert and play the light show.
+	RealityBreakAccepted = "RealityBreakAccepted",
+	RealityBreakIncoming = "RealityBreakIncoming",
+	RealityBreakHit = "RealityBreakHit",
 	-- One bolt connected with an object. Clients draw the bolt and the blast.
 	LightningStrike = "LightningStrike",
 	-- The city was rebuilt; clients stop flight and let the server reposition.
