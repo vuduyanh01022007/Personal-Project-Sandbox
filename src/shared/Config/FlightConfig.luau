@@ -251,6 +251,14 @@ FlightConfig.Vfx = {
 	MeteorCallFadeIn = 0.5,
 	MeteorCallHold = 1.3,
 	MeteorCallFadeOut = 1.4,
+	-- Reality break audio: the explosion sample dragged far down and filtered
+	-- to a sub-bass swell. The final hit is heavier and even lower.
+	RealityBassSoundId = "rbxassetid://9118617342",
+	RealityBassVolume = 6.5,
+	RealityBassSpeed = 0.22,
+	RealitySubSpeed = 0.1,
+	RealityFinalVolume = 8.5,
+	RealityFinalSpeed = 0.14,
 	-- The C lightning barrage. Bolts are jagged neon paths that fall from the
 	-- cloud layer, flash, and leave a short-lived mark on the ground.
 	LightningBoltHeight = 900,

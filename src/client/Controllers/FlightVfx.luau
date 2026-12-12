@@ -128,6 +128,14 @@ export type Config = {
 	MeteorCallFadeIn: number,
 	MeteorCallHold: number,
 	MeteorCallFadeOut: number,
+	-- Reality break: an all-bass cue built from the heavy impact sample,
+	-- pitched far down and filtered so only the sub survives.
+	RealityBassSoundId: string,
+	RealityBassVolume: number,
+	RealityBassSpeed: number,
+	RealitySubSpeed: number,
+	RealityFinalVolume: number,
+	RealityFinalSpeed: number,
 	LightningBoltHeight: number,
 	LightningBoltSegments: number,
 	LightningBoltWidth: number,
@@ -1603,6 +1611,47 @@ function FlightVfx.lightBurst(position: Vector3, radius: number, config: Config)
 		}):Play()
 		Debris:AddItem(ring, 0.75)
 	end
+end
+
+function FlightVfx.realityBass(position: Vector3, final: boolean, config: Config)
+	local host = makePart(workspace, "RealityBass", Vector3.new(0.1, 0.1, 0.1))
+	local group = getMeteorGroup()
+
+	local function layer(speed: number, volume: number, heavy: boolean)
+		local sound = Instance.new("Sound")
+		sound.SoundId = config.RealityBassSoundId
+		sound.Volume = math.clamp(volume, 0, 10)
+		sound.PlaybackSpeed = speed
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = 30
+		sound.RollOffMaxDistance = 1800
+		sound.SoundGroup = group
+
+		-- Strip the mids and highs and push the lows hard, so the cue lands as
+		-- a sub-bass thump rather than a normal explosion.
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.LowGain = if heavy then 14 else 9
+		eq.MidGain = if heavy then -28 else -18
+		eq.HighGain = if heavy then -80 else -48
+		eq.Parent = sound
+
+		sound.Parent = host
+		sound:Play()
+		-- Fade the sub out so the slow playback does not turn into a drone.
+		local fadeTime = if heavy then 4.2 else 2.4
+		TweenService:Create(sound, TweenInfo.new(fadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Volume = 0,
+		}):Play()
+		Debris:AddItem(sound, fadeTime + 0.4)
+	end
+
+	layer(config.RealityBassSpeed, config.RealityBassVolume, false)
+	layer(config.RealitySubSpeed, config.RealityBassVolume * 0.85, true)
+	if final then
+		layer(config.RealityFinalSpeed, config.RealityFinalVolume, true)
+	end
+
+	Debris:AddItem(host, 14)
 end
 
 function FlightVfx.realityAfterimage(position: Vector3, previous: Vector3?, config: Config)

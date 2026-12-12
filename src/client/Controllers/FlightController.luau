@@ -2043,6 +2043,7 @@ function FlightController.start()
 		realityActive = true
 		if root then
 			FlightVfx.realityRing(root.Position + camera.CFrame.LookVector * 18)
+			FlightVfx.realityBass(root.Position, false, FlightConfig.Vfx)
 		end
 		RealityBreak.start(#path * DestructionConfig.RealityBreakInterval + 0.6)
 		if flying then
@@ -2059,6 +2060,7 @@ function FlightController.start()
 		crashShake = math.max(crashShake, shake)
 		if final then
 			FlightVfx.lightBurst(position, DestructionConfig.RealityBreakFinalRadius, FlightConfig.Vfx)
+			FlightVfx.realityBass(position, true, FlightConfig.Vfx)
 			realityActive = false
 			RealityBreak.stop()
 		end

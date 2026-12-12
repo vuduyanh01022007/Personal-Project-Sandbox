@@ -61,6 +61,8 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   a blast while the colour inversion sweeps in from an expanding ring. The last
   hit returns the body to its start and opens a massive light explosion that
   flattens buildings across a wide area. The colours ease back after the run.
+  Every snap also drops a sub-bass cue built from the impact sample pitched far
+  down and stripped to its lows; the final hit is heavier and lower still.
   The HUD shows a skill counter and cooldown.
 - **City and forest.** The skyline now spreads through a ring of neighbourhoods
   of mixed houses, offices and low blocks, all at random heights, then gives way
