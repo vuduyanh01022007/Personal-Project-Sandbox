@@ -175,11 +175,11 @@ DestructionConfig.AsteroidMaxCraterRadius = 160
 -- area, connects with whatever is under it, and detonates on contact. The sky
 -- turns deep blue and heavy with clouds for the duration.
 DestructionConfig.LightningCooldown = 12
-DestructionConfig.LightningMaxTargetDistance = 1600
+DestructionConfig.LightningMaxTargetDistance = 2400
 -- How many bolts and how long the barrage takes to rake the area.
 DestructionConfig.LightningBarrageMin = 10
 DestructionConfig.LightningBarrageMax = 14
-DestructionConfig.LightningBarrageRadius = 140
+DestructionConfig.LightningBarrageRadius = 220
 DestructionConfig.LightningBarrageDuration = 1.2
 -- The sky has already darkened by the time the first bolt lands.
 DestructionConfig.LightningTelegraphTime = 1.1
@@ -188,13 +188,13 @@ DestructionConfig.LightningSkyLinger = 4
 DestructionConfig.LightningMaxActive = 2
 -- Bolts are raycast down from this height so they always fall from the sky.
 DestructionConfig.LightningStrikeHeight = 520
-DestructionConfig.LightningBlastRadius = 46
+DestructionConfig.LightningBlastRadius = 72
 DestructionConfig.LightningExplosionScale = 3.2
-DestructionConfig.LightningCraterRadius = 24
+DestructionConfig.LightningCraterRadius = 38
 DestructionConfig.LightningCraterLifetime = 45
-DestructionConfig.LightningDebrisCount = 28
+DestructionConfig.LightningDebrisCount = 40
 -- A bolt also registers on the nearest buildings inside its blast.
-DestructionConfig.LightningMaxSideBuildings = 3
+DestructionConfig.LightningMaxSideBuildings = 5
 
 -- X skill: reality break. The caster pinballs across the city in a zigzag,
 -- exploding at every corner and ending in a wide light blast.
