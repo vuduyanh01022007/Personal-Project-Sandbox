@@ -27,6 +27,7 @@
 
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local FlightVfx = {}
@@ -110,6 +111,16 @@ export type Config = {
 	ExplosionSoundId: string,
 	ExplosionWhooshId: string,
 	ExplosionSoundVolume: number,
+	ExplosionSubVolume: number,
+	ExplosionSubSpeed: number,
+	ExplosionPunchVolume: number,
+	ExplosionCrackVolume: number,
+	ExplosionWhooshVolume: number,
+	ExplosionRolloffMin: number,
+	ExplosionRolloffMax: number,
+	ExplosionTailDelay: number,
+	ExplosionTailSpeed: number,
+	ExplosionTailVolume: number,
 	ExplosionFireCount: number,
 	ExplosionSmokeCount: number,
 	ExplosionSparkCount: number,
@@ -290,28 +301,106 @@ local function shockFront(
 	end)
 end
 
-local function playExplosionSound(position: Vector3, scale: number, config: Config)
+-- Explosions stack several copies of the same sample, so a compressor and a
+-- low shelf glue them into one loud hit instead of a thin, clipped pile.
+local explosionGroup: SoundGroup? = nil
+
+local function getExplosionGroup(): SoundGroup
+	if explosionGroup and explosionGroup.Parent then
+		return explosionGroup
+	end
+	local existing = SoundService:FindFirstChild("ExplosionMaster")
+	if existing and existing:IsA("SoundGroup") then
+		explosionGroup = existing
+		return existing
+	end
+
+	local group = Instance.new("SoundGroup")
+	group.Name = "ExplosionMaster"
+	group.Volume = 1.25
+
+	local compressor = Instance.new("CompressorSoundEffect")
+	compressor.Threshold = -12
+	compressor.Ratio = 3
+	compressor.Attack = 0.004
+	compressor.Release = 0.2
+	compressor.GainMakeup = 2
+	compressor.Parent = group
+
+	local equalizer = Instance.new("EqualizerSoundEffect")
+	equalizer.LowGain = 5
+	equalizer.MidGain = 0
+	equalizer.HighGain = -2
+	equalizer.Parent = group
+
+	group.Parent = SoundService
+	explosionGroup = group
+	return group
+end
+
+local function playExplosionSound(position: Vector3, scale: number, kind: string, config: Config)
 	local host = makePart(workspace, "ExplosionSound", Vector3.new(0.1, 0.1, 0.1))
 	host.CFrame = CFrame.new(position)
-	local function layer(id: string, volume: number, speed: number)
+	local group = getExplosionGroup()
+
+	local function layer(id: string, volume: number, speed: number, lowShelf: number?): Sound?
 		if id == "" then
-			return
+			return nil
 		end
 		local sound = Instance.new("Sound")
 		sound.SoundId = id
-		sound.Volume = volume * scale
+		-- A big hit can ask for more than the engine plays; clamp so the mix
+		-- stays controlled and the compressor does the loudness work.
+		sound.Volume = math.clamp(volume * scale, 0, 10)
 		sound.PlaybackSpeed = speed
 		sound.RollOffMode = Enum.RollOffMode.InverseTapered
-		sound.RollOffMinDistance = 25
-		sound.RollOffMaxDistance = 700
+		sound.RollOffMinDistance = config.ExplosionRolloffMin
+		sound.RollOffMaxDistance = config.ExplosionRolloffMax
+		sound.SoundGroup = group
 		sound.Parent = host
+		if lowShelf then
+			-- Pitched-down copies keep too much of the original's crack; cut
+			-- the highs so the layer reads as weight, not slow motion.
+			local filter = Instance.new("EqualizerSoundEffect")
+			filter.LowGain = lowShelf
+			filter.MidGain = -3
+			filter.HighGain = -24
+			filter.Parent = sound
+		end
 		sound:Play()
+		return sound
 	end
+
+	-- Full body, deep sub, mid punch, short crack, then the air whoosh.
 	layer(config.ExplosionSoundId, config.ExplosionSoundVolume, 0.72)
-	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * 1.2, 0.48)
-	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * 0.45, 1.35)
-	layer(config.ExplosionWhooshId, config.ExplosionSoundVolume * 0.6, 0.8)
-	Debris:AddItem(host, 6)
+	layer(
+		config.ExplosionSoundId,
+		config.ExplosionSoundVolume * config.ExplosionSubVolume,
+		config.ExplosionSubSpeed,
+		10
+	)
+	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * config.ExplosionPunchVolume, 0.95)
+	layer(config.ExplosionSoundId, config.ExplosionSoundVolume * config.ExplosionCrackVolume, 1.65)
+	layer(config.ExplosionWhooshId, config.ExplosionSoundVolume * config.ExplosionWhooshVolume, 0.8)
+
+	-- The biggest hits roll on after the first crack: a slow, low aftershock
+	-- that makes a strike feel like it has mass.
+	local big = kind == "enhanced" or kind == "asteroid"
+	if big then
+		task.delay(config.ExplosionTailDelay, function()
+			if host.Parent == nil then
+				return
+			end
+			layer(
+				config.ExplosionSoundId,
+				config.ExplosionSoundVolume * config.ExplosionTailVolume,
+				config.ExplosionTailSpeed,
+				12
+			)
+		end)
+	end
+
+	Debris:AddItem(host, if big then 10 else 6)
 end
 
 local function sonicBoomFire(config: Config, rootPart: BasePart, direction: Vector3, stage: number, enhanced: boolean)
@@ -386,7 +475,7 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 		-- A sky asteroid is the biggest effect in the game.
 		scale *= 3.2
 	end
-	playExplosionSound(position, scale, config)
+	playExplosionSound(position, scale, kind, config)
 
 	local flash = makePart(workspace, "ExplosionFlash", Vector3.new(1, 1, 1))
 	flash.CFrame = CFrame.new(position)

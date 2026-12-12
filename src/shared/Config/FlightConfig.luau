@@ -223,7 +223,22 @@ FlightConfig.Vfx = {
 	-- Layered under the main hit at a higher pitch. Same asset keeps both
 	-- layers on a sound the place is allowed to use.
 	ExplosionWhooshId = "rbxassetid://9118617342",
-	ExplosionSoundVolume = 3.5,
+	-- The main hit plus a deep sub layer, a mid punch, a short crack and a
+	-- whoosh. Volumes are relative to this base; the layer volumes are clamped
+	-- so a huge hit stays loud without turning into noise.
+	ExplosionSoundVolume = 4.5,
+	ExplosionSubVolume = 1.25,
+	ExplosionSubSpeed = 0.38,
+	ExplosionPunchVolume = 0.55,
+	ExplosionCrackVolume = 0.25,
+	ExplosionWhooshVolume = 0.55,
+	-- Near explosions hold full volume further out, and distant ones carry.
+	ExplosionRolloffMin = 60,
+	ExplosionRolloffMax = 1800,
+	-- Enhanced booms and asteroid strikes get a delayed rolling aftershock.
+	ExplosionTailDelay = 0.22,
+	ExplosionTailSpeed = 0.3,
+	ExplosionTailVolume = 0.85,
 	ExplosionFireCount = 80,
 	ExplosionSmokeCount = 28,
 	ExplosionSparkCount = 90,
