@@ -121,6 +121,13 @@ export type Config = {
 	ExplosionTailDelay: number,
 	ExplosionTailSpeed: number,
 	ExplosionTailVolume: number,
+	MeteorCallSoundId: string,
+	MeteorCallShimmerId: string,
+	MeteorCallVolume: number,
+	MeteorCallShimmerVolume: number,
+	MeteorCallFadeIn: number,
+	MeteorCallHold: number,
+	MeteorCallFadeOut: number,
 	ExplosionFireCount: number,
 	ExplosionSmokeCount: number,
 	ExplosionSparkCount: number,
@@ -552,6 +559,139 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 		Transparency = 1,
 	}):Play()
 	Debris:AddItem(ring, 0.6)
+end
+
+-- The meteor call is a global choir swell rather than a positional sound: the
+-- sky itself is answering, so every player hears it at the same strength.
+local meteorGroup: SoundGroup? = nil
+local meteorCallEndsAt = 0
+
+local function getMeteorGroup(): SoundGroup
+	if meteorGroup and meteorGroup.Parent then
+		return meteorGroup
+	end
+	local existing = SoundService:FindFirstChild("MeteorCallMaster")
+	if existing and existing:IsA("SoundGroup") then
+		meteorGroup = existing
+		return existing
+	end
+
+	local group = Instance.new("SoundGroup")
+	group.Name = "MeteorCallMaster"
+	group.Volume = 1
+
+	-- A long cathedral tail and an airy top make the choir feel huge.
+	local reverb = Instance.new("ReverbSoundEffect")
+	reverb.DecayTime = 7
+	reverb.Density = 0.92
+	reverb.Diffusion = 1
+	reverb.DryLevel = -6
+	reverb.WetLevel = -2
+	reverb.Parent = group
+
+	local equalizer = Instance.new("EqualizerSoundEffect")
+	equalizer.LowGain = -2
+	equalizer.MidGain = 1
+	equalizer.HighGain = 4
+	equalizer.Parent = group
+
+	group.Parent = SoundService
+	meteorGroup = group
+	return group
+end
+
+local function meteorVoice(
+	id: string,
+	volume: number,
+	speed: number,
+	riseTo: number?,
+	fadeIn: number,
+	hold: number,
+	fadeOut: number,
+	group: SoundGroup
+)
+	if id == "" then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.SoundId = id
+	sound.Volume = 0
+	sound.PlaybackSpeed = speed
+	sound.SoundGroup = group
+	sound.Parent = SoundService
+	sound:Play()
+
+	TweenService:Create(sound, TweenInfo.new(fadeIn, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+		Volume = volume,
+	}):Play()
+	if riseTo then
+		-- The shimmer climbs while the rock falls, so the call keeps rising.
+		TweenService:Create(sound, TweenInfo.new(fadeIn + hold, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			PlaybackSpeed = riseTo,
+		}):Play()
+	end
+
+	task.delay(fadeIn + hold, function()
+		if sound.Parent == nil then
+			return
+		end
+		local fade = TweenService:Create(sound, TweenInfo.new(fadeOut, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+			Volume = 0,
+		})
+		fade:Play()
+		fade.Completed:Connect(function()
+			sound:Destroy()
+		end)
+	end)
+end
+
+function FlightVfx.asteroidCall(size: number, config: Config)
+	-- One call at a time; a second cast while the choir is still ringing would
+	-- stack voices into a mush.
+	local now = os.clock()
+	local length = config.MeteorCallFadeIn + config.MeteorCallHold + config.MeteorCallFadeOut
+	if now < meteorCallEndsAt then
+		return
+	end
+	meteorCallEndsAt = now + length
+
+	local group = getMeteorGroup()
+	local sizeScale = math.clamp(size / 40, 0.85, 1.3)
+	local volume = config.MeteorCallVolume * sizeScale
+
+	-- A pair of high, airy voices that rise through the fall: sparks
+	-- gathering in the dark before the blast. The choir pad sits far below
+	-- them as a whisper of body only.
+	meteorVoice(
+		config.MeteorCallShimmerId,
+		volume,
+		1.15,
+		1.6,
+		config.MeteorCallFadeIn,
+		config.MeteorCallHold,
+		config.MeteorCallFadeOut,
+		group
+	)
+	meteorVoice(
+		config.MeteorCallShimmerId,
+		volume * config.MeteorCallShimmerVolume,
+		1.18,
+		1.55,
+		config.MeteorCallFadeIn + 0.25,
+		config.MeteorCallHold,
+		config.MeteorCallFadeOut + 0.1,
+		group
+	)
+	meteorVoice(
+		config.MeteorCallSoundId,
+		volume * 0.3,
+		0.9,
+		nil,
+		config.MeteorCallFadeIn + 0.3,
+		config.MeteorCallHold,
+		config.MeteorCallFadeOut,
+		group
+	)
 end
 
 -- The warning spark: a bright point high above the target and a thin pillar

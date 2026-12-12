@@ -239,6 +239,15 @@ FlightConfig.Vfx = {
 	ExplosionTailDelay = 0.22,
 	ExplosionTailSpeed = 0.3,
 	ExplosionTailVolume = 0.85,
+	-- The meteor call is a quiet sparkle in the dark sky, not a fanfare: high
+	-- voices gather and rise just before the impact takes over.
+	MeteorCallSoundId = "rbxassetid://9114791989",
+	MeteorCallShimmerId = "rbxassetid://9125601556",
+	MeteorCallVolume = 0.9,
+	MeteorCallShimmerVolume = 0.45,
+	MeteorCallFadeIn = 0.5,
+	MeteorCallHold = 1.3,
+	MeteorCallFadeOut = 1.4,
 	ExplosionFireCount = 80,
 	ExplosionSmokeCount = 28,
 	ExplosionSparkCount = 90,

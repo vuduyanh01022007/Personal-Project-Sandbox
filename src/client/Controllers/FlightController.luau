@@ -1695,6 +1695,7 @@ function FlightController.start()
 		local rockSize = if typeof(size) == "number" then size else 40
 		local linger = if typeof(duration) == "number" then duration else 4
 		AsteroidSky.warn(linger)
+		FlightVfx.asteroidCall(rockSize, FlightConfig.Vfx)
 		local mark = Vector3.new(position.X, 0, position.Z)
 		local sparkPoint = mark + Vector3.new(0, 120, 0)
 		if root then
