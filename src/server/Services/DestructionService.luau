@@ -38,6 +38,9 @@ local sonicBoomCounts: { [Player]: number } = {}
 local lastSonicBoomAt: { [Player]: number } = {}
 local lastTakeoffBlastAt: { [Player]: number } = {}
 local lastAsteroidAt: { [Player]: number } = {}
+local lastLightningAt: { [Player]: number } = {}
+-- Barrages currently running. A shared cap keeps a crowd from stacking storms.
+local activeLightning = 0
 local lastResetAt = 0
 -- Falling rocks. Destroyed on a city reset so an old strike cannot land in
 -- the rebuilt city.
@@ -282,7 +285,7 @@ end
 
 -- A visual blast with a short lived point light, so explosions read as bright
 -- and powerful rather than a flat fireball.
-local function blast(position: Vector3, radius: number, scale: number)
+local function blast(position: Vector3, radius: number, scale: number, flashColor: Color3?)
 	local explosion = Instance.new("Explosion")
 	explosion.BlastPressure = 0
 	explosion.BlastRadius = radius
@@ -301,7 +304,7 @@ local function blast(position: Vector3, radius: number, scale: number)
 	flash.CanQuery = false
 	flash.CFrame = CFrame.new(position)
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 170, 80)
+	light.Color = flashColor or Color3.fromRGB(255, 170, 80)
 	light.Brightness = DestructionConfig.ExplosionFlashBrightness * scale
 	light.Range = DestructionConfig.ExplosionFlashRange * scale
 	light.Parent = flash
@@ -942,6 +945,154 @@ local function onAsteroidRequest(player: Player, target: any)
 	end)
 end
 
+-- C skill: bolts are raycast down from the cloud layer, so each one lands on
+-- whatever is actually beneath it: a roof, a wall, a tower or the street.
+local function lightningContact(aim: Vector3): (Vector3?, Vector3?, BasePart?)
+	local world = cityWorld
+	if not world then
+		return nil, nil, nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { world }
+	params.IgnoreWater = true
+	local height = DestructionConfig.LightningStrikeHeight
+	local origin = Vector3.new(aim.X, aim.Y + height, aim.Z)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -(height + 300), 0), params)
+	if not result then
+		return nil, nil, nil
+	end
+	return result.Position, result.Normal, result.Instance
+end
+
+local function lightningImpact(point: Vector3, normal: Vector3, part: BasePart)
+	local surface = if normal.Magnitude > 0.01 then normal.Unit else Vector3.yAxis
+	local model = buildingFor(part)
+	local source = if model then part else (if part:GetAttribute("Ground") == true then part else groundSource)
+	if not source or not source.Parent then
+		return
+	end
+	local rng = Random.new()
+	local folder = debrisFolder()
+	local radius = DestructionConfig.LightningCraterRadius
+	local color = source.Color
+
+	blast(
+		point + surface * 2,
+		DestructionConfig.LightningBlastRadius,
+		DestructionConfig.LightningExplosionScale,
+		Color3.fromRGB(190, 220, 255)
+	)
+	craterModel(point, surface, radius, color, DestructionConfig.LightningCraterLifetime)
+
+	local up = if math.abs(surface.Y) > 0.9 then Vector3.zAxis else Vector3.yAxis
+	local tangent = surface:Cross(up)
+	if tangent.Magnitude < 0.01 then
+		tangent = surface:Cross(Vector3.xAxis)
+	end
+	tangent = tangent.Unit
+	local bitangent = surface:Cross(tangent).Unit
+
+	for _ = 1, DestructionConfig.LightningDebrisCount do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local radial = tangent * math.cos(angle) + bitangent * math.sin(angle)
+		local offset = radial * radius * rng:NextNumber(0.2, 1)
+		local size = if model then randomClusterChunkSize(rng) else randomGroundChunkSize(rng)
+		local cframe = CFrame.new(point + offset + surface * 0.6) * randomTilt(rng)
+		local chunk = makeChunk(folder, source, size, cframe, point, Vector3.new(0, -80, 0), rng)
+		chunk.AssemblyLinearVelocity = radial * rng:NextNumber(30, 70)
+			+ surface * rng:NextNumber(20, 50)
+			+ Vector3.new(0, rng:NextNumber(18, 55), 0)
+		chunk.AssemblyAngularVelocity = Vector3.new(
+			rng:NextNumber(-1, 1),
+			rng:NextNumber(-1, 1),
+			rng:NextNumber(-1, 1)
+		) * rng:NextNumber(12, 26)
+	end
+
+	Net.fireAll(Net.Events.LightningStrike, point, surface, if model then "building" else "ground")
+
+	if model and model.Parent and not destroyed[model] then
+		local hits = math.min((buildingHits[model] or 0) + 1, DestructionConfig.ClusterHitsToCollapse)
+		buildingHits[model] = hits
+		if hits >= DestructionConfig.ClusterHitsToCollapse then
+			buildingHits[model] = nil
+			task.delay(DestructionConfig.ClusterCollapseDelay, function()
+				if model.Parent and not destroyed[model] then
+					demolishBuilding(model, point, Vector3.new(0, -120, 0), false)
+				end
+			end)
+		end
+	end
+end
+
+local function onLightningRequest(player: Player, target: any)
+	if not Validation.isFiniteVector(target) then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	if (root.Position - target).Magnitude > DestructionConfig.LightningMaxTargetDistance then
+		return
+	end
+	if target.Y > root.Position.Y + 600 then
+		return
+	end
+	if activeLightning >= DestructionConfig.LightningMaxActive then
+		return
+	end
+
+	local now = os.clock()
+	local last = lastLightningAt[player]
+	if last and now - last < DestructionConfig.LightningCooldown then
+		return
+	end
+	lastLightningAt[player] = now
+	activeLightning += 1
+	Net.fireClient(player, Net.Events.LightningAccepted)
+
+	local rng = Random.new()
+	local count = rng:NextInteger(DestructionConfig.LightningBarrageMin, DestructionConfig.LightningBarrageMax)
+	local radius = DestructionConfig.LightningBarrageRadius
+	local duration = DestructionConfig.LightningBarrageDuration
+	local generation = cityGeneration
+	local warningTime = DestructionConfig.LightningTelegraphTime
+		+ duration
+		+ DestructionConfig.LightningSkyLinger
+	Net.fireAll(Net.Events.LightningIncoming, target, radius, warningTime, player.UserId)
+
+	for index = 1, count do
+		-- The first bolt lands on the aimed spot; the rest rake outward.
+		local spread = if index == 1 then 0 else radius * math.sqrt(rng:NextNumber(0.02, 1))
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local aim = Vector3.new(
+			target.X + math.cos(angle) * spread,
+			target.Y,
+			target.Z + math.sin(angle) * spread
+		)
+		local delay = DestructionConfig.LightningTelegraphTime
+			+ (index - 1) * duration / math.max(count, 1)
+			+ rng:NextNumber(-0.08, 0.08)
+		task.delay(math.max(delay, 0.1), function()
+			if generation ~= cityGeneration then
+				return
+			end
+			local point, normal, part = lightningContact(aim)
+			if point and normal and part then
+				lightningImpact(point, normal, part)
+			end
+		end)
+	end
+
+	task.delay(warningTime, function()
+		activeLightning = math.max(0, activeLightning - 1)
+	end)
+	print(string.format("[Skyline] Lightning barrage called: %d bolts.", count))
+end
+
 -- A fast dive into the ground leaves a crater, throws asphalt chunks, and
 -- fires a visual-only blast. The ground tiles are anchored and huge, so this
 -- carves a crater decal over them rather than shattering the tile itself.
@@ -1333,6 +1484,7 @@ local function resetCity(player: Player)
 	table.clear(lastSonicBoomAt)
 	table.clear(lastTakeoffBlastAt)
 	table.clear(lastAsteroidAt)
+	table.clear(lastLightningAt)
 	cityGeneration += 1
 	for _, asteroid in activeAsteroids do
 		if asteroid.Parent then
@@ -1392,6 +1544,7 @@ function DestructionService.init(world: Instance)
 	Net.on(Net.Events.GroundCrashRequest, onGroundCrashRequest)
 	Net.on(Net.Events.TakeoffBlastRequest, onTakeoffBlastRequest)
 	Net.on(Net.Events.AsteroidRequest, onAsteroidRequest)
+	Net.on(Net.Events.LightningRequest, onLightningRequest)
 	Net.on(Net.Events.SonicBoom, onSonicBoom)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastCrashAt[player] = nil
@@ -1400,6 +1553,7 @@ function DestructionService.init(world: Instance)
 		lastSonicBoomAt[player] = nil
 		lastTakeoffBlastAt[player] = nil
 		lastAsteroidAt[player] = nil
+		lastLightningAt[player] = nil
 	end)
 
 	-- Touched can be skipped at very high speed, so the same ground crash is

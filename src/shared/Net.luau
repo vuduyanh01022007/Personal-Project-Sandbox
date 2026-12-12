@@ -21,10 +21,14 @@ local EVENTS: { [string]: string } = {
 	TakeoffBlastRequest = "TakeoffBlastRequest",
 	-- Client -> server: the V skill, with the point to drop the asteroid on.
 	AsteroidRequest = "AsteroidRequest",
+	-- Client -> server: the C skill, with the point to focus the storm on.
+	LightningRequest = "LightningRequest",
 	-- Client -> server: a sonic boom fired, with where and which way.
 	SonicBoom = "SonicBoom",
 	-- Server -> the caster: an asteroid request was accepted and is falling.
 	AsteroidAccepted = "AsteroidAccepted",
+	-- Server -> the caster: a lightning barrage was accepted.
+	LightningAccepted = "LightningAccepted",
 
 	-- Server -> client: feedback and rejection messages.
 	Toast = "Toast",
@@ -41,6 +45,10 @@ local EVENTS: { [string]: string } = {
 	AsteroidImpact = "AsteroidImpact",
 	-- The sky is about to darken and the rock will fall after a spark.
 	AsteroidIncoming = "AsteroidIncoming",
+	-- A lightning barrage is about to rake the area; the sky turns deep blue.
+	LightningIncoming = "LightningIncoming",
+	-- One bolt connected with an object. Clients draw the bolt and the blast.
+	LightningStrike = "LightningStrike",
 	-- The city was rebuilt; clients stop flight and let the server reposition.
 	CityReset = "CityReset",
 }

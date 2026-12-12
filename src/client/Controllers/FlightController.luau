@@ -37,7 +37,7 @@ local BodyPoses = require(Shared:WaitForChild("Config"):WaitForChild("BodyPoses"
 local Net = require(Shared:WaitForChild("Net"))
 local FlightBody = require(script.Parent:WaitForChild("FlightBody"))
 local FlightVfx = require(script.Parent:WaitForChild("FlightVfx"))
-local AsteroidSky = require(script.Parent:WaitForChild("AsteroidSky"))
+local StormSky = require(script.Parent:WaitForChild("StormSky"))
 
 local FlightController = {}
 
@@ -84,6 +84,12 @@ local asteroidCooldown = 0
 local asteroidPending = false
 -- Successful casts this session, shown in the HUD skill counter.
 local asteroidCasts = 0
+-- Local cooldown for the C lightning skill. The server enforces its own copy.
+local lightningCooldown = 0
+-- Short debounce while a lightning request is in flight.
+local lightningPending = false
+-- Successful lightning casts this session, shown in the HUD skill counter.
+local lightningCasts = 0
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -155,6 +161,7 @@ local chargeFill: Frame? = nil
 local notchMarker: Frame? = nil
 local stagePips: { Frame } = {}
 local skillLabel: TextLabel? = nil
+local lightningLabel: TextLabel? = nil
 local boomLabel: TextLabel? = nil
 
 local function buildHud()
@@ -326,7 +333,7 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING"
 	prompt.Parent = gui
 
 	-- Standalone message line: toasts stay visible outside flight, above the
@@ -368,6 +375,20 @@ local function buildHud()
 	skillStroke.Thickness = 1.5
 	skillStroke.Parent = skill
 	skillLabel = skill
+
+	-- The lightning skill gets its own row so both cooldowns are readable at a
+	-- glance without one hiding the other.
+	local lightning = skill:Clone()
+	lightning.Name = "LightningCounter"
+	lightning.Position = UDim2.new(1, -18, 0, 62)
+	lightning.Text = "C  LIGHTNING      0 CASTS  ·  READY"
+	lightning.TextColor3 = CYAN
+	local lightningStroke = lightning:FindFirstChildOfClass("UIStroke")
+	if lightningStroke then
+		lightningStroke.Color = CYAN
+	end
+	lightning.Parent = gui
+	lightningLabel = lightning
 
 	-- Reset lives in the top-right corner, clear of the flight card and the
 	-- Roblox menu. R does the same thing for keyboard players.
@@ -502,6 +523,17 @@ local function updateSkillHud()
 	else
 		skillLabel.Text = string.format("V  ASTEROID       %s  ·  READY", casts)
 		skillLabel.TextColor3 = ORANGE
+	end
+	if not lightningLabel then
+		return
+	end
+	local bolts = if lightningCasts == 1 then "1 STORM" else string.format("%d STORMS", lightningCasts)
+	if lightningCooldown > 0 then
+		lightningLabel.Text = string.format("C  LIGHTNING      %s  ·  %.1fs", bolts, lightningCooldown)
+		lightningLabel.TextColor3 = MUTED
+	else
+		lightningLabel.Text = string.format("C  LIGHTNING      %s  ·  READY", bolts)
+		lightningLabel.TextColor3 = CYAN
 	end
 end
 
@@ -1532,6 +1564,42 @@ local function requestAsteroid()
 	Net.fireServer(Net.Events.AsteroidRequest, target)
 end
 
+-- C skill: call a lightning barrage down on whatever the mouse is over. The
+-- server picks the individual bolts and owns their impacts.
+local function requestLightning()
+	if lightningCooldown > 0 or lightningPending or not root then
+		return
+	end
+	lightningPending = true
+	task.delay(2, function()
+		lightningPending = false
+	end)
+
+	local viewport = UserInputService:GetMouseLocation()
+	local ray = camera:ViewportPointToRay(viewport.X, viewport.Y)
+	local filter: { Instance } = {}
+	if player.Character then
+		table.insert(filter, player.Character)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = filter
+	local result = workspace:Raycast(ray.Origin, ray.Direction * DestructionConfig.LightningMaxTargetDistance, params)
+
+	local target: Vector3
+	if result then
+		target = result.Position
+	else
+		local flat = Vector3.new(ray.Direction.X, 0, ray.Direction.Z)
+		if flat.Magnitude < 0.001 then
+			flat = Vector3.new(0, 0, -1)
+		end
+		local ahead = root.Position + flat.Unit * 260
+		target = Vector3.new(ahead.X, 0, ahead.Z)
+	end
+	Net.fireServer(Net.Events.LightningRequest, target)
+end
+
 function FlightController.start()
 	buildHud()
 
@@ -1550,6 +1618,8 @@ function FlightController.start()
 			toggleFlight()
 		elseif input.KeyCode == Enum.KeyCode.V then
 			requestAsteroid()
+		elseif input.KeyCode == Enum.KeyCode.C then
+			requestLightning()
 		elseif input.KeyCode == Enum.KeyCode.R then
 			Net.fireServer(Net.Events.ResetCityRequest)
 		end
@@ -1566,6 +1636,7 @@ function FlightController.start()
 	RunService.RenderStepped:Connect(function(dt)
 		boomCooldown = math.max(0, boomCooldown - dt)
 		asteroidCooldown = math.max(0, asteroidCooldown - dt)
+		lightningCooldown = math.max(0, lightningCooldown - dt)
 		crashShake = math.max(0, crashShake - dt * 2.8)
 		updateSkillHud()
 		if flightPending and os.clock() - pendingSince > FlightConfig.FlightGrantTimeout then
@@ -1694,7 +1765,7 @@ function FlightController.start()
 		end
 		local rockSize = if typeof(size) == "number" then size else 40
 		local linger = if typeof(duration) == "number" then duration else 4
-		AsteroidSky.warn(linger)
+		StormSky.asteroid(linger)
 		FlightVfx.asteroidCall(rockSize, FlightConfig.Vfx)
 		local mark = Vector3.new(position.X, 0, position.Z)
 		local sparkPoint = mark + Vector3.new(0, 120, 0)
@@ -1717,7 +1788,7 @@ function FlightController.start()
 		if typeof(position) ~= "Vector3" then
 			return
 		end
-		AsteroidSky.impact()
+		StormSky.impact()
 		crashShake = math.max(crashShake, 6)
 		FlightVfx.explode(position, 4, "asteroid", FlightConfig.Vfx)
 
@@ -1748,6 +1819,44 @@ function FlightController.start()
 		asteroidCasts += 1
 	end)
 
+	Net.on(Net.Events.LightningIncoming, function(position: Vector3, radius: number, duration: number, _caster: number)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		local linger = if typeof(duration) == "number" then duration else 6
+		StormSky.lightning(linger)
+		crashShake = math.max(crashShake, 0.5)
+		if typeof(radius) == "number" and radius > 0 then
+			-- A faint mark on the ground tells players where the barrage is
+			-- about to land without drawing the bolts early.
+			FlightVfx.lightningMark(position, radius, FlightConfig.Vfx)
+		end
+	end)
+
+	Net.on(Net.Events.LightningStrike, function(position: Vector3, normal: Vector3, kind: string?)
+		if typeof(position) ~= "Vector3" then
+			return
+		end
+		local surface = if typeof(normal) == "Vector3" and normal.Magnitude > 0.01
+			then normal.Unit
+			else Vector3.yAxis
+		StormSky.strike(0.34)
+		FlightVfx.lightningStrike(
+			position,
+			surface,
+			if typeof(kind) == "string" then kind else "ground",
+			FlightConfig.Vfx
+		)
+		local distance = if root then (root.Position - position).Magnitude else 999
+		crashShake = math.max(crashShake, math.clamp(1.8 - distance / 80, 0.25, 1.8))
+	end)
+
+	Net.on(Net.Events.LightningAccepted, function()
+		lightningPending = false
+		lightningCooldown = DestructionConfig.LightningCooldown
+		lightningCasts += 1
+	end)
+
 	Net.on(Net.Events.CityReset, function()
 		stopFlight(false)
 		landingShake = nil
@@ -1759,7 +1868,9 @@ function FlightController.start()
 		boomStreak = 0
 		asteroidCooldown = 0
 		asteroidPending = false
-		AsteroidSky.reset()
+		lightningCooldown = 0
+		lightningPending = false
+		StormSky.reset()
 	end)
 
 	Net.on(Net.Events.FlightState, function(userId: number, isFlying: boolean, requestId: number?)

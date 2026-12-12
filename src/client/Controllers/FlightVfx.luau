@@ -128,6 +128,21 @@ export type Config = {
 	MeteorCallFadeIn: number,
 	MeteorCallHold: number,
 	MeteorCallFadeOut: number,
+	LightningBoltHeight: number,
+	LightningBoltSegments: number,
+	LightningBoltWidth: number,
+	LightningBoltJitter: number,
+	LightningBoltBranches: number,
+	LightningBoltBranchLength: number,
+	LightningBoltColor: Color3,
+	LightningBoltCoreColor: Color3,
+	LightningBoltLifetime: number,
+	LightningFlashColor: Color3,
+	LightningFlashBrightness: number,
+	LightningFlashRange: number,
+	LightningExplosionMagnitude: number,
+	LightningMarkColor: Color3,
+	LightningMarkLifetime: number,
 	ExplosionFireCount: number,
 	ExplosionSmokeCount: number,
 	ExplosionSparkCount: number,
@@ -392,7 +407,7 @@ local function playExplosionSound(position: Vector3, scale: number, kind: string
 
 	-- The biggest hits roll on after the first crack: a slow, low aftershock
 	-- that makes a strike feel like it has mass.
-	local big = kind == "enhanced" or kind == "asteroid"
+	local big = kind == "enhanced" or kind == "asteroid" or kind == "lightning"
 	if big then
 		task.delay(config.ExplosionTailDelay, function()
 			if host.Parent == nil then
@@ -476,6 +491,7 @@ end
 
 function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, config: Config)
 	local scale = math.clamp(magnitude, 0.6, 4)
+	local isLightning = kind == "lightning"
 	if kind == "enhanced" then
 		scale *= 2.2
 	elseif kind == "asteroid" then
@@ -487,7 +503,7 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	local flash = makePart(workspace, "ExplosionFlash", Vector3.new(1, 1, 1))
 	flash.CFrame = CFrame.new(position)
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 170, 80)
+	light.Color = if isLightning then config.LightningFlashColor else Color3.fromRGB(255, 170, 80)
 	light.Brightness = config.ExplosionFlashBrightness * scale
 	light.Range = config.ExplosionFlashRange * scale
 	light.Parent = flash
@@ -497,7 +513,7 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	local core = makePart(workspace, "ExplosionCore", Vector3.new(1, 1, 1))
 	core.Shape = Enum.PartType.Ball
 	core.Material = Enum.Material.Neon
-	core.Color = Color3.fromRGB(255, 190, 90)
+	core.Color = if isLightning then config.LightningBoltCoreColor else Color3.fromRGB(255, 190, 90)
 	core.Transparency = 0.1
 	core.Size = Vector3.new(5, 5, 5) * scale
 	core.CFrame = CFrame.new(position)
@@ -516,11 +532,17 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	fire.Drag = 2.5
 	fire.Size = sizeSequence(config.ExplosionFireSize * 0.35 * scale, config.ExplosionFireSize * scale)
 	fire.Transparency = fadeSequence(0.05)
-	fire.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, config.BoomFireCore),
-		ColorSequenceKeypoint.new(0.4, config.BoomFireColor),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
-	})
+	fire.Color = if isLightning
+		then ColorSequence.new({
+			ColorSequenceKeypoint.new(0, config.LightningBoltCoreColor),
+			ColorSequenceKeypoint.new(0.45, config.LightningBoltColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(80, 120, 200)),
+		})
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, config.BoomFireCore),
+			ColorSequenceKeypoint.new(0.4, config.BoomFireColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 0)),
+		})
 	fire.LightEmission = 1
 	fire.LightInfluence = 0
 	fire:Emit(math.floor(config.ExplosionFireCount * scale))
@@ -533,7 +555,9 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	smoke.Drag = 4
 	smoke.Size = sizeSequence(config.ExplosionFireSize * 0.6 * scale, config.ExplosionFireSize * 1.6 * scale)
 	smoke.Transparency = fadeSequence(0.55)
-	smoke.Color = ColorSequence.new(Color3.fromRGB(60, 55, 52))
+	smoke.Color = ColorSequence.new(
+		if isLightning then Color3.fromRGB(42, 54, 84) else Color3.fromRGB(60, 55, 52)
+	)
 	smoke.LightEmission = 0
 	smoke:Emit(math.floor(config.ExplosionSmokeCount * scale))
 
@@ -544,14 +568,14 @@ function FlightVfx.explode(position: Vector3, magnitude: number, kind: string, c
 	sparks.Drag = 1
 	sparks.Lifetime = NumberRange.new(0.3, 0.7)
 	sparks.Size = sizeSequence(0.4 * scale, 1.2 * scale)
-	sparks.Color = ColorSequence.new(config.BoomFireCore)
+	sparks.Color = ColorSequence.new(if isLightning then config.LightningBoltColor else config.BoomFireCore)
 	sparks.LightEmission = 1
 	sparks:Emit(math.floor(config.ExplosionSparkCount * scale))
 
 	local ring = makePart(workspace, "ExplosionRing", Vector3.new(0.4, 2, 2))
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(255, 220, 170)
+	ring.Color = if isLightning then config.LightningBoltColor else Color3.fromRGB(255, 220, 170)
 	ring.Transparency = 0.35
 	ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.pi / 2)
 	TweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -692,6 +716,115 @@ function FlightVfx.asteroidCall(size: number, config: Config)
 		config.MeteorCallFadeOut,
 		group
 	)
+end
+
+-- A soft blue ring marks the area the barrage is about to rake.
+function FlightVfx.lightningMark(position: Vector3, radius: number, config: Config)
+	local mark = makePart(workspace, "LightningMark", Vector3.new(0.2, radius * 2, radius * 2))
+	mark.Shape = Enum.PartType.Cylinder
+	mark.Material = Enum.Material.Neon
+	mark.Color = config.LightningMarkColor
+	mark.Transparency = 0.55
+	mark.CFrame = CFrame.new(Vector3.new(position.X, 0.3, position.Z)) * CFrame.Angles(0, 0, math.pi / 2)
+	TweenService:Create(
+		mark,
+		TweenInfo.new(config.LightningMarkLifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Size = Vector3.new(0.2, radius * 2.4, radius * 2.4),
+			Transparency = 1,
+		}
+	):Play()
+	Debris:AddItem(mark, config.LightningMarkLifetime + 0.1)
+end
+
+local function addLightningPath(
+	from: Vector3,
+	to: Vector3,
+	width: number,
+	segments: number,
+	config: Config,
+	rng: Random
+)
+	local points: { Vector3 } = { from }
+	for index = 1, segments - 1 do
+		local t = index / segments
+		local point = from:Lerp(to, t)
+		-- The ends stay put while the middle whips from side to side.
+		local taper = math.sin(t * math.pi)
+		point += Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1))
+			* config.LightningBoltJitter
+			* taper
+		table.insert(points, point)
+	end
+	table.insert(points, to)
+
+	for index = 1, #points - 1 do
+		local a = points[index]
+		local b = points[index + 1]
+		local length = (b - a).Magnitude
+		if length > 0.1 then
+			local segment = makePart(workspace, "LightningBolt", Vector3.new(width, width, length))
+			segment.Material = Enum.Material.Neon
+			segment.Color = config.LightningBoltColor
+			segment.Transparency = 0
+			segment.CFrame = CFrame.lookAt((a + b) * 0.5, b)
+			Debris:AddItem(segment, config.LightningBoltLifetime)
+			TweenService:Create(
+				segment,
+				TweenInfo.new(config.LightningBoltLifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Transparency = 1 }
+			):Play()
+		end
+	end
+	return points
+end
+
+-- One bolt. The jagged main path falls from the cloud layer to the point that
+-- was actually hit, with a few branches peeling off it. The contact itself is
+-- the shared explosion, tinted electric white by explode().
+function FlightVfx.lightningStrike(position: Vector3, normal: Vector3, _kind: string, config: Config)
+	local rng = Random.new()
+	local top = position + Vector3.new(0, config.LightningBoltHeight, 0)
+	local points = addLightningPath(top, position, config.LightningBoltWidth, config.LightningBoltSegments, config, rng)
+
+	for _ = 1, config.LightningBoltBranches do
+		if #points > 4 then
+			local index = rng:NextInteger(2, #points - 2)
+			local start = points[index]
+			local offset = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1.4, -0.4), rng:NextNumber(-1, 1))
+			if offset.Magnitude < 0.01 then
+				offset = Vector3.new(0, -1, 0)
+			end
+			local finish = start
+				+ offset.Unit * config.LightningBoltBranchLength * rng:NextNumber(0.6, 1.2)
+			if finish.Y < position.Y then
+				finish = Vector3.new(finish.X, position.Y + 8, finish.Z)
+			end
+			addLightningPath(start, finish, config.LightningBoltWidth * 0.65, 5, config, rng)
+		end
+	end
+
+	local contact = makePart(workspace, "LightningContact", Vector3.new(1, 1, 1))
+	contact.Shape = Enum.PartType.Ball
+	contact.Material = Enum.Material.Neon
+	contact.Color = config.LightningBoltCoreColor
+	contact.Transparency = 0
+	contact.CFrame = CFrame.new(position + normal * 0.5)
+	local light = Instance.new("PointLight")
+	light.Color = config.LightningFlashColor
+	light.Brightness = config.LightningFlashBrightness
+	light.Range = config.LightningFlashRange
+	light.Parent = contact
+	TweenService:Create(light, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+	}):Play()
+	TweenService:Create(contact, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(26, 26, 26),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(contact, 0.32)
+
+	FlightVfx.explode(position, config.LightningExplosionMagnitude, "lightning", config)
 end
 
 -- The warning spark: a bright point high above the target and a thin pillar

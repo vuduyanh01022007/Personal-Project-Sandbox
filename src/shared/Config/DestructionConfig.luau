@@ -171,4 +171,27 @@ DestructionConfig.AsteroidDebrisMediumMax = 10
 DestructionConfig.AsteroidCraterRadiusScale = 2
 DestructionConfig.AsteroidMaxCraterRadius = 160
 
+-- C skill: a barrage of lightning bolts. Each bolt falls from above the target
+-- area, connects with whatever is under it, and detonates on contact. The sky
+-- turns deep blue and heavy with clouds for the duration.
+DestructionConfig.LightningCooldown = 14
+DestructionConfig.LightningMaxTargetDistance = 1200
+-- How many bolts and how long the barrage takes to rake the area.
+DestructionConfig.LightningBarrageMin = 7
+DestructionConfig.LightningBarrageMax = 10
+DestructionConfig.LightningBarrageRadius = 95
+DestructionConfig.LightningBarrageDuration = 2.4
+-- The sky has already darkened by the time the first bolt lands.
+DestructionConfig.LightningTelegraphTime = 1.1
+-- The blue sky holds this long after the last bolt before it clears.
+DestructionConfig.LightningSkyLinger = 4
+DestructionConfig.LightningMaxActive = 2
+-- Bolts are raycast down from this height so they always fall from the sky.
+DestructionConfig.LightningStrikeHeight = 520
+DestructionConfig.LightningBlastRadius = 24
+DestructionConfig.LightningExplosionScale = 2.2
+DestructionConfig.LightningCraterRadius = 12
+DestructionConfig.LightningCraterLifetime = 45
+DestructionConfig.LightningDebrisCount = 16
+
 return DestructionConfig

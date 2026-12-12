@@ -49,6 +49,11 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   heavy clouds, a bright spark appears first, then the rock falls with a burning
   trail and flattens every building in its blast radius, carves a crater and
   throws boulders. The HUD shows a skill counter and cooldown.
+- **Lightning barrage.** Pressing **C** calls a barrage of bolts onto the point
+  you are looking at. The sky turns deep blue with heavy clouds, each bolt falls
+  from the cloud layer, and whatever it touches explodes: buildings shed chunks,
+  the ground cracks open, and the sky eases back over several seconds. The HUD
+  shows a second skill counter and cooldown.
 - **Steering trails.** Climbing hard sheds a bright wind ribbon; diving leaves
   a glowing meteor tail with embers and light.
 - **Ground impacts.** A fast dive into the road or land blows a crater and
@@ -74,6 +79,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Launch | Release `Space` |
 | Jump into flight | `F` from the ground, leaving a blast cluster behind |
 | Asteroid strike | `V`, aimed with the camera |
+| Lightning barrage | `C`, aimed with the camera |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |
