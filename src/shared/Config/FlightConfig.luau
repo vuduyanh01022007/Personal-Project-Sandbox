@@ -147,6 +147,9 @@ FlightConfig.ChargeFov = 92
 -- FovAtBoomTwo at BoomSpeedTwo.
 FlightConfig.FovAtBoomOne = 110
 FlightConfig.FovAtBoomTwo = 125
+FlightConfig.MouseInvertStickiness = 3.2
+FlightConfig.MouseUnstickSpeed = 90
+FlightConfig.MouseAutoCenterDelay = 1.1
 FlightConfig.FovResponse = 4.5
 -- Shift-lock style camera offset while flying, in studs to the right.
 FlightConfig.CameraOffset = Vector3.new(1.75, 0, 0)

@@ -1605,4 +1605,55 @@ function FlightVfx.lightBurst(position: Vector3, radius: number, config: Config)
 	end
 end
 
+function FlightVfx.realityAfterimage(position: Vector3, previous: Vector3?, config: Config)
+	local ghost = makePart(workspace, "RealityGhost", Vector3.new(2.6, 5.6, 2.6))
+	ghost.Material = Enum.Material.Neon
+	ghost.Color = Color3.fromRGB(196, 240, 255)
+	ghost.Transparency = 0.35
+	ghost.CanCollide = false
+	ghost.CanQuery = false
+	ghost.Anchored = true
+	ghost.CFrame = CFrame.new(position)
+	TweenService:Create(ghost, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+		Size = Vector3.new(4, 7, 4),
+	}):Play()
+	Debris:AddItem(ghost, 0.5)
+
+	if previous then
+		local delta = position - previous
+		local length = delta.Magnitude
+		if length > 1 then
+			local beam = makePart(workspace, "RealityTrail", Vector3.new(0.9, 0.9, length))
+			beam.Material = Enum.Material.Neon
+			beam.Color = Color3.fromRGB(180, 236, 255)
+			beam.Transparency = 0.2
+			beam.CanCollide = false
+			beam.CanQuery = false
+			beam.Anchored = true
+			beam.CFrame = CFrame.lookAt(previous + delta * 0.5, position)
+			TweenService:Create(beam, TweenInfo.new(0.35), { Transparency = 1 }):Play()
+			Debris:AddItem(beam, 0.4)
+		end
+	end
+end
+
+function FlightVfx.realityRing(position: Vector3)
+	local ring = makePart(workspace, "RealityRing", Vector3.new(0.4, 6, 6))
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(230, 250, 255)
+	ring.Transparency = 0.2
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.Anchored = true
+	ring.CFrame = CFrame.lookAt(position, position + workspace.CurrentCamera.CFrame.LookVector)
+		* CFrame.Angles(0, math.pi / 2, 0)
+	TweenService:Create(ring, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.4, 2400, 2400),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ring, 1)
+end
+
 return FlightVfx

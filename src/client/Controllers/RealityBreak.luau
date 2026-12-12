@@ -43,8 +43,11 @@ function RealityBreak.start(duration: number)
 		active = true
 	end
 	effect.Enabled = true
-	-- -2 inverts the whole image, including black and white.
-	tweenEffect(effect, -2, 0.05, 0.12)
+	-- -2 inverts the whole image, including black and white. The sweep is
+	-- timed with the expanding ring so the world flips as the circle passes.
+	task.delay(0.06, function()
+		tweenEffect(effect, -2, 0.05, 0.32)
+	end)
 	Lighting.Brightness = baseBrightness + 0.35
 	task.delay(math.max(duration, 0.2), function()
 		RealityBreak.stop()

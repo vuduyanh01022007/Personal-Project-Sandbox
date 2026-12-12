@@ -56,10 +56,12 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   blast take collapse hits too. The sky eases back over several seconds. The HUD
   shows a second skill counter and cooldown.
 - **Reality break.** Pressing **X** tears the screen into negative colours and
-  pins the body to a fast zigzag through the city. Every angle break detonates
-  with a blast and light burst, and the final hit opens a massive light
-  explosion. The colours ease back after the run. The HUD shows a skill counter
-  and cooldown.
+  pins the body to a fast zigzag through the city. Each snap is nearly instant
+  and leaves a neon afterimage and light trail; every angle break detonates with
+  a blast while the colour inversion sweeps in from an expanding ring. The last
+  hit returns the body to its start and opens a massive light explosion that
+  flattens buildings across a wide area. The colours ease back after the run.
+  The HUD shows a skill counter and cooldown.
 - **City and forest.** The skyline now spreads through a ring of neighbourhoods
   of mixed houses, offices and low blocks, all at random heights, then gives way
   to a dense forest that runs to the horizon. An invisible wall just past the
@@ -91,6 +93,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Asteroid strike | `V`, aimed with the camera |
 | Lightning barrage | `C`, aimed with the camera |
 | Reality break | `X`, zigzag across the city |
+| Shift lock | `Left Shift` while flying, parks the camera at a fixed point |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |

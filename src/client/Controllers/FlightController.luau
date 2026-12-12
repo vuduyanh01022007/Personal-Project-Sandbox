@@ -101,6 +101,12 @@ local realityActive = false
 local realityPath: { Vector3 } = {}
 local realitySegment = 1
 local realitySegmentTime = 0
+local realityGhostTime = 0
+local realityLastGhost: Vector3? = nil
+-- Shift lock: a position pin the player can set in mid-air. While pinned the
+-- view orbits that point instead of being dragged wherever the avatar flies.
+local shiftAnchor: Vector3? = nil
+local shiftLock = false
 local realityFinished = false
 
 -- The launch ramp of the current dash.
@@ -346,7 +352,7 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK     •     SHIFT  SHIFT LOCK"
 	prompt.Parent = gui
 
 	-- Standalone message line: toasts stay visible outside flight, above the
@@ -638,6 +644,31 @@ local function setMouseLock(locked: boolean)
 	end
 end
 
+-- Shift lock. The avatar still flies wherever it is steered, but the camera
+-- parks at a fixed point and orbits from there, so the view never swings
+-- around the body and mouse look stays usable. Pressing Left Shift while
+-- flying toggles it; the anchor follows the body if it gets too far away.
+local function setShiftAnchor(pinned: boolean)
+	if pinned then
+		shiftAnchor = camera.CFrame.Position
+	else
+		shiftAnchor = nil
+	end
+end
+
+local function updateShiftLock()
+	if not shiftLock or not shiftAnchor then
+		return
+	end
+	local body = if root then root.Position else camera.CFrame.Position
+	if (shiftAnchor - body).Magnitude > 220 then
+		shiftAnchor = camera.CFrame.Position
+	end
+	local look = camera.CFrame.LookVector
+	camera.CFrame = CFrame.lookAt(shiftAnchor, shiftAnchor + look)
+	camera.Focus = CFrame.new(body)
+end
+
 -- State ---------------------------------------------------------------------
 
 -- The camera's heading on the horizontal plane. Falls back to the character's
@@ -843,7 +874,10 @@ local function stopFlight(landed: boolean)
 	jumpBoostTime = 0
 	realityActive = false
 	realityPath = {}
+	realityLastGhost = nil
 	RealityBreak.stop()
+	shiftLock = false
+	setShiftAnchor(false)
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -1233,6 +1267,13 @@ local function updateFlight(dt: number)
 			local t = math.clamp(realitySegmentTime * DestructionConfig.RealityBreakSpeed / length, 0, 1)
 			root.CFrame = CFrame.lookAt(from:Lerp(to, t), to)
 			root.AssemblyLinearVelocity = delta.Unit * DestructionConfig.RealityBreakSpeed
+			-- Leave a bright afterimage and a short trail behind the body.
+			realityGhostTime += dt
+			if realityGhostTime >= 0.028 then
+				FlightVfx.realityAfterimage(root.Position, realityLastGhost, FlightConfig.Vfx)
+				realityLastGhost = root.Position
+				realityGhostTime = 0
+			end
 			if t >= 1 then
 				realitySegment += 1
 				realitySegmentTime = 0
@@ -1526,6 +1567,7 @@ local function applyCameraEffects()
 	if flying then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
+	updateShiftLock()
 	if math.abs(cameraRoll) > 0.01 then
 		camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, math.rad(cameraRoll))
 	end
@@ -1678,9 +1720,9 @@ local function requestRealityBreak()
 		realityPending = false
 	end)
 
-	local rng = Random.new()
+	local random = Random.new()
 	local points: { Vector3 } = { root.Position }
-	local count = rng:NextInteger(
+	local count = random:NextInteger(
 		DestructionConfig.RealityBreakMinPoints,
 		DestructionConfig.RealityBreakMaxPoints
 	)
@@ -1691,8 +1733,8 @@ local function requestRealityBreak()
 	end
 	flat = flat.Unit
 	local side = Vector3.new(-flat.Z, 0, flat.X)
-	local lateral = if rng:NextNumber() < 0.5 then -1 else 1
-	local step = 260
+	local lateral = if random:NextNumber() < 0.5 then -1 else 1
+	local step = DestructionConfig.RealityBreakStep
 	local height = math.clamp(root.Position.Y + 40, 70, 240)
 	for index = 2, count do
 		lateral = -lateral
@@ -1700,11 +1742,13 @@ local function requestRealityBreak()
 		local across = side * (lateral * step * 0.9)
 		local point = root.Position + along + across
 		local last = index == count
-		points[index] = Vector3.new(
-			math.clamp(point.X, -2800, 2800),
-			if last then 30 else height,
-			math.clamp(point.Z, -2800, 2800)
-		)
+		points[index] = if last
+			then Vector3.new(root.Position.X, 30, root.Position.Z)
+			else Vector3.new(
+				math.clamp(point.X, -1400, 1400),
+				height,
+				math.clamp(point.Z, -1400, 1400)
+			)
 	end
 	Net.fireServer(Net.Events.RealityBreakRequest, points)
 end
@@ -1725,6 +1769,9 @@ function FlightController.start()
 		end
 		if input.KeyCode == FlightConfig.ToggleKey then
 			toggleFlight()
+		elseif input.KeyCode == Enum.KeyCode.LeftShift and flying then
+			shiftLock = not shiftLock
+			setShiftAnchor(shiftLock)
 		elseif input.KeyCode == Enum.KeyCode.V then
 			requestAsteroid()
 		elseif input.KeyCode == Enum.KeyCode.C then
@@ -1978,16 +2025,26 @@ function FlightController.start()
 		realityCasts += 1
 	end)
 
-	Net.on(Net.Events.RealityBreakIncoming, function(path: { Vector3 }, _caster: number)
+	Net.on(Net.Events.RealityBreakIncoming, function(path: { Vector3 }, caster: number)
 		if typeof(path) ~= "table" or #path < 2 then
+			return
+		end
+		-- Only the caster rides the path. Other clients just get the strike
+		-- bursts, so a skill never drags an unrelated player across the city.
+		if caster ~= player.UserId then
 			return
 		end
 		realityPath = path
 		realitySegment = 1
 		realitySegmentTime = 0
+		realityGhostTime = 0
+		realityLastGhost = nil
 		realityFinished = false
 		realityActive = true
-		RealityBreak.start(#path * 0.45 + 0.6)
+		if root then
+			FlightVfx.realityRing(root.Position + camera.CFrame.LookVector * 18)
+		end
+		RealityBreak.start(#path * DestructionConfig.RealityBreakInterval + 0.6)
 		if flying then
 			crashShake = math.max(crashShake, 1.2)
 		end

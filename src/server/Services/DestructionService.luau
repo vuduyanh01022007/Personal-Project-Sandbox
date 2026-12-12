@@ -1211,7 +1211,7 @@ local function onRealityRequest(player: Player, path: any)
 		table.insert(points, point)
 	end
 	local count = #points
-	if count < DestructionConfig.RealityBreakMinPoints or count > 10 then
+	if count < DestructionConfig.RealityBreakMinPoints or count > DestructionConfig.RealityBreakMaxPoints + 2 then
 		return
 	end
 	local character = player.Character
@@ -1236,7 +1236,7 @@ local function onRealityRequest(player: Player, path: any)
 	Net.fireAll(Net.Events.RealityBreakIncoming, points, player.UserId)
 	local generation = cityGeneration
 	for index = 2, count do
-		task.delay(0.28 * (index - 2), function()
+		task.delay(DestructionConfig.RealityBreakInterval * (index - 2), function()
 			if generation ~= cityGeneration then
 				return
 			end
@@ -1247,7 +1247,7 @@ local function onRealityRequest(player: Player, path: any)
 			end
 		end)
 	end
-	task.delay(0.28 * count + 1.5, function()
+	task.delay(DestructionConfig.RealityBreakInterval * count + 1.5, function()
 		activeReality = math.max(0, activeReality - 1)
 	end)
 end

@@ -199,18 +199,20 @@ DestructionConfig.LightningMaxSideBuildings = 3
 -- X skill: reality break. The caster pinballs across the city in a zigzag,
 -- exploding at every corner and ending in a wide light blast.
 DestructionConfig.RealityBreakCooldown = 18
-DestructionConfig.RealityBreakSpeed = 520
-DestructionConfig.RealityBreakMinPoints = 5
-DestructionConfig.RealityBreakMaxPoints = 7
+DestructionConfig.RealityBreakSpeed = 3200
+DestructionConfig.RealityBreakInterval = 0.09
+DestructionConfig.RealityBreakStep = 210
+DestructionConfig.RealityBreakMinPoints = 8
+DestructionConfig.RealityBreakMaxPoints = 12
 DestructionConfig.RealityBreakMaxDistance = 2400
 DestructionConfig.RealityBreakBlastRadius = 70
-DestructionConfig.RealityBreakFinalRadius = 430
+DestructionConfig.RealityBreakFinalRadius = 700
 DestructionConfig.RealityBreakExplosionScale = 3.2
-DestructionConfig.RealityBreakFinalScale = 10
+DestructionConfig.RealityBreakFinalScale = 16
 DestructionConfig.RealityBreakCraterRadius = 28
-DestructionConfig.RealityBreakFinalCraterRadius = 150
+DestructionConfig.RealityBreakFinalCraterRadius = 220
 DestructionConfig.RealityBreakMaxBuildings = 18
-DestructionConfig.RealityBreakFinalMaxBuildings = 30
+DestructionConfig.RealityBreakFinalMaxBuildings = 45
 DestructionConfig.RealityBreakInvertDuration = 1.6
 DestructionConfig.RealityBreakMaxActive = 1
 
