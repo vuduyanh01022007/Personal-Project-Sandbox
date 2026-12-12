@@ -12,6 +12,7 @@ DestructionConfig.CrashSpeed = 70
 DestructionConfig.CrashCooldown = 0.6
 -- How long pieces stay in the world before the engine cleans them up.
 DestructionConfig.DebrisLifetime = 12
+DestructionConfig.DebrisShrinkDuration = 1.4
 -- Target edge length for a debris cell. A part is divided into a grid of
 -- cells about this size, then each cell spawns one random box.
 DestructionConfig.ChunkSize = 8

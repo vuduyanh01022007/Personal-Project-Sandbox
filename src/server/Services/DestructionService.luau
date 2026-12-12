@@ -110,6 +110,24 @@ local function debrisFolder(): Folder
 	return folder
 end
 
+local function scheduleChunkDespawn(chunk: Part, fire: Fire)
+	local shrinkTime = DestructionConfig.DebrisShrinkDuration
+	local wait = math.max(DestructionConfig.DebrisLifetime - shrinkTime, 0.1)
+	task.delay(wait, function()
+		if not chunk.Parent then
+			return
+		end
+		fire:Destroy()
+		local info = TweenInfo.new(shrinkTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local tween = TweenService:Create(chunk, info, { Size = chunk.Size * 0.1, Transparency = 1 })
+		tween.Completed:Connect(function()
+			if chunk.Parent then
+				chunk:Destroy()
+			end
+		end)
+		tween:Play()
+	end)
+end
 local function makeChunk(
 	parent: Folder,
 	source: BasePart,
@@ -165,7 +183,7 @@ local function makeChunk(
 		rng:NextNumber(-4, 4),
 		rng:NextNumber(-4, 4)
 	)
-	Debris:AddItem(chunk, DestructionConfig.DebrisLifetime)
+	scheduleChunkDespawn(chunk, fire)
 
 	for index = #activeDebris, 1, -1 do
 		if not activeDebris[index].Parent then
