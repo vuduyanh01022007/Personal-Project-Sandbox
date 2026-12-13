@@ -250,7 +250,9 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 ### Two hand-built biomes
 
-**Mountain Cliff** — an expanded terraced stone landmark with six stacked rock ledges, chunky cobblestone faces, pale rims, grass tops, moss bands, oversized broadleaf trees, palms, pines, a stepped waterfall, and a round pond. The base spans **124×96 studs** and the summit rises **81 studs** above the meadow, while the east face stays at the familiar approach so the waterfall and pond keep their place. Stone stairs climb the east face of every tier. Five forage nodes sit on the exposed grass rings.
+**Mountain Cliff** — a terraced stone range rather than one isolated landmark. The central cliff keeps its six stacked ledges, cobblestone faces, pale rims, grass tops, moss bands, broadleaf trees, palms, pines, stepped waterfall, and round pond. Its base spans **124×96 studs** and the summit rises **81 studs**, while the east face stays at the familiar approach.
+
+Four climbable satellite peaks ring the basin: **North Peak** (four tiers), **South Peak**, **East Peak**, and **Southeast Peak**. Every tier on every peak has stone stairs. Connecting **gravel paths** run from the entrance and farm sign to the main stairs, loop the basin, and branch to each satellite. Eight mountain forage nodes sit on the exposed grass rings.
 
 **Coastal Shore & Pier** — a smooth sand beach, `SeaWater`, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade. The water is tagged `FishingZone`.
 
@@ -379,7 +381,7 @@ Two-player visits still need a live-server pass; local Studio testing is single-
 | Starter farm | `x = ±12`, `z = -12 / 0 / 12` | Six raised planters |
 | Market plaza | `(36, 0, 96)` | 64×34 raised sand plaza, z ≈ 79–113 |
 | Shelter lanes | Base `(126, 0, 0)` | 84-stud spacing, 3-wide grid, 15 lanes |
-| Mountain Cliff | Base `x ≈ -233…-109`, `z ≈ -30…66` | Six terraces, 81-stud summit, waterfall, five nodes |
+| Mountain range | Core `x ≈ -233…-109`, `z ≈ -30…66` | Main cliff plus four peaks, gravel paths, waterfall, eight nodes |
 | Coast & Pier | Around `(0, 0, -160)` | Beach, pier, `FishingZone`, five nodes |
 | Ferryman dock | `(18, 2.4, -226)` | End of the pier |
 | Block meadow | `±360` extent | Hills, detail cubes, boulders |

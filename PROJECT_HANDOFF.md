@@ -39,8 +39,13 @@
   silhouette, east-face stairs, waterfall, pond, and mossy grass ledges.
 - Face-block rows/columns, boulder counts, moss, rim rocks, and ledge tufts now
   scale with tier size so the larger walls keep the original chunky density.
-- Ledge trees, ferns, base boulders, and all five mountain forage nodes moved to
-  the new exposed rings; the nodes sit on tiers 1, 2, 3, 4, and 6.
+- Ledge trees, ferns, base boulders, and the original mountain forage nodes moved
+  to the new exposed rings; the nodes sit on tiers 1, 2, 3, 4, and 6.
+- Added a small mountain **range**: North Peak (four tiers), South Peak, East
+  Peak, and Southeast Peak, all with climbable east-face stairs and ledge trees.
+- Added gravel paths from the entrance and farm sign to the main stairs, around
+  the basin, and out to every satellite peak. Three new mountain forage nodes
+  bring the total to eight.
 
 ### Block terrain + naturalized map
 

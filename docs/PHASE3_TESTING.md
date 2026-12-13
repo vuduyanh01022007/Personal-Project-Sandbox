@@ -28,17 +28,18 @@ Press **Play (F5)**. The Output should include:
   **terraced stone landmark** modelled after the reference: six stacked rock
   ledges on a 124×96-stud base, Cobblestone faces with pale rims, deep grass
   tops, mossy bands, oversized round broadleaf trees, palms, pines, and a stepped
-  waterfall into a round pond. The summit rises 81 studs above the meadow. There
-  is no dirt trail — walk across the grass and climb the stone staircase on the
-  east face to each tier. Walk the five mountain forage nodes on the exposed
-  grass rings and check they are reachable.
+  waterfall into a round pond. The summit rises 81 studs above the meadow. Four
+  smaller peaks ring the basin, and gravel paths link the entrance, main stairs,
+  and every satellite. Climb the stone staircase on the east face of each tier.
+  Walk all eight mountain forage nodes on the exposed grass rings and check they
+  are reachable.
 - South of the farm, find the **COAST & PIER** signpost, smooth sand beach,
   smooth `SeaWater`, and wooden pier.
 - Both signs letter their physical timber boards (cream panel + dark text); there
   should be no floating label above them.
 - The beach and sea should look smooth (no noisy Sand/Slate ripple texture), with
   a wet-sand strip and a soft foam line at the shoreline.
-- There should be **5 forage nodes** on the mountain and **5** on the coast/pier.
+- There should be **8 forage nodes** on the mountain and **5** on the coast/pier.
 - Confirm the organized lantern rows: 8 along the beach promenade and 6 on the pier.
   At night they glow and the glass turns warm.
 - The zones should be clear of random Phase 1/2 trees.

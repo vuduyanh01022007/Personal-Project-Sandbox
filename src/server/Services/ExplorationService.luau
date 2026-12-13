@@ -271,6 +271,8 @@ local ROCK_COLORS = {
 }
 local ROCK_MOSS = Color3.fromRGB(78, 104, 60)
 local ROCK_STAIR = Color3.fromRGB(112, 108, 100)
+local MOUNTAIN_PATH = Color3.fromRGB(183, 157, 117)
+local MOUNTAIN_PATH_EDGE = Color3.fromRGB(136, 131, 118)
 
 local function rockStyle(rng: Random): (Color3, Enum.Material)
 	local roll = rng:NextNumber()
@@ -1240,6 +1242,97 @@ local function buildSmallCliff(parent: Instance, specs: { TierSpec }, baseY: num
 	return tiers
 end
 
+-- A smaller, fully climbable peak: stacked tiers with stairs cut into the east
+-- face. These fill out the mountain basin around the main cliff.
+local function buildSatellitePeak(parent: Instance, specs: { TierSpec }, baseY: number, rng: Random): { TierInfo }
+	local tiers = buildSmallCliff(parent, specs, baseY, rng)
+	local first = tiers[1]
+	if first then
+		buildCliffStairs(parent, first, baseY, first.EastX + 11)
+	end
+	for index = 2, #tiers do
+		local tier = tiers[index]
+		local lower = tiers[index - 1]
+		if tier and lower then
+			buildCliffStairs(parent, tier, lower.Top, lower.EastX)
+		end
+	end
+	return tiers
+end
+
+-- Walkable mountain trail. Segments sit on the flat basin floor between peaks.
+local function buildMountainPath(parent: Instance, points: { Vector2 }, baseY: number, width: number)
+	for index = 1, #points - 1 do
+		local from = points[index]
+		local to = points[index + 1]
+		local delta = to - from
+		local length = delta.Magnitude
+		if length > 0.5 then
+			local mid = (from + to) * 0.5
+			local cframe = CFrame.lookAt(
+				Vector3.new(mid.X, baseY + 0.06, mid.Y),
+				Vector3.new(to.X, baseY + 0.06, to.Y)
+			)
+			makePart(
+				parent,
+				"MountainPath",
+				Vector3.new(width, 0.12, length + 1.1),
+				cframe,
+				MOUNTAIN_PATH,
+				Enum.Material.Sand,
+				nil,
+				false,
+				false
+			)
+			for _, side in { -1, 1 } do
+				makePart(
+					parent,
+					"MountainPathEdge",
+					Vector3.new(0.35, 0.08, length + 1.1),
+					cframe * CFrame.new(side * (width * 0.5 + 0.25), 0.04, 0),
+					MOUNTAIN_PATH_EDGE,
+					Enum.Material.Slate,
+					nil,
+					false,
+					false
+				)
+			end
+		end
+	end
+end
+
+local function decoratePeak(parent: Instance, tiers: { TierInfo }, rng: Random)
+	for index, tier in tiers do
+		local spec = tier.Spec
+		local inset = if index < #tiers then 4.5 else 0
+		for side = -1, 1, 2 do
+			-- Keep the trunk on the exposed outer ring; an inward offset would
+			-- bury it inside the next tier up.
+			local x = tier.CenterX + side * math.max(spec.Width * 0.5 - 2, 3)
+			local z = tier.CenterZ + rng:NextNumber(-spec.Depth * 0.3, spec.Depth * 0.3)
+			if math.abs(z - (tier.CenterZ - spec.Depth * 0.34)) > 5 then
+				TreeModels.spawnScaled(
+					parent,
+					Vector3.new(x, tier.Top + 0.3, z),
+					rng,
+					if index == #tiers then "pine" else "broadleaf",
+					rng:NextNumber(0.75, 1.15)
+				)
+			end
+			addLedgeTuft(
+				parent,
+				Vector3.new(
+					tier.CenterX - side * math.max(spec.Width * 0.5 - 1.2, 2),
+					tier.Top + 0.6,
+					tier.CenterZ + rng:NextNumber(-spec.Depth * 0.36, spec.Depth * 0.36 - inset)
+				),
+				rng:NextNumber(1.4, 2.6),
+				rng
+			)
+		end
+	end
+end
+
 local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
 	local points = {
 		Vector3.new(-90, 0, 22),
@@ -1259,6 +1352,24 @@ local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
 		Vector3.new(-210, 0, 74),
 		Vector3.new(-160, 0, -40),
 		Vector3.new(-210, 0, -40),
+		-- Satellite-peak skirts and basin rocks.
+		Vector3.new(-160, 0, 150),
+		Vector3.new(-245, 0, 140),
+		Vector3.new(-250, 0, 110),
+		Vector3.new(-145, 0, 80),
+		Vector3.new(-125, 0, 65),
+		Vector3.new(-100, 0, 120),
+		Vector3.new(-20, 0, 130),
+		Vector3.new(-25, 0, 72),
+		Vector3.new(-10, 0, 55),
+		Vector3.new(-150, 0, -140),
+		Vector3.new(-240, 0, -135),
+		Vector3.new(-245, 0, -75),
+		Vector3.new(-150, 0, -80),
+		Vector3.new(-130, 0, -115),
+		Vector3.new(-85, 0, -120),
+		Vector3.new(-70, 0, -50),
+		Vector3.new(-60, 0, -70),
 	}
 	for index, point in points do
 		local size = rng:NextNumber(2.5, 6.5)
@@ -1311,6 +1422,32 @@ local function plantReferenceTrees(parent: Instance, tiers: { TierInfo }, baseY:
 	ground(-246, 72, "pine", 1.35)
 	ground(-96, 88, "pine", 1.1)
 	ground(-246, 22, "palm", 0.9)
+
+	-- Basin groves around the satellite peaks keep the flanks from reading as
+	-- empty lawn between the stone.
+	ground(-155, 150, "pine", 1.25)
+	ground(-235, 155, "broadleaf", 1.4)
+	ground(-250, 120, "pine", 1.2)
+	ground(-120, 145, "pine", 1.05)
+	ground(-95, 125, "broadleaf", 1.2)
+	ground(-65, 110, "pine", 1.0)
+	ground(-28, 120, "broadleaf", 1.1)
+	ground(-20, 92, "palm", 0.95)
+	ground(-22, 68, "pine", 1.0)
+	ground(-35, 45, "broadleaf", 1.1)
+	ground(-150, -140, "pine", 1.3)
+	ground(-240, -140, "broadleaf", 1.45)
+	ground(-250, -95, "pine", 1.15)
+	ground(-155, -85, "broadleaf", 1.2)
+	ground(-135, -120, "pine", 1.05)
+	ground(-90, -125, "pine", 1.0)
+	ground(-145, -25, "broadleaf", 1.15)
+	ground(-80, -45, "pine", 1.0)
+	ground(-245, 0, "pine", 1.1)
+	ground(-245, 50, "broadleaf", 1.2)
+	ground(-110, 60, "pine", 1.0)
+	ground(-90, 40, "broadleaf", 1.1)
+	ground(-125, -20, "pine", 0.95)
 
 	-- Ledge trees on the exposed rings of each tier. Each point sits on its
 	-- own tier and outside the next tier up, so nothing is buried by the
@@ -1373,20 +1510,101 @@ local function buildReferenceCliff(folder: Folder)
 
 	buildCliffCascade(folder, tiers, baseY)
 
-	buildSmallCliff(folder, {
-		{ X = -224, Z = 84, Width = 42, Depth = 34, Height = 5 },
-		{ X = -228, Z = 80, Width = 31, Depth = 25, Height = 4 },
-		{ X = -231, Z = 84, Width = 20, Depth = 17, Height = 3.5 },
+	-- Satellite peaks turn the single landmark into a small range. Each one is
+	-- climbable, so the added mass also adds places to walk rather than just
+	-- scenery.
+	local northPeak = buildSatellitePeak(folder, {
+		{ X = -190, Z = 118, Width = 84, Depth = 58, Height = 14 },
+		{ X = -195, Z = 114, Width = 66, Depth = 44, Height = 12 },
+		{ X = -200, Z = 120, Width = 46, Depth = 30, Height = 11 },
+		{ X = -201, Z = 118, Width = 28, Depth = 18, Height = 9 },
 	}, baseY, stoneRng)
+
+	local southPeak = buildSatellitePeak(folder, {
+		{ X = -205, Z = -102, Width = 72, Depth = 50, Height = 12 },
+		{ X = -209, Z = -105, Width = 54, Depth = 36, Height = 11 },
+		{ X = -213, Z = -100, Width = 34, Depth = 22, Height = 10 },
+	}, baseY, stoneRng)
+
+	local eastPeak = buildSatellitePeak(folder, {
+		{ X = -73, Z = 100, Width = 52, Depth = 42, Height = 10 },
+		{ X = -77, Z = 97, Width = 38, Depth = 30, Height = 9 },
+		{ X = -81, Z = 101, Width = 24, Depth = 18, Height = 8 },
+	}, baseY, stoneRng)
+
+	local southEastPeak = buildSatellitePeak(folder, {
+		{ X = -112, Z = -62, Width = 44, Depth = 36, Height = 8 },
+		{ X = -116, Z = -65, Width = 30, Depth = 20, Height = 7 },
+	}, baseY, stoneRng)
+
+	-- Foothill near the entrance, useful as a first climb.
 	buildSmallCliff(folder, {
 		{ X = -72, Z = -18, Width = 28, Depth = 24, Height = 4 },
 		{ X = -76, Z = -21, Width = 19, Depth = 16, Height = 3 },
 	}, baseY, stoneRng)
 
+	-- The trail network links the entrance to the main stairs, loops around the
+	-- basin, and branches up toward each new peak.
+	local entrance = {
+		Vector2.new(-34, 15),
+		Vector2.new(-52, 12),
+		Vector2.new(-78, 5),
+		Vector2.new(-90, -2),
+		Vector2.new(-96, -15),
+	}
+	buildMountainPath(folder, entrance, baseY, 6)
+
+	local basinLoop = {
+		Vector2.new(-96, -15),
+		Vector2.new(-110, -38),
+		Vector2.new(-140, -40),
+		Vector2.new(-140, -52),
+		Vector2.new(-180, -55),
+		Vector2.new(-225, -50),
+		Vector2.new(-242, -20),
+		Vector2.new(-240, 20),
+		Vector2.new(-238, 60),
+		Vector2.new(-228, 78),
+		Vector2.new(-205, 84),
+		Vector2.new(-160, 84),
+		Vector2.new(-144, 84),
+		Vector2.new(-137, 99),
+	}
+	buildMountainPath(folder, basinLoop, baseY, 6)
+
+	buildMountainPath(folder, {
+		Vector2.new(-180, -55),
+		Vector2.new(-160, -55),
+		Vector2.new(-158, -70),
+		Vector2.new(-158, -98),
+		Vector2.new(-158, -119),
+	}, baseY, 5)
+
+	buildMountainPath(folder, {
+		Vector2.new(-58, 10),
+		Vector2.new(-52, 38),
+		Vector2.new(-45, 64),
+		Vector2.new(-36, 86),
+	}, baseY, 5)
+
+	buildMountainPath(folder, {
+		Vector2.new(-110, -38),
+		Vector2.new(-85, -38),
+		Vector2.new(-79, -74),
+	}, baseY, 5)
+
+	decoratePeak(folder, northPeak, stoneRng)
+	decoratePeak(folder, southPeak, stoneRng)
+	decoratePeak(folder, eastPeak, stoneRng)
+	decoratePeak(folder, southEastPeak, stoneRng)
+
+	buildSignpost(folder, -108, -34, "MOUNTAIN PASS", 90)
+	buildSignpost(folder, -158, -66, "SOUTH CRAG", 0)
+
 	buildBaseScatter(folder, baseY, stoneRng)
 	plantReferenceTrees(folder, tiers, baseY, stoneRng)
 
-	print(`[SaltpineCove][Exploration] terraced reference cliff ready with {#tiers} ledges`)
+	print(`[SaltpineCove][Exploration] mountain range ready with {#tiers} main ledges and 4 satellite peaks`)
 	return tiers
 end
 
@@ -1629,6 +1847,22 @@ local function buildTrailLamps(folder: Folder)
 	for _, z in { -162, -182, -202 } do
 		buildTrailLamp(folder, -5.2, z)
 		buildTrailLamp(folder, 5.2, z)
+	end
+
+	-- Mountain pass lamps, spaced to mark each branch without lighting the
+	-- whole basin like a plaza.
+	for _, point in {
+		{ x = -52, z = 10 },
+		{ x = -88, z = -2 },
+		{ x = -108, z = -35 },
+		{ x = -155, z = -60 },
+		{ x = -235, z = 40 },
+		{ x = -210, z = 88 },
+		{ x = -137, z = 94 },
+		{ x = -36, z = 80 },
+		{ x = -160, z = -100 },
+	} do
+		buildTrailLamp(folder, point.x, point.z)
 	end
 end
 
@@ -2006,6 +2240,9 @@ function ExplorationService.init()
 	createNode(nodeFolder, "mountain_3", "Mountain", -150, 52)
 	createNode(nodeFolder, "mountain_4", "Mountain", -180, 42)
 	createNode(nodeFolder, "mountain_5", "Mountain", -190, 20)
+	createNode(nodeFolder, "mountain_6", "Mountain", -168, 136)
+	createNode(nodeFolder, "mountain_7", "Mountain", -180, -84)
+	createNode(nodeFolder, "mountain_8", "Mountain", -58, 112)
 
 	createNode(nodeFolder, "coast_1", "Coast", -60, -125)
 	createNode(nodeFolder, "coast_2", "Coast", 55, -120)
