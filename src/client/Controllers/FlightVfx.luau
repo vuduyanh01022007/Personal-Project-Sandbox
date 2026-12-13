@@ -1654,35 +1654,50 @@ function FlightVfx.realityBass(position: Vector3, final: boolean, config: Config
 	Debris:AddItem(host, 14)
 end
 
-function FlightVfx.realityAfterimage(position: Vector3, previous: Vector3?, config: Config)
-	local ghost = makePart(workspace, "RealityGhost", Vector3.new(2.6, 5.6, 2.6))
-	ghost.Material = Enum.Material.Neon
-	ghost.Color = Color3.fromRGB(196, 240, 255)
-	ghost.Transparency = 0.35
-	ghost.CanCollide = false
-	ghost.CanQuery = false
-	ghost.Anchored = true
-	ghost.CFrame = CFrame.new(position)
-	TweenService:Create(ghost, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+function FlightVfx.realitySpark(position: Vector3, previous: Vector3?, config: Config)
+	-- A small point of light left behind the body. The old afterimage was a
+	-- body-sized block at the avatar's own position, which hid the character
+	-- during the dash. Sitting the spark a little behind the travel direction
+	-- keeps the avatar visible.
+	local sparkPosition = position
+	if previous then
+		local direction = position - previous
+		if direction.Magnitude > 0.1 then
+			sparkPosition = position - direction.Unit * 3.2
+		end
+	end
+
+	local spark = makePart(workspace, "RealitySpark", Vector3.new(1.4, 1.4, 1.4))
+	spark.Shape = Enum.PartType.Ball
+	spark.Material = Enum.Material.Neon
+	spark.Color = Color3.fromRGB(255, 251, 224)
+	spark.Transparency = 0.05
+	spark.CFrame = CFrame.new(sparkPosition)
+
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 244, 210)
+	glow.Brightness = 3.5
+	glow.Range = 22
+	glow.Shadows = false
+	glow.Parent = spark
+
+	TweenService:Create(spark, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(4.2, 4.2, 4.2),
 		Transparency = 1,
-		Size = Vector3.new(4, 7, 4),
 	}):Play()
-	Debris:AddItem(ghost, 0.5)
+	Debris:AddItem(spark, 0.4)
 
 	if previous then
 		local delta = position - previous
 		local length = delta.Magnitude
 		if length > 1 then
-			local beam = makePart(workspace, "RealityTrail", Vector3.new(0.9, 0.9, length))
+			local beam = makePart(workspace, "RealityTrail", Vector3.new(0.45, 0.45, length))
 			beam.Material = Enum.Material.Neon
-			beam.Color = Color3.fromRGB(180, 236, 255)
-			beam.Transparency = 0.2
-			beam.CanCollide = false
-			beam.CanQuery = false
-			beam.Anchored = true
+			beam.Color = Color3.fromRGB(220, 246, 255)
+			beam.Transparency = 0.3
 			beam.CFrame = CFrame.lookAt(previous + delta * 0.5, position)
-			TweenService:Create(beam, TweenInfo.new(0.35), { Transparency = 1 }):Play()
-			Debris:AddItem(beam, 0.4)
+			TweenService:Create(beam, TweenInfo.new(0.3), { Transparency = 1 }):Play()
+			Debris:AddItem(beam, 0.34)
 		end
 	end
 end

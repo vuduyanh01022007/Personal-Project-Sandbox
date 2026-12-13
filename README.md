@@ -56,11 +56,12 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   blast take collapse hits too. The sky eases back over several seconds. The HUD
   shows a second skill counter and cooldown.
 - **Reality break.** Pressing **X** tears the screen into negative colours and
-  pins the body to a fast zigzag through the city. Each snap is nearly instant
-  and leaves a neon afterimage and light trail; every angle break detonates with
-  a blast while the colour inversion sweeps in from an expanding ring. The last
-  hit returns the body to its start and opens a massive light explosion that
-  flattens buildings across a wide area. The colours ease back after the run.
+  pins the body to a fast zigzag through the city. Each leg starts slow, eases
+  into its top speed, and leaves a spark of light with a thin trail; every angle
+  break detonates with a blast while the colour inversion sweeps in from an
+  expanding ring. The last hit returns the body to its start and opens a massive
+  light explosion that flattens buildings across a wide area. The colours ease
+  back after the run, and the dash always hands control back when it ends.
   Every snap also drops a sub-bass cue built from the impact sample pitched far
   down and stripped to its lows; the final hit is heavier and lower still.
   The HUD shows a skill counter and cooldown.

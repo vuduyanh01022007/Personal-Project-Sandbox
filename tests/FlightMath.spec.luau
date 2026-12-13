@@ -5,6 +5,25 @@
 
 local FlightMath = require("./FlightMath")
 
+-- Minimal Vector3 for the path-duration tests. The plain luau CLI has no
+-- Roblox datatypes, so this only needs the operations FlightMath touches.
+local VecMeta = {}
+VecMeta.__index = VecMeta
+VecMeta.__sub = function(a, b)
+	return setmetatable({ X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z }, VecMeta)
+end
+VecMeta.__index = function(self, key)
+	if key == "Magnitude" then
+		return math.sqrt(self.X * self.X + self.Y * self.Y + self.Z * self.Z)
+	end
+	return VecMeta[key]
+end
+local Vector3 = {
+	new = function(x: number, y: number, z: number)
+		return setmetatable({ X = x, Y = y, Z = z }, VecMeta)
+	end,
+}
+
 local passed = 0
 local failed = 0
 
@@ -276,6 +295,32 @@ check("forward speed is the same at 30 and 240 fps", (function()
 		return speed
 	end
 	return math.abs(at(30) - at(240)) < 0.5
+end)())
+
+-- reality break timing -----------------------------------------------------
+
+check("reality progress starts at zero and ends at one", (function()
+	return FlightMath.realityProgress(0, 1.8) == 0 and near(FlightMath.realityProgress(1, 1.8), 1)
+end)())
+check("reality progress is slow at the start", FlightMath.realityProgress(0.5, 1.8) < 0.5)
+check("reality progress is clamped", (function()
+	return near(FlightMath.realityProgress(5, 1.8), 1) and FlightMath.realityProgress(-2, 1.8) == 0
+end)())
+check("a negative ease falls back to linear", near(FlightMath.realityProgress(0.5, 0), 0.5))
+check("a reality leg lasts longer with a higher ease", (function()
+	local short = FlightMath.realitySegmentDuration(200, 3200, 1.2)
+	local long = FlightMath.realitySegmentDuration(200, 3200, 1.8)
+	return long > short
+end)())
+check("a zero-speed reality leg has no duration", FlightMath.realitySegmentDuration(200, 0, 1.8) == 0)
+check("the path duration sums every leg", (function()
+	local points = { Vector3.new(0, 0, 0), Vector3.new(100, 0, 0), Vector3.new(100, 0, 100) }
+	local total = FlightMath.realityPathDuration(points, 3200, 1.8)
+	local first = FlightMath.realitySegmentDuration(100, 3200, 1.8)
+	return near(total, first * 2)
+end)())
+check("a single-point path has no duration", (function()
+	return FlightMath.realityPathDuration({ Vector3.new(0, 0, 0) }, 3200, 1.8) == 0
 end)())
 
 -- clampSpeed ---------------------------------------------------------------

@@ -206,6 +206,16 @@ local function guardMovement(dt: number)
 			continue
 		end
 
+		-- A reality break is a server-accepted teleport, so the normal
+		-- displacement guard would drag the body back mid-dash. Keep the
+		-- tracking position current so the first check after the dash looks
+		-- like ordinary flight.
+		if player:GetAttribute("SkylineRealityBreak") == true then
+			record.LastPosition = root.Position
+			record.LastCheck = os.clock()
+			continue
+		end
+
 		-- Instantaneous speed cap. The displacement check below catches
 		-- teleports, but without this a client could hold a speed just above
 		-- the cap and pass every averaged sample forever.
@@ -346,6 +356,7 @@ end
 -- Used by a city reset. The client also receives CityReset so its local flight
 -- state and mouse lock stop at the same time.
 function FlightService.resetFlight(player: Player)
+	player:SetAttribute("SkylineRealityBreak", false)
 	if records[player] then
 		setFlying(player, false)
 	end

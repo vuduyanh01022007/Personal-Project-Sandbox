@@ -103,11 +103,13 @@ local realitySegment = 1
 local realitySegmentTime = 0
 local realityGhostTime = 0
 local realityLastGhost: Vector3? = nil
+-- Bumped whenever a dash starts or ends. A delayed safety timeout checks this
+-- token so an old dash can never clear a newer one.
+local realityToken = 0
 -- Shift lock: a position pin the player can set in mid-air. While pinned the
 -- view orbits that point instead of being dragged wherever the avatar flies.
 local shiftAnchor: Vector3? = nil
 local shiftLock = false
-local realityFinished = false
 
 -- The launch ramp of the current dash.
 local dashStartSpeed = 0
@@ -873,7 +875,11 @@ local function stopFlight(landed: boolean)
 	takeoffHoldTime = 0
 	jumpBoostTime = 0
 	realityActive = false
+	realityToken += 1
 	realityPath = {}
+	realitySegment = 1
+	realitySegmentTime = 0
+	realityGhostTime = 0
 	realityLastGhost = nil
 	RealityBreak.stop()
 	shiftLock = false
@@ -1005,6 +1011,14 @@ local function bindCharacter(character: Model)
 	pendingFromGround = false
 	pendingJump = false
 	steerLock = false
+	realityActive = false
+	realityToken += 1
+	realityPath = {}
+	realitySegment = 1
+	realitySegmentTime = 0
+	realityGhostTime = 0
+	realityLastGhost = nil
+	RealityBreak.stop()
 
 	humanoid = newHumanoid
 	root = newRoot
@@ -1243,8 +1257,43 @@ local function targetFov(): number
 	return speedFov
 end
 
+-- Leave the dash and hand control back to normal flight. The client calls this
+-- when it reaches the last point, the server's final hit calls it, and the
+-- incoming handler arms a timeout in case that hit never arrives. Without a
+-- guaranteed exit the active flag would pin updateFlight in the dash branch
+-- forever, which is what made flight feel dead after X.
+local function endRealityBreak()
+	if not realityActive then
+		return
+	end
+	realityToken += 1
+	realityActive = false
+	realityPath = {}
+	realitySegment = 1
+	realitySegmentTime = 0
+	realityGhostTime = 0
+	realityLastGhost = nil
+	RealityBreak.stop()
+
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+	if flying and root then
+		state = "Hover"
+		speed = 0
+		charge = 0
+		lateralVelocity = Vector3.zero
+		travelDirection = cameraHeading(root)
+		if humanoid then
+			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+		end
+	end
+	updateHud()
+end
+
 local function updateFlight(dt: number)
-	if not flying or not root or not humanoid then
+	if not root or not humanoid then
 		return
 	end
 
@@ -1253,24 +1302,33 @@ local function updateFlight(dt: number)
 		camera = workspace.CurrentCamera
 	end
 
-	flightTime += dt
-
 	-- Reality break drives the body itself: a hard zigzag through the path the
-	-- server accepted. Normal steering, speed and landing are skipped.
+	-- server accepted. It works on the ground too, and normal steering, speed
+	-- and landing are skipped until it ends.
 	if realityActive then
 		if #realityPath >= 2 and realitySegment < #realityPath then
 			local from = realityPath[realitySegment]
 			local to = realityPath[realitySegment + 1]
 			local delta = to - from
 			local length = math.max(delta.Magnitude, 1)
+			local duration = FlightMath.realitySegmentDuration(
+				length,
+				DestructionConfig.RealityBreakSpeed,
+				DestructionConfig.RealityBreakEase
+			)
 			realitySegmentTime += dt
-			local t = math.clamp(realitySegmentTime * DestructionConfig.RealityBreakSpeed / length, 0, 1)
-			root.CFrame = CFrame.lookAt(from:Lerp(to, t), to)
+			local raw = if duration > 0 then realitySegmentTime / duration else 1
+			local t = FlightMath.realityProgress(raw, DestructionConfig.RealityBreakEase)
+			local progress = from:Lerp(to, t)
+			-- At t == 1 the remaining direction is zero, and lookAt rejects
+			-- that. Keep the leg direction on the arrival frame.
+			local look = if t >= 1 then delta else to - progress
+			root.CFrame = CFrame.lookAt(progress, progress + look)
 			root.AssemblyLinearVelocity = delta.Unit * DestructionConfig.RealityBreakSpeed
-			-- Leave a bright afterimage and a short trail behind the body.
+			-- Leave a spark of light and a short trail behind the body.
 			realityGhostTime += dt
 			if realityGhostTime >= 0.028 then
-				FlightVfx.realityAfterimage(root.Position, realityLastGhost, FlightConfig.Vfx)
+				FlightVfx.realitySpark(root.Position, realityLastGhost, FlightConfig.Vfx)
 				realityLastGhost = root.Position
 				realityGhostTime = 0
 			end
@@ -1279,12 +1337,22 @@ local function updateFlight(dt: number)
 				realitySegmentTime = 0
 			end
 		else
-			realityFinished = true
+			-- The body reached the end of the path. Do not wait on the final
+			-- network hit to release the controls.
+			endRealityBreak()
 		end
-		camera.FieldOfView = FlightMath.approach(camera.FieldOfView, targetFov() + 14, 18, dt)
-		updateHud()
+		if realityActive then
+			camera.FieldOfView = FlightMath.approach(camera.FieldOfView, targetFov() + 14, 18, dt)
+			updateHud()
+			return
+		end
+	end
+
+	if not flying then
 		return
 	end
+
+	flightTime += dt
 	crashGrace = math.max(0, crashGrace - dt)
 	crashPose = math.max(0, crashPose - dt / FlightConfig.CrashPoseDuration)
 	-- The planted crouch holds until takeoffHoldTime runs out, then the body
@@ -2039,13 +2107,26 @@ function FlightController.start()
 		realitySegmentTime = 0
 		realityGhostTime = 0
 		realityLastGhost = nil
-		realityFinished = false
 		realityActive = true
+		realityToken += 1
+		local token = realityToken
 		if root then
 			FlightVfx.realityRing(root.Position + camera.CFrame.LookVector * 18)
 			FlightVfx.realityBass(root.Position, false, FlightConfig.Vfx)
 		end
-		RealityBreak.start(#path * DestructionConfig.RealityBreakInterval + 0.6)
+		local duration = FlightMath.realityPathDuration(
+			path,
+			DestructionConfig.RealityBreakSpeed,
+			DestructionConfig.RealityBreakEase
+		)
+		RealityBreak.start(duration + 0.6)
+		-- The server's final hit normally ends the dash. This timeout is the
+		-- safety net when that hit is lost, so the controls always come back.
+		task.delay(duration + 1.2, function()
+			if token == realityToken and realityActive then
+				endRealityBreak()
+			end
+		end)
 		if flying then
 			crashShake = math.max(crashShake, 1.2)
 		end
@@ -2061,8 +2142,7 @@ function FlightController.start()
 		if final then
 			FlightVfx.lightBurst(position, DestructionConfig.RealityBreakFinalRadius, FlightConfig.Vfx)
 			FlightVfx.realityBass(position, true, FlightConfig.Vfx)
-			realityActive = false
-			RealityBreak.stop()
+			endRealityBreak()
 		end
 	end)
 
@@ -2082,7 +2162,12 @@ function FlightController.start()
 		realityCooldown = 0
 		realityPending = false
 		realityActive = false
+		realityToken += 1
 		realityPath = {}
+		realitySegment = 1
+		realitySegmentTime = 0
+		realityGhostTime = 0
+		realityLastGhost = nil
 		RealityBreak.stop()
 		StormSky.reset()
 	end)

@@ -179,6 +179,36 @@ function FlightMath.levelLean(speed: number, config: Config): number
 	return lean
 end
 
+-- Reality break timing. The dash eases in, so each leg starts slow and
+-- accelerates into the next corner. A leg's duration is stretched by the same
+-- exponent so the top speed at arrival is still RealityBreakSpeed instead of
+-- multiplying it.
+function FlightMath.realitySegmentDuration(length: number, speed: number, ease: number): number
+	local exponent = if ease > 0 then ease else 1
+	if speed <= 0.001 then
+		return 0
+	end
+	return math.max(length, 1) * exponent / speed
+end
+
+-- Progress along one leg, 0 to 1. Raising raw time to the exponent makes the
+-- first part of the leg slow and the last part fast.
+function FlightMath.realityProgress(raw: number, ease: number): number
+	local exponent = if ease > 0 then ease else 1
+	return math.clamp(raw, 0, 1) ^ exponent
+end
+
+-- Total dash time for a path, using the same per-leg timing as the client so
+-- the server can land its hits when the body actually arrives.
+function FlightMath.realityPathDuration(points: { Vector3 }, speed: number, ease: number): number
+	local total = 0
+	for index = 2, #points do
+		local length = (points[index] - points[index - 1]).Magnitude
+		total += FlightMath.realitySegmentDuration(length, speed, ease)
+	end
+	return total
+end
+
 -- Clamp a requested speed to the published envelope. Used by the server guard.
 function FlightMath.clampSpeed(speed: number, cap: number): number
 	if speed ~= speed then -- NaN guard

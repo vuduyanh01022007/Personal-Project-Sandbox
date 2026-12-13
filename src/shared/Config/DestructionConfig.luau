@@ -200,8 +200,10 @@ DestructionConfig.LightningMaxSideBuildings = 5
 -- X skill: reality break. The caster pinballs across the city in a zigzag,
 -- exploding at every corner and ending in a wide light blast.
 DestructionConfig.RealityBreakCooldown = 18
+-- Top speed at the end of each leg. The dash eases in, so a higher ease makes
+-- the start slower and the leg longer without raising the arrival speed.
 DestructionConfig.RealityBreakSpeed = 3200
-DestructionConfig.RealityBreakInterval = 0.09
+DestructionConfig.RealityBreakEase = 1.8
 DestructionConfig.RealityBreakStep = 210
 DestructionConfig.RealityBreakMinPoints = 8
 DestructionConfig.RealityBreakMaxPoints = 12

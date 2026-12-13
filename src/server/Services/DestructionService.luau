@@ -16,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
 local DestructionConfig = require(Config:WaitForChild("DestructionConfig"))
+local FlightMath = require(Shared:WaitForChild("Utils"):WaitForChild("FlightMath"))
 local Validation = require(Shared:WaitForChild("Utils"):WaitForChild("Validation"))
 local Net = require(Shared:WaitForChild("Net"))
 
@@ -1253,8 +1254,20 @@ local function onRealityRequest(player: Player, path: any)
 	Net.fireClient(player, Net.Events.RealityBreakAccepted)
 	Net.fireAll(Net.Events.RealityBreakIncoming, points, player.UserId)
 	local generation = cityGeneration
+	-- The client eases into each leg, so an impact lands when the body reaches
+	-- that point, not on a fixed interval. The same pure timing functions run
+	-- on both sides and keep the explosions under the avatar.
+	local elapsed = 0
+	local total = 0
 	for index = 2, count do
-		task.delay(DestructionConfig.RealityBreakInterval * (index - 2), function()
+		local length = (points[index] - points[index - 1]).Magnitude
+		elapsed += FlightMath.realitySegmentDuration(
+			length,
+			DestructionConfig.RealityBreakSpeed,
+			DestructionConfig.RealityBreakEase
+		)
+		total = elapsed
+		task.delay(elapsed, function()
 			if generation ~= cityGeneration then
 				return
 			end
@@ -1265,8 +1278,15 @@ local function onRealityRequest(player: Player, path: any)
 			end
 		end)
 	end
-	task.delay(DestructionConfig.RealityBreakInterval * count + 1.5, function()
+	-- Movement guard is suspended for the dash so the server does not snap the
+	-- body back to its pre-dash position. The attribute is cleared with the
+	-- same window that frees the active slot.
+	player:SetAttribute("SkylineRealityBreak", true)
+	task.delay(total + 1.5, function()
 		activeReality = math.max(0, activeReality - 1)
+		if player.Parent then
+			player:SetAttribute("SkylineRealityBreak", false)
+		end
 	end)
 end
 
