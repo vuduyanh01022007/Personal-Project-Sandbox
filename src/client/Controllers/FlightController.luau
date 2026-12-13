@@ -2088,7 +2088,13 @@ function FlightController.start()
 		asteroidCasts += 1
 	end)
 
-	Net.on(Net.Events.LightningIncoming, function(position: Vector3, radius: number, duration: number, _caster: number)
+	Net.on(Net.Events.LightningIncoming, function(
+		position: Vector3,
+		radius: number,
+		duration: number,
+		_caster: number,
+		window: number?
+	)
 		if typeof(position) ~= "Vector3" then
 			return
 		end
@@ -2096,9 +2102,11 @@ function FlightController.start()
 		StormSky.lightning(linger)
 		crashShake = math.max(crashShake, 0.5)
 		if typeof(radius) == "number" and radius > 0 then
-			-- A faint mark on the ground tells players where the barrage is
-			-- about to land without drawing the bolts early.
-			FlightVfx.lightningMark(position, radius, FlightConfig.Vfx)
+			-- A faint mark on the ground tells players where the storm is
+			-- about to land without drawing the bolts early. It lasts for the
+			-- whole strike window, not just the warning.
+			local markLife = if typeof(window) == "number" and window > 0 then window else 2.4
+			FlightVfx.lightningMark(position, radius, FlightConfig.Vfx, markLife)
 		end
 	end)
 

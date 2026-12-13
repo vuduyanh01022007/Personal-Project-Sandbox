@@ -54,7 +54,11 @@ local cityGeneration = 0
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
 local activeCraters: { Instance } = {}
-local MAX_ACTIVE_DEBRIS = 320
+-- A 10 second lightning storm can put roughly 360 chunks in the air on its own.
+-- The cap sits above that so chunks finish their shrink instead of being culled.
+local MAX_ACTIVE_DEBRIS = 420
+-- A hard stop for scheduled lightning. Normal storms make 14-26 strikes.
+local MAX_LIGHTNING_STRIKES = 60
 
 local function trackCrater(part: Instance)
 	table.insert(activeCraters, part)
@@ -1121,7 +1125,14 @@ local function onLightningRequest(player: Player, target: any)
 	local warningTime = telegraph
 		+ duration
 		+ DestructionConfig.LightningSkyLinger
-	Net.fireAll(Net.Events.LightningIncoming, target, radius, warningTime, player.UserId)
+	Net.fireAll(
+		Net.Events.LightningIncoming,
+		target,
+		radius,
+		warningTime,
+		player.UserId,
+		telegraph + duration
+	)
 
 	-- One bolt every StrikeIntervalMin..Max seconds for the whole duration.
 	-- The first bolt lands on the aimed spot; every later one picks a random
@@ -1143,7 +1154,7 @@ local function onLightningRequest(player: Player, target: any)
 
 	strike(target, telegraph)
 	local elapsed = 0
-	while elapsed < duration do
+	while elapsed < duration and strikes < MAX_LIGHTNING_STRIKES do
 		local interval = math.max(
 			rng:NextNumber(
 				DestructionConfig.LightningStrikeIntervalMin,
@@ -1151,7 +1162,13 @@ local function onLightningRequest(player: Player, target: any)
 			),
 			0.05
 		)
-		elapsed = math.min(elapsed + interval, duration)
+		-- Stop before the end instead of squeezing a final bolt a few
+		-- milliseconds after the previous one.
+		local nextElapsed = elapsed + interval
+		if nextElapsed > duration then
+			break
+		end
+		elapsed = nextElapsed
 		local spread = radius * math.sqrt(rng:NextNumber(0.02, 1))
 		local angle = rng:NextNumber(0, math.pi * 2)
 		strike(
@@ -1164,7 +1181,9 @@ local function onLightningRequest(player: Player, target: any)
 		)
 	end
 
-	task.delay(warningTime, function()
+	-- Free the shared storm slot just after the last bolt. The sky keeps its
+	-- own linger, but a third player should not wait on a finished storm.
+	task.delay(telegraph + duration + 0.5, function()
 		activeLightning = math.max(0, activeLightning - 1)
 	end)
 	print(string.format("[Skyline] Lightning storm: %d strikes over %.0fs.", strikes, duration))
@@ -1703,6 +1722,10 @@ local function resetCity(player: Player)
 	table.clear(lastLightningAt)
 	table.clear(lastRealityAt)
 	cityGeneration += 1
+	-- Old storms are cancelled by the generation bump. Free their slots now
+	-- so a reset player is not locked out while the cleanup timers expire.
+	activeLightning = 0
+	activeReality = 0
 	for _, asteroid in activeAsteroids do
 		if asteroid.Parent then
 			asteroid:Destroy()

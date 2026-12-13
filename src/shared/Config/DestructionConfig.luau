@@ -193,8 +193,11 @@ DestructionConfig.LightningStrikeHeight = 520
 DestructionConfig.LightningBlastRadius = 72
 DestructionConfig.LightningExplosionScale = 3.2
 DestructionConfig.LightningCraterRadius = 38
-DestructionConfig.LightningCraterLifetime = 45
-DestructionConfig.LightningDebrisCount = 40
+-- A sustained storm makes many craters, so they clear sooner than a one-shot.
+DestructionConfig.LightningCraterLifetime = 30
+-- Kept lower than the one-shot value: one storm now makes many strikes, and
+-- this keeps the shared debris budget from culling chunks mid-air.
+DestructionConfig.LightningDebrisCount = 20
 -- A bolt also registers on the nearest buildings inside its blast.
 DestructionConfig.LightningMaxSideBuildings = 5
 

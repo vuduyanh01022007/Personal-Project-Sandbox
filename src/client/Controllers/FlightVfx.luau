@@ -763,7 +763,8 @@ function FlightVfx.asteroidCall(size: number, config: Config)
 end
 
 -- A soft blue ring marks the area the barrage is about to rake.
-function FlightVfx.lightningMark(position: Vector3, radius: number, config: Config)
+function FlightVfx.lightningMark(position: Vector3, radius: number, config: Config, lifetime: number?)
+	local life = if typeof(lifetime) == "number" and lifetime > 0 then lifetime else config.LightningMarkLifetime
 	local mark = makePart(workspace, "LightningMark", Vector3.new(0.2, radius * 2, radius * 2))
 	mark.Shape = Enum.PartType.Cylinder
 	mark.Material = Enum.Material.Neon
@@ -772,13 +773,13 @@ function FlightVfx.lightningMark(position: Vector3, radius: number, config: Conf
 	mark.CFrame = CFrame.new(Vector3.new(position.X, 0.3, position.Z)) * CFrame.Angles(0, 0, math.pi / 2)
 	TweenService:Create(
 		mark,
-		TweenInfo.new(config.LightningMarkLifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		{
 			Size = Vector3.new(0.2, radius * 2.4, radius * 2.4),
 			Transparency = 1,
 		}
 	):Play()
-	Debris:AddItem(mark, config.LightningMarkLifetime + 0.1)
+	Debris:AddItem(mark, life + 0.1)
 end
 
 local function addLightningPath(
