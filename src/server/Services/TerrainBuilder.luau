@@ -11,8 +11,9 @@ local TerrainBuilder = {}
 
 type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 
-local EXTENT = 380
+local EXTENT = 360
 local COARSE_CELL = 16
+local EDGE_SINK = 80
 local TRANSITION_BLEND = 72
 local MIN_VISIBLE_HEIGHT = 0.15
 
@@ -106,11 +107,87 @@ end
 local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	local blend = flatness(x, z, exclusions)
 	local height = rawHeight(x, z) * blend + blend * 2.2
-	-- Sink the outer 40 studs so the world edge rolls away instead of ending in
-	-- a square cliff.
-	local edge = smoothstep((EXTENT - math.max(math.abs(x), math.abs(z))) / 40)
+	-- Sink the outer band so the world edge rolls away instead of ending in a
+	-- square cliff. A wide band avoids a wall of giant steps at the rim.
+	local edge = smoothstep((EXTENT - math.max(math.abs(x), math.abs(z))) / EDGE_SINK)
 	return height * edge
 end
+
+-- Actual block tops recorded per coarse cell. Scenery snaps to these instead
+-- of re-sampling the smooth height field, which drifted from the cubes.
+local cellTops: { [string]: number } = {}
+type TopRect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number, Top: number }
+local topRects: { TopRect } = {}
+
+local function cellKey(x: number, z: number): string
+	local cx = math.floor(x / COARSE_CELL)
+	local cz = math.floor(z / COARSE_CELL)
+	return `{cx},{cz}`
+end
+
+local function cellTopAt(x: number, z: number): number?
+	return cellTops[cellKey(x, z)]
+end
+
+local function stackedFrom(map: { [string]: number }, x: number, z: number): number?
+	local cx = math.floor(x / COARSE_CELL)
+	local cz = math.floor(z / COARSE_CELL)
+	local best: number? = nil
+	for ox = -1, 1 do
+		for oz = -1, 1 do
+			local top = map[`{cx + ox},{cz + oz}`]
+			if top and (best == nil or top > best) then
+				best = top
+			end
+		end
+	end
+	return best
+end
+
+-- Highest top among the cell and its neighbours. A ragged block can overlap
+-- into the next cell, so the 3x3 window is what a point actually rests on.
+local function stackedTopAt(x: number, z: number): number?
+	return stackedFrom(cellTops, x, z)
+end
+
+-- Exact highest block top under a point. Scenery uses this so its base matches
+-- the cube it stands on rather than an approximate grid cell.
+local function topAtPoint(x: number, z: number): number?
+	local best: number? = nil
+	for _, rect in topRects do
+		if x >= rect.MinX and x <= rect.MaxX and z >= rect.MinZ and z <= rect.MaxZ then
+			if best == nil or rect.Top > best then
+				best = rect.Top
+			end
+		end
+	end
+	return best
+end
+
+local function recordTop(
+	into: { [string]: number },
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number,
+	top: number
+)
+	local fromX = math.floor(minX / COARSE_CELL)
+	local toX = math.floor((maxX - 0.001) / COARSE_CELL)
+	local fromZ = math.floor(minZ / COARSE_CELL)
+	local toZ = math.floor((maxZ - 0.001) / COARSE_CELL)
+	for cx = fromX, toX do
+		for cz = fromZ, toZ do
+			local key = `{cx},{cz}`
+			local existing = into[key]
+			if existing == nil or top > existing then
+				into[key] = top
+			end
+		end
+	end
+end
+
+
 
 local function pickColor(colors: { Color3 }, rng: Random): Color3
 	return colors[rng:NextInteger(1, #colors)]
@@ -139,6 +216,13 @@ local function makeBlock(
 	part.CastShadow = true
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
+	table.insert(topRects, {
+		MinX = part.CFrame.X - part.Size.X * 0.5,
+		MaxX = part.CFrame.X + part.Size.X * 0.5,
+		MinZ = part.CFrame.Z - part.Size.Z * 0.5,
+		MaxZ = part.CFrame.Z + part.Size.Z * 0.5,
+		Top = part.CFrame.Y + part.Size.Y * 0.5,
+	})
 	-- Slight per-block tint variation keeps large faces from looking flat.
 	local tint = rng:NextNumber(-0.025, 0.025)
 	part.Color = Color3.new(
@@ -171,15 +255,47 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
 			local centerX = gx + COARSE_CELL * 0.5
 			local centerZ = gz + COARSE_CELL * 0.5
-			local height = heightAt(centerX, centerZ, exclusions)
+			-- Sample the footprint corners too; using the centre alone leaves a
+			-- tall cube face hanging over the flat zones.
+			local height = math.min(
+				heightAt(centerX, centerZ, exclusions),
+				heightAt(centerX - COARSE_CELL * 0.5, centerZ, exclusions),
+				heightAt(centerX + COARSE_CELL * 0.5, centerZ, exclusions),
+				heightAt(centerX, centerZ - COARSE_CELL * 0.5, exclusions),
+				heightAt(centerX, centerZ + COARSE_CELL * 0.5, exclusions)
+			)
 			if height >= MIN_VISIBLE_HEIGHT then
-				-- Jitter each block independently and always overlap the cell.
-				-- Equal-sized, grid-aligned tops read as terraces; ragged sizes
-				-- and heights read as natural cubic ground.
+				-- A continuous 16-stud bed closes the ragged tops so gaps can
+				-- never expose the baseplate as a shaft.
+				if not intersectsExclusion(exclusions, centerX, centerZ, COARSE_CELL * 0.5 + 0.3, COARSE_CELL * 0.5 + 0.3, 0.5) then
+					local bedTop = groundY + height
+					local bedDepth = height + 14
+					makeBlock(
+						parent,
+						"TerrainBed",
+						Vector3.new(COARSE_CELL + 0.6, bedDepth, COARSE_CELL + 0.6),
+						CFrame.new(centerX, bedTop - bedDepth * 0.5, centerZ),
+						pickColor(HIGHLAND_COLORS, rng),
+						Enum.Material.Grass,
+						rng
+					)
+					recordTop(
+						cellTops,
+						centerX - COARSE_CELL * 0.5,
+						centerX + COARSE_CELL * 0.5,
+						centerZ - COARSE_CELL * 0.5,
+						centerZ + COARSE_CELL * 0.5,
+						height
+					)
+					count += 1
+				end
+
+				-- Jitter each block independently so equal-sized, grid-aligned
+				-- tops do not read as terraces.
 				local jitterX = rng:NextNumber(-3, 3)
 				local jitterZ = rng:NextNumber(-3, 3)
-				local width = rng:NextNumber(16, 27)
-				local depth = rng:NextNumber(16, 27)
+				local width = rng:NextNumber(17, 28)
+				local depth = rng:NextNumber(17, 28)
 				local raggedHeight = height + rng:NextNumber(-1.6, 2.4)
 				local x = centerX + jitterX
 				local z = centerZ + jitterZ
@@ -204,6 +320,14 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 					local size = Vector3.new(width, baseDepth, depth)
 					local cframe = CFrame.new(x, topY - baseDepth * 0.5, z)
 					makeBlock(parent, "TerrainBlock", size, cframe, color, material, rng)
+					recordTop(
+						cellTops,
+						x - width * 0.5,
+						x + width * 0.5,
+						z - depth * 0.5,
+						z + depth * 0.5,
+						raggedHeight
+					)
 					count += 1
 				end
 			end
@@ -233,21 +357,25 @@ local function buildDetails(parent: Instance, groundY: number, exclusions: { Rec
 						local offsetX = centerX + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
 						local offsetZ = centerZ + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
 						local lift = rng:NextNumber(0.3, 2.2)
-						-- Sample at the detail's own position so it sits on the
-						-- slope instead of floating a few studs above it.
-						local localHeight = heightAt(offsetX, offsetZ, exclusions)
+						-- Layer on the recorded cube top, not the smooth field, so
+						-- details are visible instead of buried inside the coarse
+						-- block above them.
+						local baseHeight = stackedTopAt(offsetX, offsetZ)
 						local color, material
-						if localHeight > 14 and rng:NextNumber() < 0.3 then
+						if baseHeight and baseHeight > 14 and rng:NextNumber() < 0.3 then
 							color = pickColor(ROCK_COLORS, rng)
 							material = Enum.Material.Rock
 						else
-							color = pickColor(if localHeight > 12 then HIGHLAND_COLORS else GRASS_COLORS, rng)
+							color = pickColor(if baseHeight and baseHeight > 12 then HIGHLAND_COLORS else GRASS_COLORS, rng)
 							material = Enum.Material.Grass
 						end
-						if not intersectsExclusion(exclusions, offsetX, offsetZ, sizeX * 0.5, sizeZ * 0.5, 1.5) then
-							local topY = groundY + localHeight + lift
-							local baseDepth = math.min(localHeight + lift + 6, 44)
-							makeBlock(
+						if
+							baseHeight
+							and not intersectsExclusion(exclusions, offsetX, offsetZ, sizeX * 0.5, sizeZ * 0.5, 1.5)
+						then
+							local topY = groundY + baseHeight + lift
+							local baseDepth = math.min(baseHeight + lift + 8, 44)
+							local part = makeBlock(
 								parent,
 								"TerrainDetail",
 								Vector3.new(sizeX, baseDepth, sizeZ),
@@ -256,6 +384,8 @@ local function buildDetails(parent: Instance, groundY: number, exclusions: { Rec
 								material,
 								rng
 							)
+							part.CastShadow = false
+							part.CanQuery = false
 							count += 1
 						end
 					end
@@ -284,11 +414,13 @@ local function buildTransitionRim(parent: Instance, groundY: number, exclusions:
 				local sizeZ = rng:NextNumber(9, 12)
 				if not intersectsExclusion(exclusions, x, z, sizeX * 0.5, sizeZ * 0.5, 0.5) then
 					local height = heightAt(x, z, exclusions)
-					local lift = rng:NextNumber(0.15, 0.7)
-					local top = groundY + math.max(0.35, height * 0.88) + lift
-					local depth = math.min(6 + height, 18)
+					-- Deterministic ramp plus a tiny epsilon keeps overlapping
+					-- steps from sharing a coplanar top.
+					local ramp = (20 - nearest) / 20 * 6
+					local top = groundY + math.max(0.35, ramp, height * 0.5) + rng:NextNumber(0, 0.08)
+					local depth = math.min(7 + height, 20)
 					local color = pickColor(if height > 8 then HIGHLAND_COLORS else GRASS_COLORS, rng)
-					makeBlock(
+					local part = makeBlock(
 						parent,
 						"TerrainStep",
 						Vector3.new(sizeX, depth, sizeZ),
@@ -296,6 +428,15 @@ local function buildTransitionRim(parent: Instance, groundY: number, exclusions:
 						color,
 						Enum.Material.Grass,
 						rng
+					)
+					part.CastShadow = false
+					recordTop(
+						cellTops,
+						x - sizeX * 0.5,
+						x + sizeX * 0.5,
+						z - sizeZ * 0.5,
+						z + sizeZ * 0.5,
+						top - groundY
 					)
 					count += 1
 				end
@@ -314,21 +455,22 @@ local function buildBoulders(parent: Instance, groundY: number, exclusions: { Re
 		attempts += 1
 		local x = rng:NextNumber(-330, 330)
 		local z = rng:NextNumber(-330, 330)
-		local height = heightAt(x, z, exclusions)
-		if height > 2 and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
+		local height = stackedTopAt(x, z)
+		if height and height > 2 and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
 			local size = rng:NextNumber(4.5, 10.5)
 			local sizeY = size * rng:NextNumber(0.6, 1.25)
 			local color = pickColor(ROCK_COLORS, rng)
 			local yaw = rng:NextNumber(0, math.pi * 2)
-			makeBlock(
+			local part = makeBlock(
 				parent,
 				"Boulder",
 				Vector3.new(size, sizeY, size * rng:NextNumber(0.75, 1.3)),
-				CFrame.new(x, groundY + height + sizeY * 0.32, z) * CFrame.Angles(0, yaw, rng:NextNumber(-0.08, 0.08)),
+				CFrame.new(x, groundY + height + sizeY * 0.24, z) * CFrame.Angles(0, yaw, rng:NextNumber(-0.08, 0.08)),
 				color,
 				Enum.Material.Rock,
 				rng
 			)
+			part.CastShadow = false
 			count += 1
 		end
 	end
@@ -337,21 +479,17 @@ end
 
 function TerrainBuilder.build(parent: Instance, groundY: number, exclusions: { Rect }): (number, (x: number, z: number) -> number)
 	local rng = Random.new(20261212)
+	cellTops = {}
+	topRects = {}
 	local coarse = buildCoarse(parent, groundY, exclusions, rng)
 	local steps = buildTransitionRim(parent, groundY, exclusions, rng)
 	local details = buildDetails(parent, groundY, exclusions, rng)
 	local boulders = buildBoulders(parent, groundY, exclusions, rng)
 
-	-- Scenery snaps to the nearest block top so trees stand on the cubes rather
-	-- than floating over the smooth height field.
+	-- Scenery snaps to the recorded cube top in its cell, so trees stand on the
+	-- blocks rather than floating over or sinking into the height field.
 	local function surfaceAt(x: number, z: number): number
-		local gx = math.floor(x / COARSE_CELL) * COARSE_CELL + COARSE_CELL * 0.5
-		local gz = math.floor(z / COARSE_CELL) * COARSE_CELL + COARSE_CELL * 0.5
-		local height = heightAt(gx, gz, exclusions)
-		if height < MIN_VISIBLE_HEIGHT or intersectsExclusion(exclusions, gx, gz, COARSE_CELL * 0.5, COARSE_CELL * 0.5, 0) then
-			return groundY
-		end
-		return groundY + height
+		return topAtPoint(x, z) or groundY
 	end
 
 	print(

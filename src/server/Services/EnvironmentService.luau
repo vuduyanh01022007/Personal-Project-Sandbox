@@ -46,21 +46,23 @@ type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 local EXCLUSIONS: { Rect } = {
 	{ MinX = -36, MaxX = 36, MinZ = -36, MaxZ = 36 }, -- farm + spawn
 	{ MinX = 0, MaxX = 72, MinZ = 72, MaxZ = 120 }, -- market plaza + vendors
-	{ MinX = 66, MaxX = 370, MinZ = -80, MaxZ = 330 }, -- shelter lanes/buildings (3-wide grid)
+	{ MinX = 66, MaxX = 380, MinZ = -80, MaxZ = 395 }, -- shelter lanes/buildings (3-wide grid)
 	{ MinX = 14, MaxX = 96, MinZ = -10, MaxZ = 10 }, -- farm -> shelter trail
 	{ MinX = 12, MaxX = 48, MinZ = -10, MaxZ = 90 }, -- farm -> market trail
 	{ MinX = 50, MaxX = 98, MinZ = -10, MaxZ = 90 }, -- shelter -> market trail
 	{ MinX = -256, MaxX = -34, MinZ = -158, MaxZ = 160 }, -- Phase 3 mountain range
 	{ MinX = -120, MaxX = 120, MinZ = -245, MaxZ = -95 }, -- Phase 3 coast + pier
+	{ MinX = 28, MaxX = 76, MinZ = -100, MaxZ = -56 }, -- Cliffside Terrace farm
+	{ MinX = -84, MaxX = -28, MinZ = -108, MaxZ = -64 }, -- Coastal Orchard farm
 }
 
 local CURATED_FLOWER_BEDS: { Vector3 } = {
-	Vector3.new(-38, 0, 0),
-	Vector3.new(0, 0, -38),
-	Vector3.new(0, 0, 38),
-	Vector3.new(-38, 0, 38),
-	Vector3.new(38, 0, 38),
-	Vector3.new(38, 0, -38),
+	Vector3.new(-32, 0, 0),
+	Vector3.new(0, 0, -32),
+	Vector3.new(0, 0, 32),
+	Vector3.new(-32, 0, 32),
+	Vector3.new(32, 0, 32),
+	Vector3.new(32, 0, -32),
 }
 
 local nightCores: { BasePart } = {}

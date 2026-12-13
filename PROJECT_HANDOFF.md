@@ -581,7 +581,7 @@ Comfort = sum of `ComfortScore` of all placed furniture.
 
 ### Current runtime assumptions / limitations
 
-- One central carpentry stand at `x=60`; player lanes start at `x=126`, step by 92 studs, and wrap into a 3-wide grid so shelters stay on the baseplate.
+- One central carpentry stand at `x=60`; player lanes start at `x=126`, step by 84 studs, and wrap into a 3-wide grid (15 lanes) so shelters stay on the baseplate.
 - Shelter visuals are mostly non-collidable; furniture is mostly non-collidable except the chair Seat.
 - Only the zone owner can toggle their lighted furniture.
 - The build pad is east of the farm, not directly beside spawn. Entering Build Mode far away shows a hint toast.

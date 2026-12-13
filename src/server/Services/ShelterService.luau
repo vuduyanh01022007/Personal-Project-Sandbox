@@ -37,7 +37,8 @@ type ZoneRuntime = {
 }
 
 local BASE_X = 126
-local LANE_SPACING = 92
+local LANE_SPACING = 84
+local MAX_SHELTER_LANES = 15
 local ZONE_Z = 0
 local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
 local CARPENTRY_VENDOR_USER_ID = 156
@@ -438,7 +439,7 @@ local function allocateLane(userId: number): number
 		used[lane] = true
 	end
 	local lane = 0
-	while used[lane] do
+	while used[lane] and lane < MAX_SHELTER_LANES - 1 do
 		lane += 1
 	end
 	laneByUserId[userId] = lane
