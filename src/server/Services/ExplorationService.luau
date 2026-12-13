@@ -1613,7 +1613,7 @@ local function buildTrailLamp(parent: Instance, x: number, z: number)
 	light.Shadows = false
 	light.Enabled = false
 	light.Parent = glass
-	EnvironmentService.registerNightLamp(glass, light)
+	EnvironmentService.registerLamp(glass, light)
 
 	model.PrimaryPart = glass
 	model.Parent = parent

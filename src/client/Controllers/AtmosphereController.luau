@@ -203,6 +203,23 @@ local function scaleColor(color: Color3, scale: number): Color3
 	)
 end
 
+local function smoothstep(t: number): number
+	local x = math.clamp(t, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- Rain dims the scene heavily at any hour. During daylight that reads as a
+-- gloomy midnight, especially in the morning, so lift brightness and ambient
+-- back toward the clear-sky preset while keeping the rain's fog and clouds.
+local function rainDaylightLift(clock: number, weather: AtmosphereConfig.WeatherPreset): number
+	if not AtmosphereConfig.isRainKind(weather.Name) then
+		return 0
+	end
+	local dawn = smoothstep((clock - 5.2) / 2.2)
+	local dusk = 1 - smoothstep((clock - 17.2) / 2.0)
+	return dawn * dusk * 0.65
+end
+
 local function applyLighting(dt: number)
 	local weather = currentWeather()
 	local camera = Workspace.CurrentCamera
@@ -220,9 +237,16 @@ local function applyLighting(dt: number)
 	local clock = currentClock()
 	local preset = AtmosphereConfig.samplePreset(clock)
 	local alpha = 1 - math.exp(-dt * 1.8)
+	local rainLift = rainDaylightLift(clock, weather)
 
-	local targetAmbient = scaleColor(preset.Ambient, weather.AmbientMultiplier)
-	local targetOutdoor = scaleColor(preset.OutdoorAmbient, weather.AmbientMultiplier)
+	local ambientScale = lerp(weather.AmbientMultiplier, 0.9, rainLift)
+	local targetAmbient = scaleColor(preset.Ambient, ambientScale)
+	local targetOutdoor = scaleColor(preset.OutdoorAmbient, ambientScale)
+	local targetBrightness = lerp(
+		preset.Brightness * weather.BrightnessMultiplier,
+		preset.Brightness * 0.72,
+		rainLift
+	)
 	local targetFogColor = preset.FogColor:Lerp(weather.FogColor, weather.FogBlend)
 	local targetFogStart = preset.FogStart * weather.FogStartMultiplier
 	local targetFogEnd = preset.FogEnd * weather.FogEndMultiplier
@@ -230,13 +254,13 @@ local function applyLighting(dt: number)
 	Lighting.ClockTime = clock
 	Lighting.Ambient = Lighting.Ambient:Lerp(targetAmbient, alpha)
 	Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(targetOutdoor, alpha)
-	Lighting.Brightness = lerp(Lighting.Brightness, preset.Brightness * weather.BrightnessMultiplier, alpha)
+	Lighting.Brightness = lerp(Lighting.Brightness, targetBrightness, alpha)
 	Lighting.FogColor = Lighting.FogColor:Lerp(targetFogColor, alpha)
 	Lighting.FogStart = lerp(Lighting.FogStart, targetFogStart, alpha)
 	Lighting.FogEnd = lerp(Lighting.FogEnd, targetFogEnd, alpha)
 	Lighting.ExposureCompensation = lerp(
 		Lighting.ExposureCompensation,
-		-0.18 * weather.Intensity,
+		-0.18 * weather.Intensity * (1 - rainLift * 0.85),
 		alpha
 	)
 	Lighting.EnvironmentDiffuseScale = lerp(
@@ -254,7 +278,11 @@ local function applyLighting(dt: number)
 	if correction then
 		lightning = math.max(0, lightning - dt * 2.6)
 		correction.TintColor = correction.TintColor:Lerp(preset.TintColor:Lerp(weather.FogColor, weather.Intensity * 0.2), alpha)
-		correction.Brightness = lerp(correction.Brightness, -weather.Intensity * 0.12, alpha) + lightning
+		correction.Brightness = lerp(
+			correction.Brightness,
+			-weather.Intensity * 0.12 * (1 - rainLift * 0.85),
+			alpha
+		) + lightning
 		correction.Saturation = lerp(correction.Saturation, preset.Saturation - weather.Intensity * 0.3, alpha)
 		correction.Contrast = lerp(correction.Contrast, preset.Contrast + weather.Intensity * 0.06, alpha)
 	end

@@ -334,7 +334,7 @@ A **24-minute day** drives five blended lighting presets:
 
 `Dawn → Morning → Noon → Golden Hour → Night`
 
-The server owns the clock and weather; the client renders the smooth blend, fog, haze, rain, clouds, wind, lightning, and thunder. Trail and market lamps glow at night and go dark at dawn. Shelter lots intentionally have no automatic lights — players buy campfires and lanterns for their own cozy lighting.
+The server owns the clock and weather; the client renders the smooth blend, fog, haze, rain, clouds, wind, lightning, and thunder. Trail, market, and pier lamps glow at night and during rain, then go dark again when the sky clears. Shelter lots intentionally have no automatic lights — players buy campfires and lanterns for their own cozy lighting.
 
 ### Weather
 
@@ -342,10 +342,10 @@ The server owns the clock and weather; the client renders the smooth blend, fog,
 | --- | --- |
 | Clear | Bright, light cloud |
 | Sea Mist | Thick low fog, cool light |
-| Soft Rain | Rain streaks, wet haze, auto-waters crops |
-| Coastal Storm | Heavy rain, dark clouds, wind, occasional lightning |
+| Soft Rain | Rain streaks, wet haze, lamps on, auto-waters crops |
+| Coastal Storm | Heavy rain, dark clouds, wind, lamps on, occasional lightning |
 
-Weather transitions take **8 seconds** and last roughly 80–240 seconds. Rain auto-waters planted crops while it falls.
+Weather transitions take **8 seconds** and last roughly 80–240 seconds. Rain auto-waters planted crops while it falls. Daylight rain keeps a brighter, overcast look instead of dropping to night levels; lamps still switch on, at a softer daytime glow.
 
 ### Serenity
 

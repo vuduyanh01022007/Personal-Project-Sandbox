@@ -29,7 +29,8 @@ local AtmosphereService = {}
 
 local startedAt = os.clock()
 local lastBroadcast = 0
-local lastNight: boolean? = nil
+local lastLampsOn: boolean? = nil
+local lastLampScale = 1
 local lastPhase: string? = nil
 local initialised = false
 local rng = Random.new(os.time() + math.floor(os.clock() * 1000))
@@ -133,11 +134,12 @@ function AtmosphereService.getState(): Types.AtmosphereState
 		ServerTime = os.time(),
 		DayLengthSeconds = AtmosphereConfig.DayLengthSeconds,
 		IsNight = AtmosphereConfig.isNightAt(clock),
+		IsRaining = AtmosphereService.isRaining(),
 	}
 end
 
 function AtmosphereService.isRaining(): boolean
-	return weatherRuntime.Kind == "Rain" or weatherRuntime.Kind == "Storm"
+	return AtmosphereConfig.isRainKind(weatherRuntime.Kind)
 end
 
 function AtmosphereService.getRainIntensity(): number
@@ -175,6 +177,23 @@ local function announceWeather(kind: Types.WeatherKind)
 	end
 end
 
+-- Trail, market, and pier lamps come on at night and stay on through rain, so
+-- the cove remains readable when the sky greys over.
+local function updateLamps(clock: number)
+	local isNight = AtmosphereConfig.isNightAt(clock)
+	local raining = AtmosphereConfig.isRainKind(weatherRuntime.Kind)
+	local active = AtmosphereConfig.lampsActiveAt(clock, weatherRuntime.Kind)
+	-- Full strength at night; a softer daytime glow during rain so the plaza
+	-- does not wash out under overlapping warm point lights.
+	local scale = if isNight then 1 elseif raining then 0.38 else 1
+	if lastLampsOn == active and lastLampScale == scale then
+		return
+	end
+	lastLampsOn = active
+	lastLampScale = scale
+	EnvironmentService.setLampsActive(active, scale)
+end
+
 local function chooseWeather(first: boolean)
 	local preset = AtmosphereConfig.rollWeather(rng, if first then nil else weatherRuntime.Kind)
 	local now = os.time()
@@ -189,6 +208,7 @@ local function chooseWeather(first: boolean)
 	if not first then
 		announceWeather(preset.Name)
 	end
+	updateLamps(currentClock())
 	applyLighting(currentClock())
 end
 
@@ -196,8 +216,7 @@ local function clockLoop()
 	ensureLightingEffects()
 	local clock = currentClock()
 	applyLighting(clock)
-	EnvironmentService.setNightActive(AtmosphereConfig.isNightAt(clock))
-	lastNight = AtmosphereConfig.isNightAt(clock)
+	updateLamps(clock)
 	lastPhase = AtmosphereConfig.phaseAt(clock)
 	broadcast()
 
@@ -205,12 +224,7 @@ local function clockLoop()
 		task.wait(0.5)
 		local nowClock = currentClock()
 		applyLighting(nowClock)
-
-		local isNight = AtmosphereConfig.isNightAt(nowClock)
-		if lastNight ~= isNight then
-			lastNight = isNight
-			EnvironmentService.setNightActive(isNight)
-		end
+		updateLamps(nowClock)
 
 		local phase = AtmosphereConfig.phaseAt(nowClock)
 		local shouldSync = phase ~= lastPhase or os.clock() - lastBroadcast >= AtmosphereConfig.SyncInterval

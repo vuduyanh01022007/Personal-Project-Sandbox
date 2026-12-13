@@ -8,6 +8,17 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Weather lighting
+
+- Trail, market, and pier lamps now follow `night OR rain`, not night alone.
+  Daytime rain uses a softened lamp scale (0.38) so overlapping point lights do
+  not wash out the sand plaza; night rain stays at full brightness.
+- The client lifts ambient and brightness during daylight rain with a smooth
+  dawn/dusk window, so a morning shower reads as bright overcast instead of
+  midnight. Fog, clouds, rain, and wet haze still sell the weather.
+- `AtmosphereState.IsRaining` and `AtmosphereConfig.lampsActiveAt` keep the
+  server and client in agreement.
+
 ### Homestead polish
 
 - Farm: gravel cross-path and cobbled spawn landing, plank **SALT PINE FARM**

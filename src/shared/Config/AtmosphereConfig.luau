@@ -346,6 +346,15 @@ function AtmosphereConfig.isNightAt(clock: number): boolean
 	return wrapped >= AtmosphereConfig.NightStart or wrapped < AtmosphereConfig.NightEnd
 end
 
+function AtmosphereConfig.isRainKind(kind: string): boolean
+	return kind == "Rain" or kind == "Storm"
+end
+
+-- Lamps are useful whenever the world is genuinely dim: at night and in rain.
+function AtmosphereConfig.lampsActiveAt(clock: number, weatherKind: string): boolean
+	return AtmosphereConfig.isNightAt(clock) or AtmosphereConfig.isRainKind(weatherKind)
+end
+
 function AtmosphereConfig.getWeather(kind: string): WeatherPreset?
 	for _, preset in weather do
 		if preset.Name == kind then

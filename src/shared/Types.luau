@@ -231,6 +231,7 @@ export type AtmosphereState = {
 	ServerTime: number,
 	DayLengthSeconds: number,
 	IsNight: boolean,
+	IsRaining: boolean,
 }
 
 export type SerenityTierDef = {

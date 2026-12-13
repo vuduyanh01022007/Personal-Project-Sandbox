@@ -71,7 +71,8 @@ local CURATED_FLOWER_BEDS: { Vector3 } = {
 
 local nightCores: { BasePart } = {}
 local nightLights: { PointLight } = {}
-local nightActive = false
+local lampsActive = false
+local lampScale = 1
 local initialised = false
 
 local EnvironmentService = {}
@@ -390,6 +391,8 @@ local function buildHangingLamp(
 	light.Brightness = EnvironmentConfig.LampBrightness
 	light.Range = EnvironmentConfig.LampRange
 	light.Shadows = false
+	light:SetAttribute("BaseBrightness", EnvironmentConfig.LampBrightness)
+	light:SetAttribute("BaseRange", EnvironmentConfig.LampRange)
 	light.Parent = glass
 
 	table.insert(nightCores, glass)
@@ -419,9 +422,19 @@ local function buildLampRow(
 	end
 end
 
+local function applyLampLight(light: PointLight, isOn: boolean, scale: number)
+	local baseBrightness = light:GetAttribute("BaseBrightness")
+	local baseRange = light:GetAttribute("BaseRange")
+	local brightness = if typeof(baseBrightness) == "number" then baseBrightness else light.Brightness
+	local range = if typeof(baseRange) == "number" then baseRange else light.Range
+	light.Enabled = isOn
+	light.Brightness = brightness * (if isOn then scale else 1)
+	light.Range = range * (if isOn then 0.7 + scale * 0.3 else 1)
+end
+
 local function setNightLights(isOn: boolean)
 	for index, light in nightLights do
-		light.Enabled = isOn
+		applyLampLight(light, isOn, lampScale)
 		local core = nightCores[index]
 		if core then
 			core.Material = if isOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
@@ -431,13 +444,19 @@ local function setNightLights(isOn: boolean)
 end
 
 -- Other services (exploration lamps, for example) can register a glass core and
--- PointLight after init; they will then follow the same day/night transition.
-function EnvironmentService.registerNightLamp(core: BasePart, light: PointLight)
+-- PointLight after init; they will then follow the shared night/rain transition.
+function EnvironmentService.registerLamp(core: BasePart, light: PointLight)
 	table.insert(nightCores, core)
 	table.insert(nightLights, light)
-	light.Enabled = nightActive
-	core.Material = if nightActive then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	core.Color = if nightActive then EnvironmentConfig.LampLightColor else EnvironmentConfig.LampOffColor
+	if light:GetAttribute("BaseBrightness") == nil then
+		light:SetAttribute("BaseBrightness", light.Brightness)
+	end
+	if light:GetAttribute("BaseRange") == nil then
+		light:SetAttribute("BaseRange", light.Range)
+	end
+	applyLampLight(light, lampsActive, lampScale)
+	core.Material = if lampsActive then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	core.Color = if lampsActive then EnvironmentConfig.LampLightColor else EnvironmentConfig.LampOffColor
 end
 
 -- Scenery --------------------------------------------------------------
@@ -883,21 +902,23 @@ local function buildFarmyard(parent: Instance, groundY: number)
 	end
 end
 
--- Night lamps ----------------------------------------------------------
--- AtmosphereService owns the clock and lights. EnvironmentService exposes a
--- small switch so every registered lamp (scenery, exploration, and future
--- services) follows the same day/night state.
+-- Lamps ----------------------------------------------------------------
+-- AtmosphereService owns the clock and weather. EnvironmentService exposes one
+-- switch so every registered lamp (scenery, exploration, and future services)
+-- turns on for night and rain together.
 
-function EnvironmentService.setNightActive(isNight: boolean)
-	if nightActive == isNight then
+function EnvironmentService.setLampsActive(isOn: boolean, intensity: number?)
+	local scale = math.clamp(intensity or 1, 0, 1)
+	if lampsActive == isOn and lampScale == scale then
 		return
 	end
-	nightActive = isNight
-	setNightLights(isNight)
+	lampsActive = isOn
+	lampScale = scale
+	setNightLights(isOn)
 end
 
-function EnvironmentService.isNightActive(): boolean
-	return nightActive
+function EnvironmentService.lampsAreActive(): boolean
+	return lampsActive
 end
 
 function EnvironmentService.init()
