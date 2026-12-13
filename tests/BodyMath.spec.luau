@@ -188,7 +188,7 @@ local function poseInRange(pose: BodyPoses.Pose): (boolean, string)
 	return true, ""
 end
 
-local POSES = { "Hover", "Fly", "Reach", "AirCharge", "Charge", "Crouch", "RealityEnter", "RealityDash", "RealityExit" }
+local POSES = { "Stand", "Hover", "Fly", "Reach", "AirCharge", "Charge", "Crouch", "RealityEnter", "RealityDash", "RealityExit" }
 
 for _, poseName in POSES do
 	local ok, detail = poseInRange((BodyPoses :: any)[poseName])
@@ -199,6 +199,25 @@ check("crossed arms turn the shoulders fully inward, mirrored left to right", (f
 	local right = BodyPoses.Hover.RightShoulder
 	local left = BodyPoses.Hover.LeftShoulder
 	return right.twist >= 80 and near(right.twist, -left.twist) and right.abduct < 0 and left.abduct < 0
+end)())
+-- The idle must not be the bind pose. An empty Stand leaves every joint at
+-- identity, which is the R15 T-pose, so the arms have to come down explicitly.
+check("the standing pose is not the T-pose", (function()
+	local pose = BodyPoses.Stand
+	local core = {
+		"Neck", "Waist", "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow",
+		"RightWrist", "LeftWrist", "RightHip", "LeftHip", "RightKnee", "LeftKnee",
+		"RightAnkle", "LeftAnkle",
+	}
+	for _, jointName in core do
+		if pose[jointName] == nil then
+			return false
+		end
+	end
+	return pose.RightShoulder.abduct <= -60
+		and pose.LeftShoulder.abduct <= -60
+		and pose.RightElbow.flex > 0
+		and pose.LeftElbow.flex > 0
 end)())
 check("the right forearm lies over the left, so its shoulder is flexed further", BodyPoses.Hover.RightShoulder.flex > BodyPoses.Hover.LeftShoulder.flex)
 check("the hover pose has both elbows bent", BodyPoses.Hover.RightElbow.flex > 60 and BodyPoses.Hover.LeftElbow.flex > 60)

@@ -371,7 +371,7 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK     •     SHIFT  FOLLOW CAM"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK     •     SHIFT  LOCK"
 	prompt.Parent = gui
 
 	-- Standalone message line: toasts stay visible outside flight, above the
@@ -684,14 +684,45 @@ local function beginShiftCamera(): boolean
 	return true
 end
 
-local function setShiftLock(enabled: boolean)
+-- A short local message in the same line the server toasts use, so toggling a
+-- mode has visible feedback without a round trip.
+local function flashToast(message: string)
+	if not toastLabel or not toastLabel.Parent then
+		return
+	end
+	toastLabel.Text = message
+	task.delay(2, function()
+		if toastLabel and toastLabel.Text == message then
+			toastLabel.Text = ""
+		end
+	end)
+end
+
+local function setShiftLock(enabled: boolean, silent: boolean?)
 	if enabled then
+		if shiftLock then
+			return
+		end
 		shiftLock = beginShiftCamera()
+		if not silent then
+			flashToast(if shiftLock then "SHIFT LOCK ON" else "SHIFT LOCK UNAVAILABLE")
+		end
 	else
+		if not shiftLock then
+			return
+		end
 		shiftLock = false
 		shiftRayParams.FilterDescendantsInstances = {}
 		if camera then
 			camera.CameraType = Enum.CameraType.Custom
+		end
+		-- The orbit owns the locked mouse; hand it back when the mode ends
+		-- outside flight (flight re-locks it every frame anyway).
+		if not flying then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		if not silent then
+			flashToast("SHIFT LOCK OFF")
 		end
 	end
 end
@@ -803,11 +834,6 @@ local function restoreRealityHumanoid()
 	local animate = character and character:FindFirstChild("Animate")
 	if animate and animate:IsA("BaseScript") then
 		animate.Disabled = false
-	end
-	-- Kick the state machine so the restored Animate script starts a track
-	-- immediately instead of leaving the rig in its bind pose.
-	if not flying then
-		humanoid:ChangeState(Enum.HumanoidStateType.Running)
 	end
 end
 
@@ -972,7 +998,6 @@ local function stopFlight(landed: boolean)
 	realityGhostTime = 0
 	realityLastGhost = nil
 	RealityBreak.stop()
-	setShiftLock(false)
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -1092,6 +1117,8 @@ local function bindCharacter(character: Model)
 
 	-- A respawn mid-flight leaves the old rig and mouse lock behind.
 	stopFlight(false)
+	-- A Scriptable orbit camera must not survive the character it followed.
+	setShiftLock(false, true)
 	if recoveringBody then
 		recoveringBody.destroy()
 		recoveringBody = nil
@@ -1133,6 +1160,7 @@ local function bindCharacter(character: Model)
 			dropRealityBody()
 		end
 		stopFlight(false)
+		setShiftLock(false, true)
 	end)
 end
 
@@ -1449,11 +1477,6 @@ local function updateReality(dt: number)
 			exit = exit,
 			zigzag = if realitySegment % 2 == 1 then -1 else 1,
 		})
-	end
-	if not flying and realityBody then
-		-- A grounded body has no flight signals; it only needs the reality
-		-- weights set above, but its update is what keeps the handle alive.
-		realityBody.update(nil)
 	end
 
 	if realityClock >= windUp + realityDashTime + exitTime then
@@ -1843,7 +1866,7 @@ local function applyCameraEffects()
 	if workspace.CurrentCamera then
 		camera = workspace.CurrentCamera
 	end
-	if flying then
+	if flying or shiftLock then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
 	updateShiftCamera()
@@ -2074,7 +2097,9 @@ function FlightController.start()
 		end
 		if input.KeyCode == FlightConfig.ToggleKey then
 			toggleFlight()
-		elseif input.KeyCode == Enum.KeyCode.LeftShift and flying then
+		elseif input.KeyCode == Enum.KeyCode.LeftShift then
+			-- Works in flight and on foot. The orbit follows the avatar either
+			-- way, so the mode does not silently do nothing on the ground.
 			setShiftLock(not shiftLock)
 		elseif input.KeyCode == Enum.KeyCode.V then
 			requestAsteroid()
@@ -2090,7 +2115,7 @@ function FlightController.start()
 	-- Shift-lock look. The camera is positioned by updateShiftCamera; this only
 	-- turns the orbit with the mouse.
 	UserInputService.InputChanged:Connect(function(input: InputObject)
-		if not shiftLock or not flying then
+		if not shiftLock then
 			return
 		end
 		if input.UserInputType ~= Enum.UserInputType.MouseMovement then

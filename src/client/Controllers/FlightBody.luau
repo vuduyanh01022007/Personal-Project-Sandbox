@@ -14,8 +14,10 @@
 -- follow-through instead of all at once.
 --
 -- Only joint rotations are written, so any avatar's proportions work. Joint
--- Transforms are written in PreSimulation, after the Animator, while the
--- default Animate script is switched off.
+-- Transforms are written in PreSimulation, after the Animator, so the body owns
+-- the pose while it is alive. The default Animate script stays enabled: it
+-- keeps the rig valid between bodies, and its writes are overridden each frame
+-- until the body is destroyed.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -88,6 +90,8 @@ type Joint = {
 	side: number,
 	spring: { frequency: number, damping: number },
 	range: { flex: { number }, abduct: { number }, twist: { number } },
+	-- The pose this body rests at (Stand on the ground, Hover in flight).
+	base: BodyPoses.Angles,
 	flex: Channel,
 	abduct: Channel,
 	twist: Channel,
@@ -129,6 +133,7 @@ local function collectJoints(character: Model, startPose: BodyPoses.Pose): { Joi
 			side = if string.find(name, "^Left") then -1 else 1,
 			spring = BodyPoses.Springs[BodyPoses.Group[name]],
 			range = BodyPoses.Range[kind],
+			base = hover,
 			flex = { position = hover.flex, velocity = 0 },
 			abduct = { position = hover.abduct, velocity = 0 },
 			twist = { position = hover.twist, velocity = 0 },
@@ -136,16 +141,6 @@ local function collectJoints(character: Model, startPose: BodyPoses.Pose): { Joi
 		})
 	end
 	return joints
-end
-
-local function stopDefaultAnimation(humanoid: Humanoid)
-	local animator = humanoid:FindFirstChildOfClass("Animator")
-	if not animator then
-		return
-	end
-	for _, track in animator:GetPlayingAnimationTracks() do
-		track:Stop(0.1)
-	end
 end
 
 -- A grounded body (the X skill on the ground) starts from standing instead of
@@ -156,11 +151,12 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 	local joints = collectJoints(character, if grounded then BodyPoses.Stand else BodyPoses.Hover)
 	local baseHipHeight = humanoid.HipHeight
 
+	-- The default Animate script stays enabled. Joint Transforms are written in
+	-- PreSimulation, after the Animator, so the body still owns the pose while
+	-- it is alive; when it is destroyed the default tracks are already running
+	-- and take the rig back on the next frame. Disabling Animate was what left
+	-- the avatar in its bind pose whenever a body was torn down.
 	local animateScript = character:FindFirstChild("Animate")
-	if animateScript and animateScript:IsA("BaseScript") then
-		animateScript.Disabled = true
-	end
-	stopDefaultAnimation(humanoid)
 
 	local signals: Signals? = nil
 	local alive = true
@@ -350,26 +346,38 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 		end
 		alive = false
 		connection:Disconnect()
+		if animateScript and animateScript:IsA("BaseScript") then
+			-- Always hand the default animations back. A body that was attached
+			-- while Animate was already off must not leave the rig in a T-pose.
+			animateScript.Disabled = false
+		end
+		local animateEnabled = animateScript
+			and animateScript:IsA("BaseScript")
+			and not animateScript.Disabled
 		for _, joint in joints do
-			if joint.instance.Parent then
+			-- With Animate running, the Animator rewrites these on the next
+			-- frame. Leaving the last pose avoids a one-frame bind-pose flash;
+			-- the identity reset is only the fallback for a rig without Animate.
+			if joint.instance.Parent and not animateEnabled then
 				joint.instance.Transform = CFrame.identity
 			end
 		end
 		if humanoid.Parent then
 			humanoid.HipHeight = baseHipHeight
 		end
-		if animateScript and animateScript:IsA("BaseScript") then
-			-- Always hand the default animations back. A body that was attached
-			-- while Animate was already off must not leave the rig in a T-pose.
-			animateScript.Disabled = false
-		end
 	end
 
-	-- Landing ends once every joint is back near rest, or after a time limit.
+	-- Landing ends once every joint is back near the standing pose, or after a
+	-- time limit. A flight body's base is the hover pose, so the landing target
+	-- is compared against Stand explicitly.
 	local function landingSettled(): boolean
 		for _, joint in joints do
+			local rest = poseAngles(BodyPoses.Stand, joint.name)
 			local limit = R.LandSettledDegrees
-			if math.abs(joint.flex.position) > limit or math.abs(joint.abduct.position) > limit then
+			if
+				math.abs(joint.flex.position - rest.flex) > limit
+				or math.abs(joint.abduct.position - rest.abduct) > limit
+			then
 				return false
 			end
 		end
@@ -426,7 +434,13 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 			elseif current then
 				flex, abduct, twist = flightTarget(joint, current)
 			else
-				flex, abduct, twist = realityBlend(joint, 0, 0, 0)
+				-- A grounded body rests at Stand, not at the R15 bind pose.
+				flex, abduct, twist = realityBlend(
+					joint,
+					joint.base.flex,
+					joint.base.abduct,
+					joint.base.twist
+				)
 			end
 			stepChannel(joint.flex, flex, joint.range.flex, joint, dt)
 			stepChannel(joint.abduct, abduct, joint.range.abduct, joint, dt)

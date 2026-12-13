@@ -88,8 +88,30 @@ BodyPoses.Range = {
 	Ankle = { flex = { -20, 50 }, abduct = { -15, 15 }, twist = { 0, 0 } },
 }
 
--- Standing, all joints at rest. Landing recovers toward this.
-BodyPoses.Stand = {} :: Pose
+-- Standing idle: upright and relaxed, arms hanging at the sides with the elbows
+-- slightly bent, legs straight and together, feet flat, head and torso neutral.
+-- Not the T-pose: an identity Transform would stick the arms straight out, so
+-- every joint is set explicitly. Landing and the X start recover toward this.
+BodyPoses.Stand = {
+	Neck = a(0),
+	Waist = a(0),
+	RightShoulder = a(0, -72),
+	LeftShoulder = a(0, -72),
+	RightElbow = a(12),
+	LeftElbow = a(12),
+	RightWrist = a(0),
+	LeftWrist = a(0),
+	RightHip = a(2),
+	LeftHip = a(2),
+	RightKnee = a(2),
+	LeftKnee = a(2),
+	RightAnkle = a(0),
+	LeftAnkle = a(0),
+	["Right Shoulder"] = a(2),
+	["Left Shoulder"] = a(2),
+	["Right Hip"] = a(2),
+	["Left Hip"] = a(2),
+} :: Pose
 
 -- Hovering: upright with the arms folded across the chest and the legs
 -- straight and together, the feet hanging a little with the weight of the

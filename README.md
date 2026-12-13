@@ -20,8 +20,8 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   takeoff is never blocked.
 - **Mouse-steered flight** with WASD, a charge with a notch, two sonic booms
   that stack up to 600 mph, and a camera that banks into turns.
-- **Shift-lock orbit camera** on `Left Shift`: the view locks to the avatar at
-  a fixed distance while the mouse orbits it.
+- **Shift-lock orbit camera** on `Left Shift`: in flight or on foot, the view
+  locks to the avatar at a fixed distance while the mouse orbits it.
 - **A plain R15 avatar for everyone**: each player's own skin, clothes and face,
   with every accessory (wheelchair, hats, hair) removed.
 - **A body driven by physics** instead of animation clips: every joint
@@ -102,7 +102,7 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Asteroid strike | `V`, aimed with the camera |
 | Lightning storm | `C`, aimed with the camera, strikes continuously for 10 seconds |
 | Reality break | `X`, zigzag across the city |
-| Shift lock | `Left Shift` while flying, orbits the camera around the avatar at a fixed distance |
+| Shift lock | `Left Shift`, in flight or on foot, orbits the camera around the avatar at a fixed distance |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |
