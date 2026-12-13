@@ -71,12 +71,19 @@ local function intersectsExclusion(
 	return false
 end
 
-local function flatness(x: number, z: number, exclusions: { Rect }): number
+-- Distance to the nearest gameplay rectangle, with a slow wobble so the edge
+-- of the hills is an organic curve rather than a ruler-straight wall.
+local function edgeDistance(x: number, z: number, exclusions: { Rect }): number
 	local nearest = math.huge
 	for _, rect in exclusions do
 		nearest = math.min(nearest, distanceOutside(rect, x, z))
 	end
-	return smoothstep(nearest / TRANSITION_BLEND)
+	local wobble = math.noise(x / 23, z / 23, 8.37) * 7
+	return math.max(0, nearest + wobble)
+end
+
+local function flatness(x: number, z: number, exclusions: { Rect }): number
+	return smoothstep(edgeDistance(x, z, exclusions) / TRANSITION_BLEND)
 end
 
 local function rawHeight(x: number, z: number): number
@@ -271,10 +278,7 @@ local function buildTransitionRim(parent: Instance, groundY: number, exclusions:
 		for gz = -EXTENT, EXTENT - step, step do
 			local x = gx + step * 0.5
 			local z = gz + step * 0.5
-			local nearest = math.huge
-			for _, rect in exclusions do
-				nearest = math.min(nearest, distanceOutside(rect, x, z))
-			end
+			local nearest = edgeDistance(x, z, exclusions)
 			if nearest > 0.5 and nearest <= 20 then
 				local sizeX = rng:NextNumber(9, 12)
 				local sizeZ = rng:NextNumber(9, 12)
