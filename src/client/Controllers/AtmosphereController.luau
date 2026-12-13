@@ -35,6 +35,11 @@ local thunderSound: Sound? = nil
 local thunderCooldown = 8
 local lightning = 0
 local lightingElapsed = 0
+local mistPart: BasePart? = nil
+local mistEmitters: { ParticleEmitter } = {}
+local mistStrength = 0
+local mistLinger = 0
+local lastWeatherName = ""
 
 local RAIN_DROP_COUNT = 150
 local RAIN_SPREAD = 95
@@ -151,6 +156,112 @@ local function ensureRain()
 	end
 end
 
+local function makeMistEmitter(parent: BasePart, name: string, near: boolean): ParticleEmitter
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = name
+	emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	emitter.Color = ColorSequence.new(Color3.fromRGB(206, 218, 220))
+	emitter.LightEmission = 0
+	emitter.LightInfluence = 1
+	emitter.Size = if near
+		then NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 6),
+			NumberSequenceKeypoint.new(0.45, 14),
+			NumberSequenceKeypoint.new(1, 20),
+		})
+		else NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 16),
+			NumberSequenceKeypoint.new(0.5, 30),
+			NumberSequenceKeypoint.new(1, 40),
+		})
+	emitter.Transparency = if near
+		then NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.96),
+			NumberSequenceKeypoint.new(0.5, 0.93),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		else NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.985),
+			NumberSequenceKeypoint.new(0.5, 0.97),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+	emitter.Lifetime = if near then NumberRange.new(4, 7) else NumberRange.new(7, 11)
+	emitter.Rate = 0
+	emitter.Speed = if near then NumberRange.new(0.4, 1.2) else NumberRange.new(0.15, 0.55)
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.Rotation = NumberRange.new(0, 360)
+	emitter.RotSpeed = NumberRange.new(-4, 4)
+	emitter.Drag = 1.1
+	emitter.Acceleration = Vector3.new(0, 0.08, 0)
+	emitter.ZOffset = if near then 1 else 2
+	emitter.Parent = parent
+	return emitter
+end
+
+local function ensureMist()
+	local existing = Workspace:FindFirstChild("SaltpineMist")
+	if existing and existing:IsA("BasePart") then
+		mistPart = existing
+	else
+		local part = Instance.new("Part")
+		part.Name = "SaltpineMist"
+		part.Size = Vector3.new(1, 1, 1)
+		part.Transparency = 1
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Parent = Workspace
+		mistPart = part
+	end
+
+	local part = mistPart :: BasePart
+	mistEmitters = {}
+	for _, name in { "MistNear", "MistFar" } do
+		local found = part:FindFirstChild(name)
+		local emitter: ParticleEmitter
+		if found and found:IsA("ParticleEmitter") then
+			emitter = found
+		else
+			emitter = makeMistEmitter(part, name, name == "MistNear")
+		end
+		table.insert(mistEmitters, emitter)
+	end
+end
+
+local function updateMist(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
+	local part = mistPart
+	if not part then
+		return
+	end
+	part.CFrame = camera.CFrame * CFrame.new(0, 0, -7)
+
+	local name = weather.Name
+	if lastWeatherName ~= "" and lastWeatherName ~= name then
+		local wasRain = AtmosphereConfig.isRainKind(lastWeatherName)
+		if wasRain and not AtmosphereConfig.isRainKind(name) then
+			-- Let the last of the rain hang in the air for a few seconds.
+			mistLinger = math.max(mistLinger, 0.5)
+		end
+	end
+	lastWeatherName = name
+
+	mistLinger = math.max(0, mistLinger - dt / 24)
+	local target = 0
+	if AtmosphereConfig.isRainKind(name) then
+		target = math.clamp(0.35 + weather.Intensity * 0.4, 0, 1)
+	elseif name == "Mist" then
+		target = 0.38
+	end
+	target = math.max(target, mistLinger)
+	mistStrength += (target - mistStrength) * (1 - math.exp(-dt * 0.85))
+
+	for index, emitter in mistEmitters do
+		emitter.Rate = (if index == 1 then 5 else 2) * mistStrength
+	end
+end
+
 local function updateRain(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
 	local active = math.clamp(math.floor(weather.RainParticlesPerSecond / 5), 0, RAIN_DROP_COUNT)
 	local cameraPosition = camera.CFrame.Position
@@ -225,6 +336,7 @@ local function applyLighting(dt: number)
 	local camera = Workspace.CurrentCamera
 	if camera then
 		updateRain(dt, weather, camera)
+		updateMist(dt, weather, camera)
 	end
 
 	lightingElapsed += dt
@@ -373,6 +485,7 @@ function AtmosphereController.start()
 
 	ensureEffects()
 	ensureRain()
+	ensureMist()
 
 	local audio = AtmosphereConfig.Audio
 	rainSound = makeSound("WeatherRain", audio.Rain, 0)

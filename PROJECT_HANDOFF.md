@@ -94,7 +94,13 @@
   `Smooth Jazz Nights`) through `SoundService`; per-track Gain trims keep the
   level gentle. `M` mutes/unmutes. No funk, swing, vocals, drums-forward, or
   upbeat tracks are used. Full credits and YouTube Music links:
-  `docs/JAZZ_PLAYLIST.md` / `.csv`.
+  `docs/JAZZ_PLAYLIST.md` / `.csv`. The bottom-right **now-playing** chip shows a
+  spinning record with the title and artist; long names scroll as a slow ticker.
+- **First-person view:** `PerspectiveController` toggles `Player.CameraMode`
+  between Classic and LockFirstPerson with `P` or the HUD menu's View entry. It is
+  client-only and does not affect movement or gameplay.
+- **POV mist:** `AtmosphereController` drifts two soft particle layers around the
+  camera during rain and storms, with a short lingering haze after the rain ends.
 - **Tree variety:** `src/shared/Models/TreeModels.luau` builds round broadleaf, wide/tall broadleaf, spruce, palm, birch, cherry blossom, maple, dead tree, berry bush, and fern models. EnvironmentService scatters them across the meadow, ExplorationService uses them on the cliffs and beach, and palms line the coast.
 - **Fast travel:** `TravelConfig` and the new `TravelService` back a `T` HUD panel for Homestead, Market Plaza, Mountain Cliff, and Coast & Pier. The server owns arrival points, enforces a 3s cooldown, and cancels fishing before pivoting the character.
 - **Phase 4 progress (this session):**

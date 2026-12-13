@@ -101,7 +101,7 @@ Enable **Game Settings → Security → Enable Studio Access to API Services** t
 | Open Seed Shop | `E` at the seed stand |
 | Open Selling Stand | `E` at the sell stand |
 | Open Carpentry & Shelter Shop | `E` at the carpentry stand |
-| Open the HUD menu | **MENU** button — Build, Journal, Travel, Workshop, and Social |
+| Open the HUD menu | **MENU** button — Build, Journal, Travel, Workshop, Social, and View |
 | Open Tool Workshop | `U`, the Workshop entry in the HUD menu, or `E` at the Workshop Bench |
 | Forage a node | `E` near a mountain or coast node |
 | Cast / reel fishing | `E` or click near water; `Space` or click on the timing bar |
@@ -109,6 +109,7 @@ Enable **Game Settings → Security → Enable Studio Access to API Services** t
 | Open Fast Travel | `T` or the Travel HUD button |
 | Open Neighbours / Guestbook | `V` |
 | Mute / unmute jazz | `M` |
+| Toggle first-person view | `P` or the View entry in the HUD menu |
 | Select a hotbar slot | Click a slot, or press `1`–`9` |
 | Toggle Build Mode | `B` or the Build HUD button |
 | Place furniture | Left-click / tap with Build Mode active |
@@ -338,14 +339,16 @@ A **24-minute day** drives five blended lighting presets:
 
 The server owns the clock and weather; the client renders the smooth blend, fog, haze, rain, clouds, wind, lightning, and thunder. Trail, market, and pier lamps glow at night and during rain, then go dark again when the sky clears. Shelter lots intentionally have no automatic lights — players buy campfires and lanterns for their own cozy lighting.
 
+A small **now-playing** chip sits in the bottom-right corner: a turning record, the current jazz title, and its artist. Long names scroll as a slow ticker instead of stretching across the screen, and the chip narrows on small viewports so it never covers the satchel. Rain and storms also add a faint drifting mist in the player's view, which lingers for a few seconds after the rain stops. Press `P` (or choose **View** in the HUD menu) to switch between the default third-person camera and an optional first-person view; the held tool is hidden locally while you look through the character's eyes.
+
 ### Weather
 
 | State | Character |
 | --- | --- |
 | Clear | Bright, light cloud |
 | Sea Mist | Thick low fog, cool light |
-| Soft Rain | Rain streaks, wet haze, lamps on, auto-waters crops |
-| Coastal Storm | Heavy rain, dark clouds, wind, lamps on, occasional lightning |
+| Soft Rain | Rain streaks, drifting POV mist, wet haze, lamps on, auto-waters crops |
+| Coastal Storm | Heavy rain, thicker POV mist, dark clouds, wind, lamps on, occasional lightning |
 
 Weather transitions take **8 seconds** and last roughly 80–240 seconds. Rain auto-waters planted crops while it falls. Daylight rain keeps a brighter, overcast look instead of dropping to night levels; lamps still switch on, at a softer daytime glow.
 
@@ -594,13 +597,15 @@ src/
   client/
     init.client.luau               client bootstrap
     Controllers/
-      UIController.luau            HUD, satchel, modals, journal, travel
+      UIController.luau            HUD, satchel, now playing, modals, journal, travel
       InteractionController.luau   plot and forage prompts
       BuildController.luau         ghost, rotation, placement, pickup
       FishingController.luau       cast prompt, bobber, timing bar
       MusicController.luau         jazz playlist, crossfade, M mute
-      AtmosphereController.luau    lighting, rain, clouds, ambience
+      AtmosphereController.luau    lighting, rain, mist, clouds, ambience
       TravelCameraController.luau  camera reset after travel/visit/respawn
+      PerspectiveController.luau   optional first-person camera toggle (P)
+      ShoreWavesController.luau    shore foam, breakers, sea ripples
 
   assets/                          future models, sounds, images
 ```

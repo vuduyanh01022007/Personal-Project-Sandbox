@@ -3,7 +3,9 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -19,6 +21,7 @@ local TravelConfig = require(Config:WaitForChild("TravelConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local LandConfig = require(Config:WaitForChild("LandConfig"))
 local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
+local PerspectiveController = require(script.Parent.PerspectiveController)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -34,6 +37,16 @@ local GOLD = Color3.fromRGB(195, 158, 72)
 local BRICK = Color3.fromRGB(147, 82, 71)
 local DEEP_SAGE = Color3.fromRGB(74, 102, 71)
 local MUTATION = Color3.fromRGB(176, 108, 214)
+
+type Marquee = {
+	Clip: Frame,
+	Track: Frame,
+	First: TextLabel,
+	Second: TextLabel,
+	Token: number,
+	Width: number,
+	Text: string,
+}
 
 type UiRefs = {
 	screenGui: ScreenGui,
@@ -86,6 +99,11 @@ type UiRefs = {
 	serenityValue: TextLabel,
 	serenityFill: Frame,
 	serenityHint: TextLabel,
+	perspectiveButton: TextButton,
+	nowPlaying: Frame,
+	musicDisc: Frame,
+	musicTitle: Marquee,
+	musicArtist: Marquee,
 }
 
 local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
@@ -165,6 +183,7 @@ local serenityState: Types.SerenityState? = nil
 local atmosphereState: Types.AtmosphereState? = nil
 local atmosphereReceivedAt = os.clock()
 local atmosphereClockAtReceive = AtmosphereConfig.StartClock
+local musicDiscRotation = 0
 
 local UIController = {}
 
@@ -3004,6 +3023,213 @@ local function buildHud(screenGui: ScreenGui): (
 		menuBadge
 end
 
+local function makeMarquee(
+	parent: Instance,
+	y: number,
+	height: number,
+	textSize: number,
+	font: Enum.Font,
+	color: Color3,
+	width: number
+): Marquee
+	local clip = Instance.new("Frame")
+	clip.Name = "Marquee"
+	clip.Position = UDim2.fromOffset(0, y)
+	clip.Size = UDim2.fromOffset(width, height)
+	clip.BackgroundTransparency = 1
+	clip.BorderSizePixel = 0
+	clip.ClipsDescendants = true
+	clip.Parent = parent
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Size = UDim2.fromOffset(width, height)
+	track.BackgroundTransparency = 1
+	track.BorderSizePixel = 0
+	track.Parent = clip
+
+	local function makeCopy(x: number): TextLabel
+		return makeLabel(track, {
+			Size = UDim2.fromOffset(width, height),
+			Position = UDim2.fromOffset(x, 0),
+			Text = "",
+			TextSize = textSize,
+			Font = font,
+			TextColor3 = color,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextTruncate = Enum.TextTruncate.None,
+		})
+	end
+
+	return {
+		Clip = clip,
+		Track = track,
+		First = makeCopy(0),
+		Second = makeCopy(width),
+		Token = 0,
+		Width = width,
+		Text = "",
+	}
+end
+
+local function setMarquee(row: Marquee, text: string)
+	row.Token += 1
+	row.Text = text
+	local token = row.Token
+	local height = row.Clip.Size.Y.Offset
+	local gap = 28
+	local textWidth = TextService:GetTextSize(
+		text,
+		row.First.TextSize,
+		row.First.Font,
+		Vector2.new(100000, 1000)
+	).X
+
+	row.First.Text = text
+	row.Second.Text = text
+	row.Track.Position = UDim2.fromOffset(0, 0)
+
+	row.Track.Size = UDim2.fromOffset(row.Width, height)
+
+	if textWidth <= row.Width then
+		row.First.Size = UDim2.fromOffset(row.Width, height)
+		row.Second.Size = UDim2.fromOffset(row.Width, height)
+		row.Second.Visible = false
+		return
+	end
+
+	-- Two copies scroll past each other, so a long title reads as a calm
+	-- ticker instead of a truncated label or a wide overlay.
+	local span = textWidth + gap
+	row.First.Size = UDim2.fromOffset(span, height)
+	row.Second.Size = UDim2.fromOffset(span, height)
+	row.Second.Position = UDim2.fromOffset(span, 0)
+	row.Second.Visible = true
+	row.Track.Size = UDim2.fromOffset(span * 2, height)
+
+	task.spawn(function()
+		task.wait(1.6)
+		while token == row.Token do
+			row.Track.Position = UDim2.fromOffset(0, 0)
+			local duration = span / 34
+			TweenService:Create(
+				row.Track,
+				TweenInfo.new(duration, Enum.EasingStyle.Linear),
+				{ Position = UDim2.fromOffset(-span, 0) }
+			):Play()
+			task.wait(duration + 0.15)
+			if token ~= row.Token then
+				break
+			end
+			task.wait(1.0)
+		end
+	end)
+end
+
+local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Marquee)
+	local container = Instance.new("Frame")
+	container.Name = "NowPlaying"
+	container.AnchorPoint = Vector2.new(1, 1)
+	container.Position = UDim2.new(1, -20, 1, -20)
+	container.Size = UDim2.fromOffset(224, 56)
+	container.BackgroundColor3 = CREAM
+	container.BackgroundTransparency = 0.08
+	container.BorderSizePixel = 0
+	container.Visible = false
+	container.ZIndex = 5
+	addCorner(container, 18)
+	addStroke(container, SAND, 1)
+	container.Parent = screenGui
+
+	local disc = Instance.new("Frame")
+	disc.Name = "Disc"
+	disc.Position = UDim2.fromOffset(7, 7)
+	disc.Size = UDim2.fromOffset(42, 42)
+	disc.BackgroundColor3 = Color3.fromRGB(34, 36, 34)
+	disc.BorderSizePixel = 0
+	disc.ZIndex = 6
+	addCorner(disc, 21)
+	addStroke(disc, Color3.fromRGB(96, 101, 93), 1)
+	disc.Parent = container
+
+	for _, size in { 34, 26, 19 } do
+		local groove = Instance.new("Frame")
+		groove.Size = UDim2.fromOffset(size, size)
+		groove.AnchorPoint = Vector2.new(0.5, 0.5)
+		groove.Position = UDim2.fromScale(0.5, 0.5)
+		groove.BackgroundTransparency = 1
+		groove.BorderSizePixel = 0
+		groove.ZIndex = 7
+		addCorner(groove, size / 2)
+		addStroke(groove, Color3.fromRGB(78, 84, 77), 1)
+		groove.Parent = disc
+	end
+
+	local center = Instance.new("Frame")
+	center.Size = UDim2.fromOffset(13, 13)
+	center.AnchorPoint = Vector2.new(0.5, 0.5)
+	center.Position = UDim2.fromScale(0.5, 0.5)
+	center.BackgroundColor3 = CREAM
+	center.BorderSizePixel = 0
+	center.ZIndex = 8
+	addCorner(center, 7)
+	center.Parent = disc
+	makeLabel(center, {
+		Size = UDim2.fromScale(1, 1),
+		Text = "♪",
+		TextSize = 8,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = SAGE_DARK,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+
+	local marker = Instance.new("Frame")
+	marker.Size = UDim2.fromOffset(4, 4)
+	marker.Position = UDim2.fromOffset(19, 2)
+	marker.BackgroundColor3 = GOLD
+	marker.BorderSizePixel = 0
+	marker.ZIndex = 8
+	addCorner(marker, 2)
+	marker.Parent = disc
+
+	local info = Instance.new("Frame")
+	info.Position = UDim2.fromOffset(58, 6)
+	info.Size = UDim2.new(1, -66, 0, 44)
+	info.BackgroundTransparency = 1
+	info.BorderSizePixel = 0
+	info.Parent = container
+
+	local title = makeMarquee(info, 2, 20, 12, Enum.Font.GothamBold, CHARCOAL, 150)
+	local artist = makeMarquee(info, 23, 14, 9, Enum.Font.Gotham, MUTED, 150)
+
+	return container, disc, title, artist
+end
+
+-- Keep the chip clear of the centred satchel. On a narrow viewport it shrinks
+-- instead of covering the last hotbar slot; the text rows restart their ticker
+-- at the new width so nothing is clipped mid-glyph.
+local function resizeNowPlaying(ui: UiRefs, viewportWidth: number)
+	local satchelRight = 0
+	if ui.satchelPanel.Visible then
+		satchelRight = ui.satchelPanel.AbsolutePosition.X + ui.satchelPanel.AbsoluteSize.X
+	end
+	local available = viewportWidth - satchelRight - 42
+	local width = math.clamp(math.floor(available), 150, 236)
+	if math.abs(width - ui.nowPlaying.AbsoluteSize.X) < 2 then
+		return
+	end
+	ui.nowPlaying.Size = UDim2.fromOffset(width, 56)
+	local textWidth = math.max(60, width - 66)
+	for _, row in { ui.musicTitle, ui.musicArtist } do
+		row.Clip.Size = UDim2.fromOffset(textWidth, row.Clip.Size.Y.Offset)
+		if row.Text ~= "" then
+			setMarquee(row, row.Text)
+		end
+	end
+end
+
 local function buildToastContainer(screenGui: ScreenGui): Frame
 	local container = Instance.new("Frame")
 	container.Name = "Toasts"
@@ -3073,9 +3299,30 @@ local function buildUi(): UiRefs
 			UIController.openPanel("Workshop")
 		end
 	end)
+
+	local perspectiveButton = makeButton(menuPanel, {
+		Name = "PerspectiveButton",
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = CREAM,
+		Text = "VIEW: THIRD [P]",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		LayoutOrder = 6,
+		ZIndex = 6,
+	})
+	addCorner(perspectiveButton, 12)
+	addStroke(perspectiveButton, SAND, 1)
+	perspectiveButton.Activated:Connect(function()
+		if hideHudMenu then
+			hideHudMenu()
+		end
+		PerspectiveController.toggle()
+	end)
+
 	local satchelPanel, slots, selectedLabel = buildHotbar(screenGui)
 	local buildBar, buildSlots, buildCapacityLabel = buildBuildBar(screenGui)
 	local toastContainer = buildToastContainer(screenGui)
+	local nowPlaying, musicDisc, musicTitle, musicArtist = buildNowPlaying(screenGui)
 
 	local modal = Instance.new("Frame")
 	modal.Name = "ModalLayer"
@@ -3302,6 +3549,11 @@ local function buildUi(): UiRefs
 		serenityValue = serenityValue,
 		serenityFill = serenityFill,
 		serenityHint = serenityHint,
+		perspectiveButton = perspectiveButton,
+		nowPlaying = nowPlaying,
+		musicDisc = musicDisc,
+		musicTitle = musicTitle,
+		musicArtist = musicArtist,
 	} :: UiRefs
 end
 
@@ -3376,6 +3628,39 @@ function UIController.start()
 	updateJournalHud()
 	updateAtmosphereHud()
 	updateSerenityHud(nil)
+
+	PerspectiveController.onChanged(function(firstPerson: boolean)
+		local ui = refs
+		if ui then
+			ui.perspectiveButton.Text = if firstPerson
+				then "VIEW: FIRST [P]"
+				else "VIEW: THIRD [P]"
+		end
+	end)
+
+	-- The record turns only while the now-playing chip is on screen.
+	RunService.RenderStepped:Connect(function(dt: number)
+		local ui = refs
+		if not ui or not ui.nowPlaying.Visible then
+			return
+		end
+		musicDiscRotation = (musicDiscRotation + dt * 46) % 360
+		ui.musicDisc.Rotation = musicDiscRotation
+	end)
+
+	local resizeElapsed = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		resizeElapsed += dt
+		if resizeElapsed < 0.4 then
+			return
+		end
+		resizeElapsed = 0
+		local ui = refs
+		local camera = workspace.CurrentCamera
+		if ui and camera then
+			resizeNowPlaying(ui, camera.ViewportSize.X)
+		end
+	end)
 
 	Net.on(Net.Events.DataSync, function(incoming: any)
 		if typeof(incoming) == "table" then
@@ -3843,6 +4128,25 @@ end
 
 function UIController.toast(message: string, tone: Types.ToastTone?)
 	showToast(message, tone)
+end
+
+function UIController.setNowPlaying(title: string?, artist: string?)
+	local ui = refs
+	if not ui then
+		return
+	end
+	if not title or title == "" then
+		ui.nowPlaying.Visible = false
+		return
+	end
+	ui.nowPlaying.Visible = true
+	setMarquee(ui.musicTitle, title)
+	if artist and artist ~= "" then
+		ui.musicArtist.Clip.Visible = true
+		setMarquee(ui.musicArtist, artist)
+	else
+		ui.musicArtist.Clip.Visible = false
+	end
 end
 
 return UIController

@@ -133,6 +133,7 @@ advance = function(fromSound: Sound)
 		end)
 	end
 
+	UIController.setNowPlaying(track.Title, track.Artist)
 	print(`[SaltpineCove][Music] now playing {track.Title}`)
 	scheduleFade(nextSound)
 end
@@ -179,6 +180,7 @@ function MusicController.start()
 		activeSound = first
 		activeGain = track.Gain or 1
 		fade(first, VOLUME * activeGain, FADE_IN + 1)
+		UIController.setNowPlaying(track.Title, track.Artist)
 		print(`[SaltpineCove][Music] now playing {track.Title}`)
 		scheduleFade(first)
 	end

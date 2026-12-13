@@ -38,6 +38,12 @@ function TravelCameraController.start()
 
 		local position = root.Position
 		local jumped = lastPosition ~= nil and (position - lastPosition).Magnitude > JUMP_DISTANCE
+		-- First-person already follows the head; do not swing it behind the
+		-- character after a teleport.
+		if player.CameraMode == Enum.CameraMode.LockFirstPerson then
+			lastPosition = position
+			return
+		end
 		if jumped and os.clock() - lastAlign > ALIGN_COOLDOWN then
 			lastAlign = os.clock()
 			local camera = Workspace.CurrentCamera

@@ -36,14 +36,54 @@ local EnvironmentConfig = {
 	-- docs/JAZZ_PLAYLIST.md and docs/JAZZ_PLAYLIST.csv.
 	JazzVolume = 0.26,
 	JazzPlaylist = {
-		{ Id = "rbxassetid://1845341094", Title = "Chill Jazz", Gain = 1.0 },
-		{ Id = "rbxassetid://1841979451", Title = "Piano Bar Jazz", Gain = 1.2 },
-		{ Id = "rbxassetid://1837196544", Title = "Palm Beach", Gain = 0.95 },
-		{ Id = "rbxassetid://1845458027", Title = "Smooth Nylons", Gain = 0.98 },
-		{ Id = "rbxassetid://1835520403", Title = "Deep Blue Jazz", Gain = 1.25 },
-		{ Id = "rbxassetid://1843265221", Title = "Hotel Lobby", Gain = 1.0 },
-		{ Id = "rbxassetid://1841999382", Title = "Smooth Elevator Operator", Gain = 0.92 },
-		{ Id = "rbxassetid://140464228692903", Title = "Smooth Jazz Nights", Gain = 0.82 },
+		{
+			Id = "rbxassetid://1845341094",
+			Title = "Chill Jazz",
+			Artist = "Simon Leonard Thorpe & John Graham Donaldson",
+			Gain = 1.0,
+		},
+		{
+			Id = "rbxassetid://1841979451",
+			Title = "Piano Bar Jazz (a)",
+			Artist = "Christopher Willis",
+			Gain = 1.2,
+		},
+		{
+			Id = "rbxassetid://1837196544",
+			Title = "Palm Beach",
+			Artist = "Andre Charlier & Benoit Sourisse",
+			Gain = 0.95,
+		},
+		{
+			Id = "rbxassetid://1845458027",
+			Title = "Smooth Nylons",
+			Artist = "Kenny Salmon",
+			Gain = 0.98,
+		},
+		{
+			Id = "rbxassetid://1835520403",
+			Title = "Deep Blue Jazz",
+			Artist = "Gilles Cardoni",
+			Gain = 1.25,
+		},
+		{
+			Id = "rbxassetid://1843265221",
+			Title = "Hotel Lobby",
+			Artist = "Serhan Aykac",
+			Gain = 1.0,
+		},
+		{
+			Id = "rbxassetid://1841999382",
+			Title = "Smooth Elevator Operator (b)",
+			Artist = "Mark Allaway & Jeffrey Lardner",
+			Gain = 0.92,
+		},
+		{
+			Id = "rbxassetid://140464228692903",
+			Title = "Smooth Jazz Nights",
+			Artist = "Algaradio",
+			Gain = 0.82,
+		},
 	},
 
 	TreeCount = 110,
