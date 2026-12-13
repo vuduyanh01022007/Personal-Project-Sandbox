@@ -87,7 +87,7 @@ local function rawHeight(x: number, z: number): number
 	local fine = math.noise(x / 27, z / 27, 4.13)
 	-- A small base lift keeps the blended meadow above the baseplate, so the
 	-- coarse layer stays continuous all the way out of a flat gameplay zone.
-	local height = 10.5 + broad * 8 + medium * 3.5 + fine * 1.4
+	local height = 11.5 + broad * 10 + medium * 5 + fine * 2.5
 	local rim = math.max(math.abs(x), math.abs(z)) / EXTENT
 	-- Far ridges frame the cove, but stay low enough to read as scenery rather
 	-- than a wall behind the market.
@@ -166,17 +166,36 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 			local centerZ = gz + COARSE_CELL * 0.5
 			local height = heightAt(centerX, centerZ, exclusions)
 			if height >= MIN_VISIBLE_HEIGHT then
-				-- Always overlap the neighbouring cell slightly; random gaps read
-				-- as holes in the ground from a low camera.
-				local width = COARSE_CELL + rng:NextNumber(1, 6)
-				local depth = COARSE_CELL + rng:NextNumber(1, 6)
-				-- Keep a grass shoulder around every flat gameplay area.
-				if not intersectsExclusion(exclusions, centerX, centerZ, width * 0.5, depth * 0.5, 3) then
-					local color, material = surfaceMaterial(height, rng)
-					local baseDepth = math.min(height + 10, 46)
-					local topY = groundY + height
+				-- Jitter each block independently and always overlap the cell.
+				-- Equal-sized, grid-aligned tops read as terraces; ragged sizes
+				-- and heights read as natural cubic ground.
+				local jitterX = rng:NextNumber(-3, 3)
+				local jitterZ = rng:NextNumber(-3, 3)
+				local width = rng:NextNumber(16, 27)
+				local depth = rng:NextNumber(16, 27)
+				local raggedHeight = height + rng:NextNumber(-1.6, 2.4)
+				local x = centerX + jitterX
+				local z = centerZ + jitterZ
+				if not intersectsExclusion(exclusions, x, z, width * 0.5, depth * 0.5, 3) then
+					local slope = math.max(
+						math.abs(heightAt(x + 8, z, exclusions) - height),
+						math.abs(heightAt(x - 8, z, exclusions) - height),
+						math.abs(heightAt(x, z + 8, exclusions) - height),
+						math.abs(heightAt(x, z - 8, exclusions) - height)
+					)
+					local color, material = surfaceMaterial(raggedHeight, rng)
+					if slope > 5.2 and rng:NextNumber() < 0.6 then
+						color = pickColor(if rng:NextNumber() < 0.25 then EARTH_COLORS else ROCK_COLORS, rng)
+						material = if rng:NextNumber() < 0.5 then Enum.Material.Rock else Enum.Material.Slate
+					elseif slope > 2.4 then
+						-- Steep grass reads darker, like the shadowed slopes in the
+						-- reference, without turning the whole meadow rocky.
+						color = pickColor(HIGHLAND_COLORS, rng)
+					end
+					local baseDepth = raggedHeight + 14
+					local topY = groundY + raggedHeight
 					local size = Vector3.new(width, baseDepth, depth)
-					local cframe = CFrame.new(centerX, topY - baseDepth * 0.5, centerZ)
+					local cframe = CFrame.new(x, topY - baseDepth * 0.5, z)
 					makeBlock(parent, "TerrainBlock", size, cframe, color, material, rng)
 					count += 1
 				end
@@ -197,13 +216,13 @@ local function buildDetails(parent: Instance, groundY: number, exclusions: { Rec
 			local centerZ = gz + COARSE_CELL * 0.5
 			local height = heightAt(centerX, centerZ, exclusions)
 			if height >= MIN_VISIBLE_HEIGHT then
-				local rolls = rng:NextInteger(1, 3)
+				local rolls = rng:NextInteger(2, 4)
 				for _ = 1, rolls do
 					-- More detail near the transition, where the eye reads the seam.
 					local nearFlat = flatness(centerX, centerZ, exclusions) < 0.85
 					if nearFlat or rng:NextNumber() < 0.35 then
-						local sizeX = rng:NextNumber(3.5, 8.5)
-						local sizeZ = rng:NextNumber(3.5, 8.5)
+						local sizeX = rng:NextNumber(4.5, 11)
+						local sizeZ = rng:NextNumber(4.5, 11)
 						local offsetX = centerX + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
 						local offsetZ = centerZ + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
 						local lift = rng:NextNumber(0.3, 2.2)
