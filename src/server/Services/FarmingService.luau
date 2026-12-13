@@ -991,6 +991,13 @@ local function plant(player: Player, plotId: any, seedId: any)
 		toast(player, "You can admire a neighbour's garden, but planting is best done at home.", "info")
 		return
 	end
+	-- The six starter plots are shared server-wide, so a save can still exist
+	-- here while another player's crop occupies the visible plot. Never let a
+	-- new planting overwrite that save.
+	if data.Plots[plotId] ~= nil then
+		toast(player, "A saved crop from an earlier visit is waiting here. Try again after it is restored.", "info")
+		return
+	end
 
 	local zoneId = plotZones[plotId]
 	if zoneId and not data.UnlockedZones[zoneId] then

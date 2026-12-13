@@ -150,6 +150,17 @@ function ShelterService.getRestPosition(player: Player): Vector3?
 	return if runtime then runtime.Pad.Position else nil
 end
 
+-- Rest area covers the whole pad plus a small apron, so tier-2/3 players can
+-- sit at an edge or corner and still charge serenity.
+function ShelterService.getRestBounds(player: Player): (Vector3?, number, number)
+	local runtime = zonesByUserId[player.UserId]
+	if not runtime then
+		return nil, 0, 0
+	end
+	local pad = runtime.Pad
+	return pad.Position, pad.Size.X * 0.5 + 6, pad.Size.Z * 0.5 + 6
+end
+
 -- Fast-travel arrival for a player's own shelter. Kept inside the south edge of
 -- the pad so the character lands on the yard, not on the build grid or the hut.
 function ShelterService.getTravelPoint(player: Player): Vector3?

@@ -10,9 +10,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
 local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
 local TreeModels = require(Shared:WaitForChild("Models"):WaitForChild("TreeModels"))
+local TerrainBuilder = require(script.Parent.TerrainBuilder)
 
 local SCENERY_FOLDER = "SaltpineScenery"
 local TRAIL_FOLDER = "SaltpineTrails"
+local TERRAIN_FOLDER = "SaltpineTerrain"
 
 -- Layout anchors. Keep these in sync with EconomyService/ShelterService.
 local FARM_EDGE_X = 24
@@ -580,56 +582,67 @@ local function buildFlowerCluster(parent: Instance, position: Vector3, rng: Rand
 	model.Parent = parent
 end
 
-local function scatterScenery(folder: Folder, groundY: number)
+local function scatterScenery(folder: Folder, groundY: number, surfaceAt: (x: number, z: number) -> number)
 	local rng = Random.new(20261130)
 	local treePositions: { Vector3 } = {}
 
 	local attempt = 0
 	local treesPlaced = 0
-	while treesPlaced < EnvironmentConfig.TreeCount and attempt < EnvironmentConfig.TreeCount * 30 do
+	while treesPlaced < EnvironmentConfig.TreeCount and attempt < EnvironmentConfig.TreeCount * 40 do
 		attempt += 1
-		local x = rng:NextNumber(-235, 235)
-		local z = rng:NextNumber(-235, 235)
+		local x = rng:NextNumber(-360, 360)
+		local z = rng:NextNumber(-360, 360)
 		if not isBlocked(x, z) then
-			local position = Vector3.new(x, groundY, z)
-			local tooClose = false
-			for _, other in treePositions do
-				local dx = other.X - x
-				local dz = other.Z - z
-				if dx * dx + dz * dz < 100 then
-					tooClose = true
-					break
+			local y = surfaceAt(x, z)
+			-- Keep tall trees off the steep highland rocks; bushes and boulders
+			-- carry those silhouettes instead.
+			if y - groundY <= 22 then
+				local position = Vector3.new(x, y, z)
+				local tooClose = false
+				for _, other in treePositions do
+					local dx = other.X - x
+					local dz = other.Z - z
+					if dx * dx + dz * dz < 90 then
+						tooClose = true
+						break
+					end
 				end
-			end
-			if not tooClose then
-				table.insert(treePositions, position)
-				treesPlaced += 1
-				TreeModels.spawnMixed(folder, position, rng, "meadow")
+				if not tooClose then
+					table.insert(treePositions, position)
+					treesPlaced += 1
+					TreeModels.spawnMixed(folder, position, rng, "meadow")
+				end
 			end
 		end
 	end
 
 	attempt = 0
 	local bushesPlaced = 0
-	while bushesPlaced < EnvironmentConfig.BushCount and attempt < EnvironmentConfig.BushCount * 30 do
+	while bushesPlaced < EnvironmentConfig.BushCount and attempt < EnvironmentConfig.BushCount * 40 do
 		attempt += 1
-		local x = rng:NextNumber(-230, 230)
-		local z = rng:NextNumber(-230, 230)
+		local x = rng:NextNumber(-355, 355)
+		local z = rng:NextNumber(-355, 355)
 		if not isBlocked(x, z) then
-			bushesPlaced += 1
-			TreeModels.spawn(folder, Vector3.new(x, groundY, z), rng, "bush")
+			local y = surfaceAt(x, z)
+			if y - groundY <= 30 then
+				bushesPlaced += 1
+				TreeModels.spawn(folder, Vector3.new(x, y, z), rng, "bush")
+			end
 		end
 	end
 
 	attempt = 0
 	local flowersPlaced = 0
-	while flowersPlaced < EnvironmentConfig.FlowerCount and attempt < EnvironmentConfig.FlowerCount * 30 do
+	while flowersPlaced < EnvironmentConfig.FlowerCount and attempt < EnvironmentConfig.FlowerCount * 40 do
 		attempt += 1
-		local x = rng:NextNumber(-230, 230)
-		local z = rng:NextNumber(-230, 230)
+		local x = rng:NextNumber(-340, 340)
+		local z = rng:NextNumber(-340, 340)
 		if not isBlocked(x, z) then
-			flowersPlaced += 1
-			buildFlowerCluster(folder, Vector3.new(x, groundY, z), rng)
+			local y = surfaceAt(x, z)
+			if y - groundY <= 18 then
+				flowersPlaced += 1
+				buildFlowerCluster(folder, Vector3.new(x, y, z), rng)
+			end
 		end
 	end
 
@@ -721,7 +734,11 @@ function EnvironmentService.init()
 	buildHangingLamp(scenery, Vector3.new(60, 0.5, 82), Vector3.new(-24, 0, 14), groundY)
 	buildHangingLamp(scenery, Vector3.new(36, 0.5, 110), Vector3.new(0, 0, -14), groundY)
 
-	scatterScenery(scenery, groundY)
+	local terrain = ensureFolder(TERRAIN_FOLDER)
+	clearFolder(terrain)
+	local _, surfaceAt = TerrainBuilder.build(terrain, groundY, EXCLUSIONS)
+
+	scatterScenery(scenery, groundY, surfaceAt)
 
 	local solidScenery = 0
 	for _, descendant in scenery:GetDescendants() do

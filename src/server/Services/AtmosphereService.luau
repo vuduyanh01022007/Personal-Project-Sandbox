@@ -51,14 +51,6 @@ local function currentClock(): number
 	return clock
 end
 
-local function scaleColor(color: Color3, scale: number): Color3
-	return Color3.new(
-		math.clamp(color.R * scale, 0, 1),
-		math.clamp(color.G * scale, 0, 1),
-		math.clamp(color.B * scale, 0, 1)
-	)
-end
-
 local function ensureLightingEffects()
 	local existingGrade = Lighting:FindFirstChild("SaltpineGrade")
 	if existingGrade and existingGrade:IsA("ColorCorrectionEffect") then
@@ -119,46 +111,10 @@ local function ensureLightingEffects()
 	end
 end
 
-local function applyLighting(clock: number)
-	local preset = AtmosphereConfig.samplePreset(clock)
-	local weather = AtmosphereConfig.getWeather(weatherRuntime.Kind) or AtmosphereConfig.Weather[1]
-	local intensity = weatherRuntime.Intensity
-
-	-- The client owns the visual clock (derived from the replicated sync), so
-	-- the server leaves Lighting.ClockTime alone to avoid the two fighting.
-	Lighting.Ambient = preset.Ambient
-	Lighting.OutdoorAmbient = preset.OutdoorAmbient
-	Lighting.Brightness = preset.Brightness * weather.BrightnessMultiplier
-	Lighting.EnvironmentDiffuseScale = preset.EnvironmentDiffuseScale
-	Lighting.EnvironmentSpecularScale = preset.EnvironmentSpecularScale
-	Lighting.FogColor = preset.FogColor:Lerp(weather.FogColor, weather.FogBlend)
-	Lighting.FogStart = preset.FogStart * weather.FogStartMultiplier
-	Lighting.FogEnd = preset.FogEnd * weather.FogEndMultiplier
-	Lighting.ExposureCompensation = -0.18 * weather.Intensity
-
-	local currentGrade = grade
-	if currentGrade then
-		currentGrade.TintColor = preset.TintColor:Lerp(weather.FogColor, intensity * 0.2)
-		currentGrade.Brightness = -intensity * 0.12
-		currentGrade.Saturation = preset.Saturation - intensity * 0.3
-		currentGrade.Contrast = preset.Contrast + intensity * 0.06
-	end
-
-	local currentAtmosphere = atmosphere
-	if currentAtmosphere then
-		currentAtmosphere.Color = preset.FogColor:Lerp(weather.FogColor, weather.FogBlend)
-		currentAtmosphere.Density = math.clamp(preset.AtmosphereDensity + weather.AtmosphereDensity, 0, 1)
-		currentAtmosphere.Haze = preset.Haze + weather.Haze
-		currentAtmosphere.Glare = preset.Glare + weather.Glare
-	end
-
-	local cloudLayer = clouds
-	if cloudLayer then
-		cloudLayer.Cover = weather.CloudCover
-		cloudLayer.Density = weather.CloudDensity
-		cloudLayer.Color = weather.CloudColor
-	end
-end
+-- Lighting and post effects are client-owned so weather can blend smoothly.
+-- The server only publishes clock/weather state and switches the lamp registry;
+-- writing Lighting here would replicate over the client's fade and cause snaps.
+local function applyLighting(_clock: number) end
 
 function AtmosphereService.getState(): Types.AtmosphereState
 	local clock = currentClock()

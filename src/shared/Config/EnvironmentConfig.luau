@@ -46,9 +46,9 @@ local EnvironmentConfig = {
 		{ Id = "rbxassetid://140464228692903", Title = "Smooth Jazz Nights", Gain = 0.82 },
 	},
 
-	TreeCount = 52,
-	BushCount = 26,
-	FlowerCount = 88,
+	TreeCount = 110,
+	BushCount = 60,
+	FlowerCount = 190,
 }
 
 return EnvironmentConfig

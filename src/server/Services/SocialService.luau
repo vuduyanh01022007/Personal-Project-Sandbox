@@ -569,13 +569,18 @@ function SocialService.init()
 
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 
-	Players.PlayerAdded:Connect(function(player: Player)
+	local function watchRespawn(player: Player)
 		player.CharacterAdded:Connect(function()
 			if visitsByGuest[player] then
 				endVisit(player, "Your visit ended when you respawned.", false)
 			end
 		end)
-	end)
+	end
+
+	Players.PlayerAdded:Connect(watchRespawn)
+	for _, existing in Players:GetPlayers() do
+		watchRespawn(existing)
+	end
 
 	print("[SaltpineCove][Social] neighbour visits, privacy, and guestbook ready")
 end

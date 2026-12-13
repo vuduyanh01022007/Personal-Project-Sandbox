@@ -45,6 +45,7 @@
         "OutdoorAmbient": [0.56, 0.6, 0.66],
         "Brightness": 2.4,
         "ClockTime": 15.5,
+        "Technology": "Voxel",
         "GeographicLatitude": 45,
         "GlobalShadows": true,
         "EnvironmentDiffuseScale": 0.45,

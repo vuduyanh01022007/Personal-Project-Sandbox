@@ -161,7 +161,19 @@ safely.
 
 ---
 
-## Phase 5 — atmosphere, serenity, and cozy social
+### World terrain
+
+- The playable homestead, market, trails, mountain, and coast stay flat; the
+  surrounding meadow is built from **randomly sized cubic blocks** at varied
+  heights, widths, and depths (`TerrainBuilder.luau`). Smaller detail blocks and
+  rocky boulders carve the slopes, and a distance-blended transition band ramps
+  the flat areas smoothly into the hills.
+- The world sits on a **768x768** grass baseplate, and shelter lots wrap into a
+  3-wide grid so they stay on the plate.
+
+---
+
+## Phase 5 - atmosphere, serenity, and cozy social
 
 - **Living sky:** a server-authoritative 24-minute day (Dawn → Morning → Noon →
   Golden Hour → Night) drives five lighting presets, fog, haze, and trail/market
@@ -170,7 +182,7 @@ safely.
   weighted timing. Storms bring camera-following rain streaks, dynamic clouds,
   wind, low fog, and occasional lightning/thunder. Rain auto-waters planted crops
   while it falls.
-- **Serenity:** rest on your shelter pad (stand still ~3s or sit) to charge a
+- **Serenity:** rest anywhere on your shelter pad (stand still ~6s or sit) to charge a
   comfort-scaled buff. Tier 1/2/3 boost crop growth, fishing luck, foraging luck,
   and double-drop chance. The HUD chip shows charge and the active benefit.
 - **Neighbours & guestbook (`V`):** browse other homesteaders, visit their
@@ -191,7 +203,8 @@ safely.
   at `-56, -86`). Claim them at their **Land Deed** signposts; plots register
   immediately and persist with normal plot saves. Plots sit in widely spaced
   rows (12/10 and 11/10 studs) with room to walk between planters.
-- **Traveling Ferryman:** docks at the pier for 180s, leaves for 60s. Each visit
+- **Traveling Ferryman:** waits 60s before its first arrival, then docks for
+  300s and leaves for 120s. Each visit
   features 3 boosted-demand items (1.5x–2.0x) and rotating rare stock:
   Moonlit Orchid Seed, Bamboo Wind Chime, and Miniature Koi Pond, with per-visit
   stock limits. The modal shows a live departure countdown.
@@ -318,6 +331,7 @@ src/
       ShelterBuilder.luau          tier/pad/carpentry-stand procedural models
       ShelterService.luau          zones, placement, pickup, upgrades, lights
       EnvironmentService.luau      scenery, trails, hanging lamps, day/night cycle
+      TerrainBuilder.luau          blocky hills, transition rim, boulders
       JournalService.luau          discovery records, first-discovery events
       ExplorationService.luau      biomes, forage nodes, respawns, validation
       FishingService.luau          fishing state machine, loot rolls, rewards
@@ -340,7 +354,7 @@ src/
   assets/                          future models, sounds, images
 ```
 
-## Data schema (v4)
+## Data schema (v6)
 
 ```lua
 {
@@ -404,7 +418,7 @@ After a saved Play session, use `test-latest.ps1` instead of opening the old
 place directly; it rebuilds from source and removes stale runtime objects.
 
 Open the built place (or connect the Studio plugin to the running server) and
-press **Play**. The server prints `Phase 2 server ready` when the world is live.
+press **Play**. The server prints `[SaltpineCove] Server ready` when the world is live.
 
 For DataStore persistence in Studio, enable **Game Settings → Security → Enable
 Studio Access to API Services**. If it is off, the game runs with in-memory

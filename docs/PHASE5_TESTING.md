@@ -13,7 +13,7 @@ Serenity buffs, neighbour visits, privacy controls, and a physical guestbook.
   - `[SaltpineCove][Atmosphere] clock, five lighting presets, and four weather states ready`
   - `[SaltpineCove][Serenity] rest detector and three comfort-scaled buff tiers ready`
   - `[SaltpineCove][Social] neighbour visits, privacy, and guestbook ready`
-  - `Phase 5 server ready`
+  - `[SaltpineCove] Server ready`
 
 ## 2. Atmosphere & weather
 

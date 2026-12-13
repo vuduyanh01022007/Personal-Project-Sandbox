@@ -1,0 +1,340 @@
+--!strict
+-- Procedural block landscape.
+--
+-- The playable homestead, market, trails, mountain, and coast stay flat. Around
+-- them the meadow is built from randomly sized blocky hills so the map reads as
+-- layered terrain instead of one flat baseplate. A distance-based falloff makes
+-- the flat zones rise gently into the hills, and small detail cubes soften the
+-- seams between them.
+
+local TerrainBuilder = {}
+
+type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
+
+local EXTENT = 380
+local COARSE_CELL = 16
+local TRANSITION_BLEND = 72
+local MIN_VISIBLE_HEIGHT = 0.15
+
+local GRASS_COLORS = {
+	Color3.fromRGB(99, 132, 79),
+	Color3.fromRGB(91, 124, 72),
+	Color3.fromRGB(110, 143, 88),
+	Color3.fromRGB(84, 116, 68),
+	Color3.fromRGB(119, 150, 94),
+}
+local HIGHLAND_COLORS = {
+	Color3.fromRGB(107, 125, 83),
+	Color3.fromRGB(94, 112, 75),
+	Color3.fromRGB(119, 136, 92),
+}
+local ROCK_COLORS = {
+	Color3.fromRGB(121, 123, 118),
+	Color3.fromRGB(104, 107, 104),
+	Color3.fromRGB(141, 140, 131),
+	Color3.fromRGB(91, 94, 93),
+}
+local EARTH_COLORS = {
+	Color3.fromRGB(112, 92, 70),
+	Color3.fromRGB(101, 84, 64),
+}
+
+local function smoothstep(t: number): number
+	local x = math.clamp(t, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+local function distanceOutside(rect: Rect, x: number, z: number): number
+	local dx = math.max(rect.MinX - x, 0, x - rect.MaxX)
+	local dz = math.max(rect.MinZ - z, 0, z - rect.MaxZ)
+	if dx == 0 and dz == 0 then
+		return 0
+	end
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+local function intersectsExclusion(
+	exclusions: { Rect },
+	x: number,
+	z: number,
+	halfX: number,
+	halfZ: number,
+	margin: number
+): boolean
+	local minX, maxX = x - halfX, x + halfX
+	local minZ, maxZ = z - halfZ, z + halfZ
+	for _, rect in exclusions do
+		if maxX > rect.MinX - margin and minX < rect.MaxX + margin and maxZ > rect.MinZ - margin and minZ < rect.MaxZ + margin then
+			return true
+		end
+	end
+	return false
+end
+
+local function flatness(x: number, z: number, exclusions: { Rect }): number
+	local nearest = math.huge
+	for _, rect in exclusions do
+		nearest = math.min(nearest, distanceOutside(rect, x, z))
+	end
+	return smoothstep(nearest / TRANSITION_BLEND)
+end
+
+local function rawHeight(x: number, z: number): number
+	-- Broad rolling hills, then a finer layer, then a far rim that frames the
+	-- cove like the tree-covered ridges in the reference.
+	local broad = math.noise(x / 155, z / 155, 0.37)
+	local medium = math.noise(x / 62, z / 62, 1.71)
+	local fine = math.noise(x / 27, z / 27, 4.13)
+	-- A small base lift keeps the blended meadow above the baseplate, so the
+	-- coarse layer stays continuous all the way out of a flat gameplay zone.
+	local height = 10.5 + broad * 8 + medium * 3.5 + fine * 1.4
+	local rim = math.max(math.abs(x), math.abs(z)) / EXTENT
+	-- Far ridges frame the cove, but stay low enough to read as scenery rather
+	-- than a wall behind the market.
+	height += math.max(0, rim - 0.68) * 70
+	return math.clamp(height, 0, 44)
+end
+
+-- Height used for both the block tops and every piece of scattered scenery.
+local function heightAt(x: number, z: number, exclusions: { Rect }): number
+	local blend = flatness(x, z, exclusions)
+	local height = rawHeight(x, z) * blend + blend * 2.2
+	-- Sink the outer 40 studs so the world edge rolls away instead of ending in
+	-- a square cliff.
+	local edge = smoothstep((EXTENT - math.max(math.abs(x), math.abs(z))) / 40)
+	return height * edge
+end
+
+local function pickColor(colors: { Color3 }, rng: Random): Color3
+	return colors[rng:NextInteger(1, #colors)]
+end
+
+local function makeBlock(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	rng: Random
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = Enum.PartType.Block
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material
+	part.Anchored = true
+	part.CanCollide = true
+	part.CanTouch = false
+	part.CanQuery = true
+	part.CastShadow = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	-- Slight per-block tint variation keeps large faces from looking flat.
+	local tint = rng:NextNumber(-0.025, 0.025)
+	part.Color = Color3.new(
+		math.clamp(color.R + tint, 0, 1),
+		math.clamp(color.G + tint, 0, 1),
+		math.clamp(color.B + tint, 0, 1)
+	)
+	part.Parent = parent
+	return part
+end
+
+local function surfaceMaterial(height: number, rng: Random): (Color3, Enum.Material)
+	if height > 26 and rng:NextNumber() < 0.55 then
+		return pickColor(ROCK_COLORS, rng), Enum.Material.Rock
+	end
+	if height > 15 and rng:NextNumber() < 0.22 then
+		return pickColor(ROCK_COLORS, rng), Enum.Material.Slate
+	end
+	if height > 12 then
+		return pickColor(HIGHLAND_COLORS, rng), Enum.Material.Grass
+	end
+	return pickColor(GRASS_COLORS, rng), Enum.Material.Grass
+end
+
+local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+	local count = 0
+	local halfExtent = EXTENT
+
+	for gx = -halfExtent, halfExtent - 1, COARSE_CELL do
+		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
+			local centerX = gx + COARSE_CELL * 0.5
+			local centerZ = gz + COARSE_CELL * 0.5
+			local height = heightAt(centerX, centerZ, exclusions)
+			if height >= MIN_VISIBLE_HEIGHT then
+				-- Always overlap the neighbouring cell slightly; random gaps read
+				-- as holes in the ground from a low camera.
+				local width = COARSE_CELL + rng:NextNumber(1, 6)
+				local depth = COARSE_CELL + rng:NextNumber(1, 6)
+				-- Keep a grass shoulder around every flat gameplay area.
+				if not intersectsExclusion(exclusions, centerX, centerZ, width * 0.5, depth * 0.5, 3) then
+					local color, material = surfaceMaterial(height, rng)
+					local baseDepth = math.min(height + 10, 46)
+					local topY = groundY + height
+					local size = Vector3.new(width, baseDepth, depth)
+					local cframe = CFrame.new(centerX, topY - baseDepth * 0.5, centerZ)
+					makeBlock(parent, "TerrainBlock", size, cframe, color, material, rng)
+					count += 1
+				end
+			end
+		end
+	end
+
+	return count
+end
+
+local function buildDetails(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+	local count = 0
+	local halfExtent = EXTENT
+
+	for gx = -halfExtent, halfExtent - 1, COARSE_CELL do
+		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
+			local centerX = gx + COARSE_CELL * 0.5
+			local centerZ = gz + COARSE_CELL * 0.5
+			local height = heightAt(centerX, centerZ, exclusions)
+			if height >= MIN_VISIBLE_HEIGHT then
+				local rolls = rng:NextInteger(1, 3)
+				for _ = 1, rolls do
+					-- More detail near the transition, where the eye reads the seam.
+					local nearFlat = flatness(centerX, centerZ, exclusions) < 0.85
+					if nearFlat or rng:NextNumber() < 0.35 then
+						local sizeX = rng:NextNumber(3.5, 8.5)
+						local sizeZ = rng:NextNumber(3.5, 8.5)
+						local offsetX = centerX + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
+						local offsetZ = centerZ + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
+						local lift = rng:NextNumber(0.3, 2.2)
+						-- Sample at the detail's own position so it sits on the
+						-- slope instead of floating a few studs above it.
+						local localHeight = heightAt(offsetX, offsetZ, exclusions)
+						local color, material
+						if localHeight > 14 and rng:NextNumber() < 0.3 then
+							color = pickColor(ROCK_COLORS, rng)
+							material = Enum.Material.Rock
+						else
+							color = pickColor(if localHeight > 12 then HIGHLAND_COLORS else GRASS_COLORS, rng)
+							material = Enum.Material.Grass
+						end
+						if not intersectsExclusion(exclusions, offsetX, offsetZ, sizeX * 0.5, sizeZ * 0.5, 1.5) then
+							local topY = groundY + localHeight + lift
+							local baseDepth = math.min(localHeight + lift + 6, 44)
+							makeBlock(
+								parent,
+								"TerrainDetail",
+								Vector3.new(sizeX, baseDepth, sizeZ),
+								CFrame.new(offsetX, topY - baseDepth * 0.5, offsetZ),
+								color,
+								material,
+								rng
+							)
+							count += 1
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return count
+end
+
+-- Low, small blocks along the edge of every flat gameplay area. Coarse cells
+-- that touch an exclusion are skipped, which would otherwise leave a visible
+-- wall between the meadow and the first hills. This band steps the ground up
+-- gradually instead.
+local function buildTransitionRim(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+	local count = 0
+	local step = 8
+	for gx = -EXTENT, EXTENT - step, step do
+		for gz = -EXTENT, EXTENT - step, step do
+			local x = gx + step * 0.5
+			local z = gz + step * 0.5
+			local nearest = math.huge
+			for _, rect in exclusions do
+				nearest = math.min(nearest, distanceOutside(rect, x, z))
+			end
+			if nearest > 0.5 and nearest <= 20 then
+				local sizeX = rng:NextNumber(9, 12)
+				local sizeZ = rng:NextNumber(9, 12)
+				if not intersectsExclusion(exclusions, x, z, sizeX * 0.5, sizeZ * 0.5, 0.5) then
+					local height = heightAt(x, z, exclusions)
+					local lift = rng:NextNumber(0.15, 0.7)
+					local top = groundY + math.max(0.35, height * 0.88) + lift
+					local depth = math.min(6 + height, 18)
+					local color = pickColor(if height > 8 then HIGHLAND_COLORS else GRASS_COLORS, rng)
+					makeBlock(
+						parent,
+						"TerrainStep",
+						Vector3.new(sizeX, depth, sizeZ),
+						CFrame.new(x, top - depth * 0.5, z),
+						color,
+						Enum.Material.Grass,
+						rng
+					)
+					count += 1
+				end
+			end
+		end
+	end
+	return count
+end
+
+-- A handful of chunky boulders break up the hills the way the reference
+-- screenshots do. They sit outside gameplay zones and never block a trail.
+local function buildBoulders(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+	local count = 0
+	local attempts = 0
+	while count < 46 and attempts < 600 do
+		attempts += 1
+		local x = rng:NextNumber(-330, 330)
+		local z = rng:NextNumber(-330, 330)
+		local height = heightAt(x, z, exclusions)
+		if height > 2 and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
+			local size = rng:NextNumber(4.5, 10.5)
+			local sizeY = size * rng:NextNumber(0.6, 1.25)
+			local color = pickColor(ROCK_COLORS, rng)
+			local yaw = rng:NextNumber(0, math.pi * 2)
+			makeBlock(
+				parent,
+				"Boulder",
+				Vector3.new(size, sizeY, size * rng:NextNumber(0.75, 1.3)),
+				CFrame.new(x, groundY + height + sizeY * 0.32, z) * CFrame.Angles(0, yaw, rng:NextNumber(-0.08, 0.08)),
+				color,
+				Enum.Material.Rock,
+				rng
+			)
+			count += 1
+		end
+	end
+	return count
+end
+
+function TerrainBuilder.build(parent: Instance, groundY: number, exclusions: { Rect }): (number, (x: number, z: number) -> number)
+	local rng = Random.new(20261212)
+	local coarse = buildCoarse(parent, groundY, exclusions, rng)
+	local steps = buildTransitionRim(parent, groundY, exclusions, rng)
+	local details = buildDetails(parent, groundY, exclusions, rng)
+	local boulders = buildBoulders(parent, groundY, exclusions, rng)
+
+	-- Scenery snaps to the nearest block top so trees stand on the cubes rather
+	-- than floating over the smooth height field.
+	local function surfaceAt(x: number, z: number): number
+		local gx = math.floor(x / COARSE_CELL) * COARSE_CELL + COARSE_CELL * 0.5
+		local gz = math.floor(z / COARSE_CELL) * COARSE_CELL + COARSE_CELL * 0.5
+		local height = heightAt(gx, gz, exclusions)
+		if height < MIN_VISIBLE_HEIGHT or intersectsExclusion(exclusions, gx, gz, COARSE_CELL * 0.5, COARSE_CELL * 0.5, 0) then
+			return groundY
+		end
+		return groundY + height
+	end
+
+	print(
+		`[SaltpineCove][Terrain] coarse={coarse} steps={steps} details={details} boulders={boulders} blocks={coarse + steps + details + boulders}`
+	)
+	return coarse + steps + details + boulders, surfaceAt
+end
+
+return TerrainBuilder

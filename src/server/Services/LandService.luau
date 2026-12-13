@@ -294,6 +294,10 @@ local function syncZones(player: Player)
 			end
 		end
 	end
+	-- Expansion plots are registered after FarmingService restored this player,
+	-- so re-run the restore now that the plots exist on this server.
+	FarmingService.refreshPlotForOwner(player)
+
 	Net.fireClient(player, Net.Events.ZonesSync, {
 		Unlocked = if data then data.UnlockedZones else {},
 	})

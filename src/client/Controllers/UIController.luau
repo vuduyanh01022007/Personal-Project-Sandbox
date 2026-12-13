@@ -156,6 +156,9 @@ local merchantState: any = nil
 local merchantTab = "Demand"
 local socialState: Types.SocialState? = nil
 local socialTab: "Neighbors" | "Guestbook" | "Privacy" = "Neighbors"
+-- Keep an in-progress guestbook note across panel rebuilds.
+local guestbookDraft = ""
+local guestbookDraftHost: number? = nil
 local serenityState: Types.SerenityState? = nil
 local atmosphereState: Types.AtmosphereState? = nil
 local atmosphereReceivedAt = os.clock()
@@ -2240,7 +2243,14 @@ local function refreshSocial()
 			input.BackgroundColor3 = CREAM
 			input.BorderSizePixel = 0
 			input.Font = Enum.Font.Gotham
-			input.Text = ""
+			if guestbookDraftHost ~= state.GuestbookOwnerUserId then
+				guestbookDraft = ""
+				guestbookDraftHost = state.GuestbookOwnerUserId
+			end
+			input.Text = guestbookDraft
+			input:GetPropertyChangedSignal("Text"):Connect(function()
+				guestbookDraft = input.Text
+			end)
 			input.PlaceholderText = "Leave a warm note..."
 			input.PlaceholderColor3 = MUTED
 			input.TextColor3 = CHARCOAL
@@ -3468,6 +3478,19 @@ function UIController.start()
 			current.Guestbook = payload.Guestbook or current.Guestbook
 			current.CanSign = payload.CanSign == true
 			current.IsOwnGuestbook = payload.IsOwnGuestbook == true
+			-- Clear the draft once our freshly posted note round-trips.
+			local localPlayer = Players.LocalPlayer
+			if localPlayer then
+				local newest = current.Guestbook[1]
+				for _, entry in current.Guestbook do
+					if entry.CreatedAt >= (newest and newest.CreatedAt or 0) then
+						newest = entry
+					end
+				end
+				if newest and newest.AuthorUserId == localPlayer.UserId and os.time() - newest.CreatedAt < 15 then
+					guestbookDraft = ""
+				end
+			end
 			if modalOpen and getRefs().socialPanel.Visible then
 				refreshSocial()
 			end

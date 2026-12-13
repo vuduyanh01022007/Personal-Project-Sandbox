@@ -199,13 +199,14 @@ local function updatePlayer(player: Player, dt: number)
 	local comfort = comfortFor(player)
 	local root = rootPosition(player)
 	local humanoid = humanoidOf(player)
-	local restPosition = ShelterService.getRestPosition(player)
+	local restPosition, halfX, halfZ = ShelterService.getRestBounds(player)
 
 	local withinRadius = false
 	if root and restPosition then
-		local dx = root.X - restPosition.X
-		local dz = root.Z - restPosition.Z
-		withinRadius = (dx * dx + dz * dz) <= SerenityConfig.RestRadius * SerenityConfig.RestRadius
+		-- Rectangle test in pad space; a fixed 30-stud circle excluded the
+		-- corners of the larger tier-3 pad.
+		withinRadius = math.abs(root.X - restPosition.X) <= halfX
+			and math.abs(root.Z - restPosition.Z) <= halfZ
 	end
 
 	if withinRadius and root then

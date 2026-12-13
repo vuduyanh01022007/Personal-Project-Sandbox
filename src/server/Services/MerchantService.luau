@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local MerchantConfig = require(Config:WaitForChild("MerchantConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 
 local Utils = Shared:WaitForChild("Utils")
@@ -389,14 +390,28 @@ local function buyRare(player: Player, itemId: any)
 	if not data then
 		return
 	end
-	if data.Coins < entry.Price then
-		Net.fireClient(player, Net.Events.Toast, `You need {entry.Price - data.Coins} more Coins.`, "error")
+	if data.Coins - entry.Price < EconomyConfig.MinimumCoins then
+		Net.fireClient(
+			player,
+			Net.Events.Toast,
+			`You need {entry.Price + EconomyConfig.MinimumCoins - data.Coins} more Coins (and must keep {EconomyConfig.MinimumCoins} in reserve).`,
+			"error"
+		)
 		return
 	end
-	data.Coins -= entry.Price
+	-- Deliver first, then charge, so a failed inventory add cannot eat coins.
+	if not InventoryService.add(player, itemId, 1, false) then
+		Net.fireClient(player, Net.Events.Toast, "There is no room for that in your satchel.", "error")
+		return
+	end
+	if not EconomyService.spendCoins(player, entry.Price, true) then
+		local inventory = DataService.getData(player)
+		if inventory then
+			InventoryService.remove(player, itemId, 1, false)
+		end
+		return
+	end
 	map[itemId] = bought + 1
-	InventoryService.add(player, itemId, 1, false)
-	Net.fireClient(player, Net.Events.CoinsChanged, data.Coins)
 	InventoryService.sync(player)
 	MerchantService.sync(player)
 	Net.fireClient(player, Net.Events.Toast, `Bought {entry.DisplayName}.`, "success")

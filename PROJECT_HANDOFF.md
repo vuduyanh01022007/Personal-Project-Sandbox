@@ -8,6 +8,17 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Block terrain + naturalized map
+
+- `TerrainBuilder.luau` builds the meadow from randomly sized cubes: ~16-stud
+  coarse cells with jittered width/depth, varied heights, a finer detail layer,
+  and scattered boulders. Gameplay areas stay flat and the height field ramps
+  over a 72-stud blend zone, with a low step band around every flat area.
+- Scenery now follows block tops (`surfaceAt`) and spawns across the full map;
+  tree/bush/flower counts were raised.
+- Baseplate is 768×768, shelter lots use a 3-wide lane grid, and Lighting is set
+  to Voxel so Studio no longer prompts for a lighting migration.
+
 ### Play-test visual fixes (post code review)
 
 - Shrunk the vendor nameplates (120×30, raised 2.5 studs) so they no longer cover the stall sign or the vendor's head.
@@ -53,7 +64,7 @@
   - `LandConfig` + `LandService`: Cliffside Terrace (+6 plots) and Coastal Orchard
     (+8 plots, 1.15x growth), deed signposts, fence barriers removed on claim,
     dynamic plot registration with persistent plot saves.
-  - `MerchantConfig` + `MerchantService`: 180s docked / 60s away loop, procedural
+  - `MerchantConfig` + `MerchantService`: 60s initial delay, then 300s docked / 120s away, procedural
     ferry + Ferryman at the pier, 3 boosted-demand items per visit, rare rotated
     stock with stock limits, live countdown UI.
   - `DataService` schema v5 with `Tools` and `UnlockedZones`; old profiles migrate.
@@ -364,7 +375,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 ---
 
-## 7. Data schema (v4)
+## 7. Data schema (v6)
 
 ```lua
 {
@@ -801,6 +812,7 @@ These are the important technical decisions and why they were made.
 - `src/server/Services/ShelterService.luau` — shelter zone/placement/upgrade logic.
 - `src/server/Services/ShelterBuilder.luau` — tier visuals, pad, carpentry stand.
 - `src/server/Services/EnvironmentService.luau` — scenery, trails, hanging lamps, day/night.
+- `src/server/Services/TerrainBuilder.luau` — blocky meadow hills, blended transitions, boulders.
 - `src/server/Services/FarmingService.luau` — plots, growth, mutations, harvesting.
 - `src/shared/Models/FurnitureModels.luau` — shared furniture + ghost geometry.
 - `src/shared/Utils/GridMath.luau` — snapping and occupancy (3-stud cells).
