@@ -57,22 +57,37 @@ local function makePart(
 	return part
 end
 
-local function makeLabelBoard(parent: Instance, cframe: CFrame, text: string)
+local function makeLabelBoard(parent: Instance, cframe: CFrame, title: string, subtitle: string)
 	local board = makePart(parent, "DeedBoard", Vector3.new(5.4, 2.4, 0.35), cframe, Color3.fromRGB(236, 226, 204), Enum.Material.WoodPlanks)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "DeedText"
 	gui.Face = Enum.NormalId.Front
 	gui.CanvasSize = Vector2.new(540, 240)
+	-- Keep the deed readable in terrace shade and at night.
+	gui.LightInfluence = 0
 	gui.Parent = board
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.TextWrapped = true
-	label.TextColor3 = Color3.fromRGB(58, 56, 50)
-	label.Text = text
-	label.Parent = gui
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -24, 0, 132)
+	titleLabel.Position = UDim2.fromOffset(12, 18)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextScaled = true
+	titleLabel.TextWrapped = true
+	titleLabel.TextColor3 = Color3.fromRGB(58, 56, 50)
+	titleLabel.Text = title
+	titleLabel.Parent = gui
+
+	local subtitleLabel = Instance.new("TextLabel")
+	subtitleLabel.Size = UDim2.new(1, -24, 0, 62)
+	subtitleLabel.Position = UDim2.fromOffset(12, 154)
+	subtitleLabel.BackgroundTransparency = 1
+	subtitleLabel.Font = Enum.Font.GothamMedium
+	subtitleLabel.TextScaled = true
+	subtitleLabel.TextWrapped = true
+	subtitleLabel.TextColor3 = Color3.fromRGB(84, 94, 74)
+	subtitleLabel.Text = subtitle
+	subtitleLabel.Parent = gui
 	return board
 end
 
@@ -226,13 +241,26 @@ local function buildFence(zone: Types.LandZoneDef, gate: Model)
 end
 
 local function buildDeedSign(zone: Types.LandZoneDef, parent: Instance)
-	-- Keep the deed post on the terrace but in front of the plot grid. The old
-	-- spot sat inside the first plot and clipped the planter and crop.
-	local depth = if zone.Id == "zone_cliffside_farm" then 32 else 28
-	local signZ = zone.Center.Z + depth / 2 - 2
-	local sign = makePart(parent, "LandDeedSign", Vector3.new(0.5, 5.2, 0.5), CFrame.new(zone.Center.X, zone.Center.Y + 1.4, signZ), WOOD_DARK, Enum.Material.Wood)
-	local boardCFrame = CFrame.new(sign.Position + Vector3.new(0, 1.9, -0.35)) * CFrame.Angles(0, 0, 0)
-	local board = makeLabelBoard(parent, boardCFrame * CFrame.Angles(0, math.rad(180), 0), zone.DisplayName)
+	-- The deed stands outside the locked rope, at the front corner of the plot
+	-- so it reads as an entrance sign instead of an obstacle inside the farm.
+	local base = zone.SignPosition
+	local yaw = CFrame.Angles(0, math.rad(zone.SignYaw), 0)
+	local facing = yaw.LookVector
+	makePart(
+		parent,
+		"LandDeedPost",
+		Vector3.new(0.5, 4.0, 0.5),
+		CFrame.new(base + Vector3.new(0, 2.0, 0)),
+		WOOD_DARK,
+		Enum.Material.Wood
+	)
+	local boardCFrame = CFrame.new(base + Vector3.new(0, 4.6, 0) + facing * 0.35) * yaw
+	local board = makeLabelBoard(
+		parent,
+		boardCFrame,
+		zone.DisplayName,
+		`Expansion Farm · {zone.PlotCount} plots`
+	)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ClaimLand"

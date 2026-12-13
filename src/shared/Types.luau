@@ -189,6 +189,8 @@ export type LandZoneDef = {
 	Center: Vector3,
 	PlotSpacing: Vector2,
 	Columns: number,
+	SignPosition: Vector3,
+	SignYaw: number,
 }
 
 export type MerchantOffer = {

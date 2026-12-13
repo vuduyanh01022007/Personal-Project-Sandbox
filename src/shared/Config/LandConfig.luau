@@ -23,6 +23,10 @@ LandConfig.Zones = {
 		Center = Vector3.new(52, 6.1, -78),
 		PlotSpacing = Vector2.new(12, 10),
 		Columns = 3,
+		-- Outside the locked rope, centred on the front edge and facing the
+		-- approach so the deed reads clearly before the terrace is claimed.
+		SignPosition = Vector3.new(52, 0, -58),
+		SignYaw = 180,
 	},
 	{
 		Id = "zone_coastal_farm",
@@ -36,6 +40,10 @@ LandConfig.Zones = {
 		Center = Vector3.new(-56, 1.8, -86),
 		PlotSpacing = Vector2.new(11, 10),
 		Columns = 4,
+		-- Outside the orchard curb, centred on the front edge and facing the
+		-- approach so the deed reads clearly before the beds are claimed.
+		SignPosition = Vector3.new(-56, 0, -70),
+		SignYaw = 180,
 	},
 } :: { [number]: Types.LandZoneDef }
 
