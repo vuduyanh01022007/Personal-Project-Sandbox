@@ -64,7 +64,7 @@ export type RealityWeights = {
 }
 
 export type Handle = {
-	update: (Signals) -> (),
+	update: (Signals?) -> (),
 	takeoff: () -> (),
 	launch: (speed: number) -> (),
 	land: (impactSpeed: number) -> (),
@@ -157,7 +157,6 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 	local baseHipHeight = humanoid.HipHeight
 
 	local animateScript = character:FindFirstChild("Animate")
-	local animateWasDisabled = animateScript ~= nil and animateScript:IsA("BaseScript") and animateScript.Disabled
 	if animateScript and animateScript:IsA("BaseScript") then
 		animateScript.Disabled = true
 	end
@@ -359,7 +358,9 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 		if humanoid.Parent then
 			humanoid.HipHeight = baseHipHeight
 		end
-		if animateScript and animateScript:IsA("BaseScript") and not animateWasDisabled then
+		if animateScript and animateScript:IsA("BaseScript") then
+			-- Always hand the default animations back. A body that was attached
+			-- while Animate was already off must not leave the rig in a T-pose.
 			animateScript.Disabled = false
 		end
 	end
@@ -462,7 +463,7 @@ function FlightBody.attach(character: Model, grounded: boolean?): Handle
 	end
 
 	return {
-		update = function(newSignals: Signals)
+		update = function(newSignals: Signals?)
 			signals = newSignals
 		end,
 

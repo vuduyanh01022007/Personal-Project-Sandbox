@@ -113,10 +113,15 @@ local realityDashTime = 0
 local realityLive = false
 -- The body the X skill drives on the ground. In flight the flight body does it.
 local realityBody: FlightBody.Handle? = nil
--- Shift lock: an orbit camera that follows the body. The default camera still
--- owns the mouse look; each frame its heading is reused at a fixed distance
--- from the avatar, so the view turns normally while the camera moves with the
--- player instead of parking in one spot.
+-- Where the dash should put a grounded caster back if the final ground probe
+-- finds nothing. It is the standing position at cast time.
+local realityReturn: Vector3? = nil
+-- Shift lock: a dedicated third-person orbit that follows the avatar. The
+-- mouse turns yaw and pitch, and the camera is rebuilt around the body every
+-- frame, so it never parks in one place. While it is on the default camera is
+-- Scriptable, which keeps the two from fighting over the view.
+local shiftYaw = 0
+local shiftPitch = 0
 local shiftDistance = FlightConfig.ShiftLockDistance
 local shiftRayParams = RaycastParams.new()
 shiftRayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -658,18 +663,24 @@ local function setMouseLock(locked: boolean)
 	end
 end
 
--- Shift lock. The camera follows the body at a fixed distance: the mouse keeps
--- the default camera's look direction, and the orbit position is rebuilt from
--- the avatar every frame so the view tracks the player instead of staying at
--- the point where the mode was toggled. The default camera still owns mouse
--- look, and its own follow cannot fight the offset applied after its step.
+-- Shift lock. The camera orbits the body at a fixed distance: the mouse turns
+-- yaw and pitch, and the orbit position is rebuilt from the avatar every frame
+-- so the view tracks the player instead of staying at the point where the mode
+-- was toggled.
 local function beginShiftCamera(): boolean
 	if not camera or not root then
 		return false
 	end
-	local focus = root.Position + Vector3.new(0, FlightConfig.ShiftLockFocusHeight, 0)
-	shiftDistance = math.clamp((camera.CFrame.Position - focus).Magnitude, 6, 60)
+	local look = camera.CFrame.LookVector
+	shiftYaw = math.atan2(-look.X, -look.Z)
+	shiftPitch = math.clamp(
+		math.asin(math.clamp(look.Y, -1, 1)),
+		FlightConfig.ShiftLockPitchMin,
+		FlightConfig.ShiftLockPitchMax
+	)
+	shiftDistance = FlightConfig.ShiftLockDistance
 	shiftRayParams.FilterDescendantsInstances = if player.Character then { player.Character } else {}
+	camera.CameraType = Enum.CameraType.Scriptable
 	return true
 end
 
@@ -679,6 +690,9 @@ local function setShiftLock(enabled: boolean)
 	else
 		shiftLock = false
 		shiftRayParams.FilterDescendantsInstances = {}
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+		end
 	end
 end
 
@@ -687,7 +701,12 @@ local function updateShiftCamera()
 		return
 	end
 	local focus = root.Position + Vector3.new(0, FlightConfig.ShiftLockFocusHeight, 0)
-	local look = camera.CFrame.LookVector
+	local cosPitch = math.cos(shiftPitch)
+	local look = Vector3.new(
+		-math.sin(shiftYaw) * cosPitch,
+		math.sin(shiftPitch),
+		-math.cos(shiftYaw) * cosPitch
+	)
 	local desired = focus - look * shiftDistance
 
 	-- Keep the camera out of walls and the ground. Effect parts are
@@ -697,8 +716,8 @@ local function updateShiftCamera()
 		desired = hit.Position + hit.Normal * 0.6
 	end
 	-- A wall right next to the focus could collapse the offset to zero, and
-	-- CFrame.lookAt rejects two identical points. The default camera's heading
-	-- is still valid, so fall back to a short offset along it.
+	-- CFrame.lookAt rejects two identical points. Fall back to a short offset
+	-- along the same look direction.
 	if (desired - focus).Magnitude < 0.5 then
 		desired = focus - look * 0.5
 	end
@@ -778,6 +797,18 @@ local function restoreRealityHumanoid()
 	humanoid.AutoRotate = true
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+	-- The body disables Animate while it drives the joints. Hand it back here
+	-- as well, so a body that fails to destroy cannot leave a bind pose.
+	local character = player.Character
+	local animate = character and character:FindFirstChild("Animate")
+	if animate and animate:IsA("BaseScript") then
+		animate.Disabled = false
+	end
+	-- Kick the state machine so the restored Animate script starts a track
+	-- immediately instead of leaving the rig in its bind pose.
+	if not flying then
+		humanoid:ChangeState(Enum.HumanoidStateType.Running)
+	end
 end
 
 -- Drops the grounded X body at once. Its joints and default animations go
@@ -1370,18 +1401,23 @@ local function endRealityBreak()
 		-- body is set on the ground under it, and the humanoid gets its grounded
 		-- state back, so no fall track plays once the dash is over.
 		local ground = probeGround(root, humanoid)
+		local standHeight = humanoid.HipHeight + root.Size.Y / 2
+		local position: Vector3? = nil
 		if ground.position then
-			local standHeight = humanoid.HipHeight + root.Size.Y / 2
-			local position = Vector3.new(root.Position.X, ground.position.Y + standHeight, root.Position.Z)
+			position = Vector3.new(root.Position.X, ground.position.Y + standHeight, root.Position.Z)
+		elseif realityReturn then
+			-- No ground under the dash's end, but a grounded cast started on
+			-- solid footing. Put the avatar back there instead of dropping it.
+			position = realityReturn
+		end
+		if position then
 			root.CFrame = CFrame.lookAt(position, position + cameraHeading(root))
 		end
-		humanoid.AutoRotate = true
-		humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-		humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-		-- No ground under the return point means the dash really does end in
-		-- the air, so let the body fall instead of faking a landing.
+		-- Hand the default animations back now. The X body, if still posing,
+		-- writes the joints after the Animator, so it still wins until it ends.
+		restoreRealityHumanoid()
 		humanoid:ChangeState(
-			if ground.position then Enum.HumanoidStateType.Landed else Enum.HumanoidStateType.Freefall
+			if position then Enum.HumanoidStateType.Landed else Enum.HumanoidStateType.Freefall
 		)
 	end
 	updateHud()
@@ -1414,6 +1450,11 @@ local function updateReality(dt: number)
 			zigzag = if realitySegment % 2 == 1 then -1 else 1,
 		})
 	end
+	if not flying and realityBody then
+		-- A grounded body has no flight signals; it only needs the reality
+		-- weights set above, but its update is what keeps the handle alive.
+		realityBody.update(nil)
+	end
 
 	if realityClock >= windUp + realityDashTime + exitTime then
 		realityLive = false
@@ -1422,6 +1463,21 @@ local function updateReality(dt: number)
 			-- default animations. The reference stays until it is destroyed, so
 			-- a flight that starts while it settles can still drop it.
 			realityBody.finish()
+			restoreRealityHumanoid()
+			local finishing = realityBody
+			task.delay(BodyPoses.Reaction.RealityReleaseMax + 0.4, function()
+				if realityBody ~= finishing then
+					return
+				end
+				-- Hard fallback: a body that never settles must still hand the
+				-- joints and the default animations back.
+				realityBody.destroy()
+				realityBody = nil
+				restoreRealityHumanoid()
+				if humanoid and not flying then
+					humanoid:ChangeState(Enum.HumanoidStateType.Running)
+				end
+			end)
 		end
 	end
 end
@@ -1967,7 +2023,9 @@ local function requestRealityBreak()
 	end)
 
 	local random = Random.new()
-	local points: { Vector3 } = { root.Position }
+	local origin = root.Position
+	local points: { Vector3 } = { origin }
+	realityReturn = origin
 	local count = random:NextInteger(
 		DestructionConfig.RealityBreakMinPoints,
 		DestructionConfig.RealityBreakMaxPoints
@@ -1994,8 +2052,7 @@ local function requestRealityBreak()
 			math.clamp(point.Z, -1400, 1400)
 		)
 		points[index] = if last
-			then groundUnder(root, humanoid, root.Position.X, root.Position.Z)
-				or Vector3.new(root.Position.X, height, root.Position.Z)
+			then groundUnder(root, humanoid, origin.X, origin.Z) or origin
 			else airborne
 	end
 	Net.fireServer(Net.Events.RealityBreakRequest, points)
@@ -2028,6 +2085,23 @@ function FlightController.start()
 		elseif input.KeyCode == Enum.KeyCode.R then
 			Net.fireServer(Net.Events.ResetCityRequest)
 		end
+	end)
+
+	-- Shift-lock look. The camera is positioned by updateShiftCamera; this only
+	-- turns the orbit with the mouse.
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		if not shiftLock or not flying then
+			return
+		end
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement then
+			return
+		end
+		shiftYaw -= input.Delta.X * FlightConfig.ShiftLockSensitivity
+		shiftPitch = math.clamp(
+			shiftPitch - input.Delta.Y * FlightConfig.ShiftLockSensitivity,
+			FlightConfig.ShiftLockPitchMin,
+			FlightConfig.ShiftLockPitchMax
+		)
 	end)
 
 	ContextActionService:BindActionAtPriority(
