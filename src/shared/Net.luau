@@ -29,7 +29,7 @@ local EVENTS: { [string]: string } = {
 	SonicBoom = "SonicBoom",
 	-- Server -> the caster: an asteroid request was accepted and is falling.
 	AsteroidAccepted = "AsteroidAccepted",
-	-- Server -> the caster: a lightning barrage was accepted.
+	-- Server -> the caster: a lightning storm was accepted.
 	LightningAccepted = "LightningAccepted",
 
 	-- Server -> client: feedback and rejection messages.
@@ -47,7 +47,7 @@ local EVENTS: { [string]: string } = {
 	AsteroidImpact = "AsteroidImpact",
 	-- The sky is about to darken and the rock will fall after a spark.
 	AsteroidIncoming = "AsteroidIncoming",
-	-- A lightning barrage is about to rake the area; the sky turns deep blue.
+	-- A lightning storm is about to rake the area; the sky turns deep blue.
 	LightningIncoming = "LightningIncoming",
 	-- The X skill was accepted; clients invert and play the light show.
 	RealityBreakAccepted = "RealityBreakAccepted",

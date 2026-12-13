@@ -265,7 +265,7 @@ FlightConfig.Vfx = {
 	RealitySubSpeed = 0.1,
 	RealityFinalVolume = 8.5,
 	RealityFinalSpeed = 0.14,
-	-- The C lightning barrage. Bolts are jagged neon paths that fall from the
+	-- The C lightning storm. Bolts are jagged neon paths that fall from the
 	-- cloud layer, flash, and leave a short-lived mark on the ground.
 	LightningBoltHeight = 900,
 	LightningBoltSegments = 18,
@@ -283,7 +283,7 @@ FlightConfig.Vfx = {
 	LightningMarkColor = Color3.fromRGB(130, 180, 255),
 	LightningMarkLifetime = 2.4,
 	-- Each strike punches the camera once. Near hits get the full shake and
-	-- distant ones still get a small jolt so the barrage never lands silently.
+	-- distant ones still get a small jolt so the storm never lands silently.
 	LightningShakeNear = 2.8,
 	LightningShakeFar = 1.3,
 	LightningShakeDistance = 600,

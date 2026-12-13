@@ -1784,7 +1784,7 @@ local function requestAsteroid()
 	Net.fireServer(Net.Events.AsteroidRequest, target)
 end
 
--- C skill: call a lightning barrage down on whatever the mouse is over. The
+-- C skill: call a lightning storm down on whatever the mouse is over. The
 -- server picks the individual bolts and owns their impacts.
 local function requestLightning()
 	if lightningCooldown > 0 or lightningPending or not root then

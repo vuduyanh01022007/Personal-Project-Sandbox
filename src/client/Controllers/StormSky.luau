@@ -1,7 +1,7 @@
 --!strict
 -- The shared weather layer for sky skills.
 --
--- The asteroid turns the sky red; the lightning barrage turns it deep blue.
+-- The asteroid turns the sky red; the lightning storm turns it deep blue.
 -- Both use the same Lighting, cloud, atmosphere and colour-correction tweens,
 -- so two skills can never fight over the same properties. Storms stack by
 -- time: the newest one owns the look, and when it ends the sky falls back to

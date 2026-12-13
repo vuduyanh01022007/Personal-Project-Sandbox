@@ -41,7 +41,7 @@ local lastTakeoffBlastAt: { [Player]: number } = {}
 local lastAsteroidAt: { [Player]: number } = {}
 local lastLightningAt: { [Player]: number } = {}
 local lastRealityAt: { [Player]: number } = {}
--- Barrages currently running. A shared cap keeps a crowd from stacking storms.
+-- Storms currently running. A shared cap keeps a crowd from stacking storms.
 local activeLightning = 0
 local activeReality = 0
 local lastResetAt = 0
@@ -1326,10 +1326,12 @@ local function onRealityRequest(player: Player, path: any)
 	-- latency plus a frame or two after the last leg.
 	player:SetAttribute("SkylineRealityBreak", true)
 	task.delay(total + 1.0, function()
-		if generation == cityGeneration then
-			activeReality = math.max(0, activeReality - 1)
+		-- A reset already cleared the counter and the attribute; a stale timer
+		-- must not free a slot or drop the guard for a newer dash.
+		if generation ~= cityGeneration then
+			return
 		end
-		-- The movement guard must still be released after a reset.
+		activeReality = math.max(0, activeReality - 1)
 		if player.Parent then
 			player:SetAttribute("SkylineRealityBreak", false)
 		end
@@ -1729,6 +1731,8 @@ local function resetCity(player: Player)
 	table.clear(lastAsteroidAt)
 	table.clear(lastLightningAt)
 	table.clear(lastRealityAt)
+	-- The resetFlight loop above must clear every player's reality guard before
+	-- this bump: older cleanup timers become inert and no longer clear it.
 	cityGeneration += 1
 	-- Old storms are cancelled by the generation bump. Free their slots now
 	-- so a reset player is not locked out while the cleanup timers expire.

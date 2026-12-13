@@ -762,7 +762,7 @@ function FlightVfx.asteroidCall(size: number, config: Config)
 	)
 end
 
--- A soft blue ring marks the area the barrage is about to rake.
+-- A soft blue ring marks the area the storm is about to rake.
 function FlightVfx.lightningMark(position: Vector3, radius: number, config: Config, lifetime: number?)
 	local life = if typeof(lifetime) == "number" and lifetime > 0 then lifetime else config.LightningMarkLifetime
 	local mark = makePart(workspace, "LightningMark", Vector3.new(0.2, radius * 2, radius * 2))
