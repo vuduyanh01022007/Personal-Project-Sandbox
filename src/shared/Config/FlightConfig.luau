@@ -153,6 +153,12 @@ FlightConfig.MouseAutoCenterDelay = 1.1
 FlightConfig.FovResponse = 4.5
 -- Shift-lock style camera offset while flying, in studs to the right.
 FlightConfig.CameraOffset = Vector3.new(1.75, 0, 0)
+-- Left Shift shift lock: a third-person follow camera. The mouse keeps the
+-- default camera's look direction; distance and focus height stay fixed so the
+-- camera tracks the avatar instead of parking in one spot. Distance is a
+-- fallback for the first frame; enabling the mode captures the live distance.
+FlightConfig.ShiftLockDistance = 16
+FlightConfig.ShiftLockFocusHeight = 1.5
 -- The camera banks into a turn: degrees of roll per rad/s of turn rate, up
 -- to CameraRollMax, scaled by how close the speed is to FastSpeed.
 FlightConfig.CameraRollGain = 8

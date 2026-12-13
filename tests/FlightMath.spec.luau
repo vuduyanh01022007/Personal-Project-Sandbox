@@ -8,7 +8,6 @@ local FlightMath = require("./FlightMath")
 -- Minimal Vector3 for the path-duration tests. The plain luau CLI has no
 -- Roblox datatypes, so this only needs the operations FlightMath touches.
 local VecMeta = {}
-VecMeta.__index = VecMeta
 VecMeta.__sub = function(a, b)
 	return setmetatable({ X = a.X - b.X, Y = a.Y - b.Y, Z = a.Z - b.Z }, VecMeta)
 end
@@ -321,6 +320,21 @@ check("the path duration sums every leg", (function()
 end)())
 check("a single-point path has no duration", (function()
 	return FlightMath.realityPathDuration({ Vector3.new(0, 0, 0) }, 3200, 1.8) == 0
+end)())
+check("a leg arrives at the target speed", (function()
+	local length, speed, ease = 210, 3200, 1.8
+	local duration = FlightMath.realitySegmentDuration(length, speed, ease)
+	return near(length * ease / duration, speed)
+end)())
+check("tiny legs use the clamped minimum length", (function()
+	local tiny = FlightMath.realitySegmentDuration(0.2, 3200, 1.8)
+	local unit = FlightMath.realitySegmentDuration(1, 3200, 1.8)
+	return near(tiny, unit)
+end)())
+check("the path duration handles repeated points", (function()
+	local points = { Vector3.new(0, 0, 0), Vector3.new(0, 0, 0), Vector3.new(0, 0, 0) }
+	local leg = FlightMath.realitySegmentDuration(1, 3200, 1.8)
+	return near(FlightMath.realityPathDuration(points, 3200, 1.8), leg * 2)
 end)())
 
 -- clampSpeed ---------------------------------------------------------------

@@ -1114,27 +1114,22 @@ local function onLightningRequest(player: Player, target: any)
 	Net.fireClient(player, Net.Events.LightningAccepted)
 
 	local rng = Random.new()
-	local count = rng:NextInteger(DestructionConfig.LightningBarrageMin, DestructionConfig.LightningBarrageMax)
 	local radius = DestructionConfig.LightningBarrageRadius
 	local duration = DestructionConfig.LightningBarrageDuration
+	local telegraph = DestructionConfig.LightningTelegraphTime
 	local generation = cityGeneration
-	local warningTime = DestructionConfig.LightningTelegraphTime
+	local warningTime = telegraph
 		+ duration
 		+ DestructionConfig.LightningSkyLinger
 	Net.fireAll(Net.Events.LightningIncoming, target, radius, warningTime, player.UserId)
 
-	for index = 1, count do
-		-- The first bolt lands on the aimed spot; the rest rake outward.
-		local spread = if index == 1 then 0 else radius * math.sqrt(rng:NextNumber(0.02, 1))
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local aim = Vector3.new(
-			target.X + math.cos(angle) * spread,
-			target.Y,
-			target.Z + math.sin(angle) * spread
-		)
-		local delay = DestructionConfig.LightningTelegraphTime
-			+ (index - 1) * duration / math.max(count, 1)
-			+ rng:NextNumber(-0.08, 0.08)
+	-- One bolt every StrikeIntervalMin..Max seconds for the whole duration.
+	-- The first bolt lands on the aimed spot; every later one picks a random
+	-- point inside the barrage radius, so the storm keeps moving instead of
+	-- dumping every bolt at once.
+	local strikes = 0
+	local function strike(aim: Vector3, delay: number)
+		strikes += 1
 		task.delay(math.max(delay, 0.1), function()
 			if generation ~= cityGeneration then
 				return
@@ -1146,10 +1141,33 @@ local function onLightningRequest(player: Player, target: any)
 		end)
 	end
 
+	strike(target, telegraph)
+	local elapsed = 0
+	while elapsed < duration do
+		local interval = math.max(
+			rng:NextNumber(
+				DestructionConfig.LightningStrikeIntervalMin,
+				DestructionConfig.LightningStrikeIntervalMax
+			),
+			0.05
+		)
+		elapsed = math.min(elapsed + interval, duration)
+		local spread = radius * math.sqrt(rng:NextNumber(0.02, 1))
+		local angle = rng:NextNumber(0, math.pi * 2)
+		strike(
+			Vector3.new(
+				target.X + math.cos(angle) * spread,
+				target.Y,
+				target.Z + math.sin(angle) * spread
+			),
+			telegraph + elapsed
+		)
+	end
+
 	task.delay(warningTime, function()
 		activeLightning = math.max(0, activeLightning - 1)
 	end)
-	print(string.format("[Skyline] Lightning barrage called: %d bolts.", count))
+	print(string.format("[Skyline] Lightning storm: %d strikes over %.0fs.", strikes, duration))
 end
 
 local function realityChunks(point: Vector3, normal: Vector3, source: BasePart, count: number, spread: number)
@@ -1260,7 +1278,8 @@ local function onRealityRequest(player: Player, path: any)
 	local elapsed = 0
 	local total = 0
 	for index = 2, count do
-		local length = (points[index] - points[index - 1]).Magnitude
+		local leg = index
+		local length = (points[leg] - points[leg - 1]).Magnitude
 		elapsed += FlightMath.realitySegmentDuration(
 			length,
 			DestructionConfig.RealityBreakSpeed,
@@ -1271,18 +1290,18 @@ local function onRealityRequest(player: Player, path: any)
 			if generation ~= cityGeneration then
 				return
 			end
-			local final = index == count
-			local point, normal, part = realityContact(points[index])
+			local final = leg == count
+			local point, normal, part = realityContact(points[leg])
 			if point and normal and part then
 				realityImpact(point, normal, part, final)
 			end
 		end)
 	end
 	-- Movement guard is suspended for the dash so the server does not snap the
-	-- body back to its pre-dash position. The attribute is cleared with the
-	-- same window that frees the active slot.
+	-- body back to its pre-dash position. The tail covers the client's network
+	-- latency plus a frame or two after the last leg.
 	player:SetAttribute("SkylineRealityBreak", true)
-	task.delay(total + 1.5, function()
+	task.delay(total + 1.0, function()
 		activeReality = math.max(0, activeReality - 1)
 		if player.Parent then
 			player:SetAttribute("SkylineRealityBreak", false)

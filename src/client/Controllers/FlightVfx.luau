@@ -1674,13 +1674,6 @@ function FlightVfx.realitySpark(position: Vector3, previous: Vector3?, config: C
 	spark.Transparency = 0.05
 	spark.CFrame = CFrame.new(sparkPosition)
 
-	local glow = Instance.new("PointLight")
-	glow.Color = Color3.fromRGB(255, 244, 210)
-	glow.Brightness = 3.5
-	glow.Range = 22
-	glow.Shadows = false
-	glow.Parent = spark
-
 	TweenService:Create(spark, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = Vector3.new(4.2, 4.2, 4.2),
 		Transparency = 1,

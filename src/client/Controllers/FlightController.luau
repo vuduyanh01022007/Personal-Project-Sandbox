@@ -106,9 +106,14 @@ local realityLastGhost: Vector3? = nil
 -- Bumped whenever a dash starts or ends. A delayed safety timeout checks this
 -- token so an old dash can never clear a newer one.
 local realityToken = 0
--- Shift lock: a position pin the player can set in mid-air. While pinned the
--- view orbits that point instead of being dragged wherever the avatar flies.
-local shiftAnchor: Vector3? = nil
+-- Shift lock: an orbit camera that follows the body. The default camera still
+-- owns the mouse look; each frame its heading is reused at a fixed distance
+-- from the avatar, so the view turns normally while the camera moves with the
+-- player instead of parking in one spot.
+local shiftDistance = FlightConfig.ShiftLockDistance
+local shiftRayParams = RaycastParams.new()
+shiftRayParams.FilterType = Enum.RaycastFilterType.Exclude
+shiftRayParams.IgnoreWater = true
 local shiftLock = false
 
 -- The launch ramp of the current dash.
@@ -354,7 +359,7 @@ local function buildHud()
 	prompt.TextSize = 14
 	prompt.TextColor3 = Color3.fromRGB(228, 240, 250)
 	prompt.TextStrokeTransparency = 0.6
-	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK     •     SHIFT  SHIFT LOCK"
+	prompt.Text = "HOLD  SPACE  TO LAUNCH     •     F  TO FLY     •     V  ASTEROID     •     C  LIGHTNING     •     X  REALITY BREAK     •     SHIFT  FOLLOW CAM"
 	prompt.Parent = gui
 
 	-- Standalone message line: toasts stay visible outside flight, above the
@@ -646,29 +651,53 @@ local function setMouseLock(locked: boolean)
 	end
 end
 
--- Shift lock. The avatar still flies wherever it is steered, but the camera
--- parks at a fixed point and orbits from there, so the view never swings
--- around the body and mouse look stays usable. Pressing Left Shift while
--- flying toggles it; the anchor follows the body if it gets too far away.
-local function setShiftAnchor(pinned: boolean)
-	if pinned then
-		shiftAnchor = camera.CFrame.Position
+-- Shift lock. The camera follows the body at a fixed distance: the mouse keeps
+-- the default camera's look direction, and the orbit position is rebuilt from
+-- the avatar every frame so the view tracks the player instead of staying at
+-- the point where the mode was toggled. The default camera still owns mouse
+-- look, and its own follow cannot fight the offset applied after its step.
+local function beginShiftCamera(): boolean
+	if not camera or not root then
+		return false
+	end
+	local focus = root.Position + Vector3.new(0, FlightConfig.ShiftLockFocusHeight, 0)
+	shiftDistance = math.clamp((camera.CFrame.Position - focus).Magnitude, 6, 60)
+	shiftRayParams.FilterDescendantsInstances = if player.Character then { player.Character } else {}
+	return true
+end
+
+local function setShiftLock(enabled: boolean)
+	if enabled then
+		shiftLock = beginShiftCamera()
 	else
-		shiftAnchor = nil
+		shiftLock = false
+		shiftRayParams.FilterDescendantsInstances = {}
 	end
 end
 
-local function updateShiftLock()
-	if not shiftLock or not shiftAnchor then
+local function updateShiftCamera()
+	if not shiftLock or not camera or not root then
 		return
 	end
-	local body = if root then root.Position else camera.CFrame.Position
-	if (shiftAnchor - body).Magnitude > 220 then
-		shiftAnchor = camera.CFrame.Position
-	end
+	local focus = root.Position + Vector3.new(0, FlightConfig.ShiftLockFocusHeight, 0)
 	local look = camera.CFrame.LookVector
-	camera.CFrame = CFrame.lookAt(shiftAnchor, shiftAnchor + look)
-	camera.Focus = CFrame.new(body)
+	local desired = focus - look * shiftDistance
+
+	-- Keep the camera out of walls and the ground. Effect parts are
+	-- CanQuery false, so only real world geometry stops the ray.
+	local hit = workspace:Raycast(focus, desired - focus, shiftRayParams)
+	if hit then
+		desired = hit.Position + hit.Normal * 0.6
+	end
+	-- A wall right next to the focus could collapse the offset to zero, and
+	-- CFrame.lookAt rejects two identical points. The default camera's heading
+	-- is still valid, so fall back to a short offset along it.
+	if (desired - focus).Magnitude < 0.5 then
+		desired = focus - look * 0.5
+	end
+
+	camera.CFrame = CFrame.lookAt(desired, focus)
+	camera.Focus = CFrame.new(focus)
 end
 
 -- State ---------------------------------------------------------------------
@@ -882,8 +911,7 @@ local function stopFlight(landed: boolean)
 	realityGhostTime = 0
 	realityLastGhost = nil
 	RealityBreak.stop()
-	shiftLock = false
-	setShiftAnchor(false)
+	setShiftLock(false)
 
 	if humanoid then
 		humanoid.AutoRotate = true
@@ -1280,9 +1308,14 @@ local function endRealityBreak()
 		root.AssemblyAngularVelocity = Vector3.zero
 	end
 	if flying and root then
-		state = "Hover"
+		-- Go through setState so a dash interrupted by reality break tells the
+		-- server to drop its boost flag.
+		setState("Hover")
 		speed = 0
 		charge = 0
+		notchBroken = false
+		launchingFromGround = false
+		boomPending = false
 		lateralVelocity = Vector3.zero
 		travelDirection = cameraHeading(root)
 		if humanoid then
@@ -1321,10 +1354,18 @@ local function updateFlight(dt: number)
 			local t = FlightMath.realityProgress(raw, DestructionConfig.RealityBreakEase)
 			local progress = from:Lerp(to, t)
 			-- At t == 1 the remaining direction is zero, and lookAt rejects
-			-- that. Keep the leg direction on the arrival frame.
-			local look = if t >= 1 then delta else to - progress
+			-- that. Keep the leg direction on the arrival frame, and guard
+			-- against float rounding that can round the lerp onto `to` early.
+			local remaining = to - progress
+			local look = if t >= 1 or remaining.Magnitude < 1e-3 then delta else remaining
 			root.CFrame = CFrame.lookAt(progress, progress + look)
-			root.AssemblyLinearVelocity = delta.Unit * DestructionConfig.RealityBreakSpeed
+			-- CFrame drives the position; the reported velocity follows the
+			-- eased rate so physics does not push ahead of the interpolation.
+			local easedSpeed = DestructionConfig.RealityBreakSpeed
+			if duration > 0 and raw < 1 then
+				easedSpeed *= math.max(raw, 0) ^ math.max(DestructionConfig.RealityBreakEase - 1, 0)
+			end
+			root.AssemblyLinearVelocity = delta.Unit * easedSpeed
 			-- Leave a spark of light and a short trail behind the body.
 			realityGhostTime += dt
 			if realityGhostTime >= 0.028 then
@@ -1334,7 +1375,9 @@ local function updateFlight(dt: number)
 			end
 			if t >= 1 then
 				realitySegment += 1
-				realitySegmentTime = 0
+				-- Carry the overshoot so a frame that crosses the corner does
+				-- not add a whole frame of extra travel to every leg.
+				realitySegmentTime -= duration
 			end
 		else
 			-- The body reached the end of the path. Do not wait on the final
@@ -1635,7 +1678,7 @@ local function applyCameraEffects()
 	if flying then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
-	updateShiftLock()
+	updateShiftCamera()
 	if math.abs(cameraRoll) > 0.01 then
 		camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, math.rad(cameraRoll))
 	end
@@ -1838,8 +1881,7 @@ function FlightController.start()
 		if input.KeyCode == FlightConfig.ToggleKey then
 			toggleFlight()
 		elseif input.KeyCode == Enum.KeyCode.LeftShift and flying then
-			shiftLock = not shiftLock
-			setShiftAnchor(shiftLock)
+			setShiftLock(not shiftLock)
 		elseif input.KeyCode == Enum.KeyCode.V then
 			requestAsteroid()
 		elseif input.KeyCode == Enum.KeyCode.C then

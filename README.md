@@ -20,6 +20,8 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   takeoff is never blocked.
 - **Mouse-steered flight** with WASD, a charge with a notch, two sonic booms
   that stack up to 600 mph, and a camera that banks into turns.
+- **Shift-lock follow camera** on `Left Shift`: the view keeps following the
+  avatar at a fixed distance while the mouse changes the angle.
 - **A plain R15 avatar for everyone**: each player's own skin, clothes and face,
   with every accessory (wheelchair, hats, hair) removed.
 - **A body driven by physics** instead of animation clips: every joint
@@ -49,12 +51,13 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   heavy clouds, a bright spark appears first, then the rock falls with a burning
   trail and flattens every building in its blast radius, carves a crater and
   throws boulders. The HUD shows a skill counter and cooldown.
-- **Lightning barrage.** Pressing **C** calls a barrage of bolts onto the point
-  you are looking at. The sky turns deep blue with heavy clouds, each bolt falls
-  from the cloud layer and punches the camera, and whatever it touches explodes:
-  buildings shed chunks, the ground cracks open, and nearby buildings inside the
-  blast take collapse hits too. The sky eases back over several seconds. The HUD
-  shows a second skill counter and cooldown.
+- **Lightning storm.** Pressing **C** calls a ten-second storm of bolts around
+  the point you are looking at. The sky turns deep blue with heavy clouds, bolts
+  keep falling one after another from the cloud layer, each one punches the
+  camera, and whatever it touches explodes: buildings shed chunks, the ground
+  cracks open, and nearby buildings inside the blast take collapse hits too. The
+  sky eases back over several seconds. The HUD shows a second skill counter and
+  cooldown.
 - **Reality break.** Pressing **X** tears the screen into negative colours and
   pins the body to a fast zigzag through the city. Each leg starts slow, eases
   into its top speed, and leaves a spark of light with a thin trail; every angle
@@ -94,9 +97,9 @@ Speeds are shown in miles per hour: 100 mph = 160 studs/s.
 | Launch | Release `Space` |
 | Jump into flight | `F` from the ground, leaving a blast cluster behind |
 | Asteroid strike | `V`, aimed with the camera |
-| Lightning barrage | `C`, aimed with the camera |
+| Lightning storm | `C`, aimed with the camera, strikes continuously for 10 seconds |
 | Reality break | `X`, zigzag across the city |
-| Shift lock | `Left Shift` while flying, parks the camera at a fixed point |
+| Shift lock | `Left Shift` while flying, keeps the camera following the avatar at a fixed distance |
 | Enhanced sonic boom | Every fourth boom after three normal booms |
 | Reset the city | **RESET CITY** button, or `R` |
 | Walk around | normal Roblox controls |
