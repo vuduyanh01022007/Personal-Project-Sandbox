@@ -218,6 +218,7 @@ DestructionConfig.RealityBreakExplosionScale = 3.2
 DestructionConfig.RealityBreakFinalScale = 16
 DestructionConfig.RealityBreakCraterRadius = 28
 DestructionConfig.RealityBreakFinalCraterRadius = 220
+DestructionConfig.RealityBreakCraterLifetime = 45
 DestructionConfig.RealityBreakMaxBuildings = 18
 DestructionConfig.RealityBreakFinalMaxBuildings = 45
 DestructionConfig.RealityBreakInvertDuration = 1.6

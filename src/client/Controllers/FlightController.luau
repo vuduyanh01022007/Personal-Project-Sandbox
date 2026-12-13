@@ -2105,7 +2105,9 @@ function FlightController.start()
 			-- A faint mark on the ground tells players where the storm is
 			-- about to land without drawing the bolts early. It lasts for the
 			-- whole strike window, not just the warning.
-			local markLife = if typeof(window) == "number" and window > 0 then window else 2.4
+			local markLife = if typeof(window) == "number" and window > 0
+				then window
+				else FlightConfig.Vfx.LightningMarkLifetime
 			FlightVfx.lightningMark(position, radius, FlightConfig.Vfx, markLife)
 		end
 	end)

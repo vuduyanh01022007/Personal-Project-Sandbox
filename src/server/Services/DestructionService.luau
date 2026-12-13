@@ -54,10 +54,10 @@ local cityGeneration = 0
 -- server cannot accumulate unbounded physics parts.
 local activeDebris: { BasePart } = {}
 local activeCraters: { Instance } = {}
--- A 10 second lightning storm can put roughly 360 chunks in the air on its own.
--- The cap sits above that so chunks finish their shrink instead of being culled.
+-- A typical 10 second storm puts roughly 340 chunks in the air. The cap is
+-- above that typical load; a worst-case storm can still reach it.
 local MAX_ACTIVE_DEBRIS = 420
--- A hard stop for scheduled lightning. Normal storms make 14-26 strikes.
+-- A hard stop for scheduled lightning. Normal storms make 13-26 strikes.
 local MAX_LIGHTNING_STRIKES = 60
 
 local function trackCrater(part: Instance)
@@ -1182,8 +1182,13 @@ local function onLightningRequest(player: Player, target: any)
 	end
 
 	-- Free the shared storm slot just after the last bolt. The sky keeps its
-	-- own linger, but a third player should not wait on a finished storm.
+	-- own linger, but a third player should not wait on a finished storm. A
+	-- reset already cleared the counter, so a stale timer must not free a slot
+	-- that now belongs to a newer storm.
 	task.delay(telegraph + duration + 0.5, function()
+		if generation ~= cityGeneration then
+			return
+		end
 		activeLightning = math.max(0, activeLightning - 1)
 	end)
 	print(string.format("[Skyline] Lightning storm: %d strikes over %.0fs.", strikes, duration))
@@ -1241,7 +1246,7 @@ local function realityImpact(point: Vector3, normal: Vector3, part: BasePart, fi
 	local scale = if final then DestructionConfig.RealityBreakFinalScale else DestructionConfig.RealityBreakExplosionScale
 	local crater = if final then DestructionConfig.RealityBreakFinalCraterRadius else DestructionConfig.RealityBreakCraterRadius
 	blast(point + surface * 2, radius, scale, Color3.fromRGB(255, 250, 228))
-	craterModel(point, surface, crater, source.Color, DestructionConfig.LightningCraterLifetime)
+	craterModel(point, surface, crater, source.Color, DestructionConfig.RealityBreakCraterLifetime)
 	realityChunks(point, surface, source, if final then 50 else 18, crater)
 	if model then
 		lightningBuildingHit(model, point)
@@ -1321,7 +1326,10 @@ local function onRealityRequest(player: Player, path: any)
 	-- latency plus a frame or two after the last leg.
 	player:SetAttribute("SkylineRealityBreak", true)
 	task.delay(total + 1.0, function()
-		activeReality = math.max(0, activeReality - 1)
+		if generation == cityGeneration then
+			activeReality = math.max(0, activeReality - 1)
+		end
+		-- The movement guard must still be released after a reset.
 		if player.Parent then
 			player:SetAttribute("SkylineRealityBreak", false)
 		end

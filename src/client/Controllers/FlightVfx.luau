@@ -773,7 +773,7 @@ function FlightVfx.lightningMark(position: Vector3, radius: number, config: Conf
 	mark.CFrame = CFrame.new(Vector3.new(position.X, 0.3, position.Z)) * CFrame.Angles(0, 0, math.pi / 2)
 	TweenService:Create(
 		mark,
-		TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		TweenInfo.new(life, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
 		{
 			Size = Vector3.new(0.2, radius * 2.4, radius * 2.4),
 			Transparency = 1,
