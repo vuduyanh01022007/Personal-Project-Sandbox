@@ -992,10 +992,20 @@ local function plant(player: Player, plotId: any, seedId: any)
 		return
 	end
 	-- The six starter plots are shared server-wide, so a save can still exist
-	-- here while another player's crop occupies the visible plot. Never let a
-	-- new planting overwrite that save.
+	-- here while another player's crop occupies the visible plot. Restore the
+	-- save when the plot is free; never overwrite it when it is not.
 	if data.Plots[plotId] ~= nil then
-		toast(player, "A saved crop from an earlier visit is waiting here. Try again after it is restored.", "info")
+		if not plotOwners[plotId] then
+			FarmingService.refreshPlotForOwner(player)
+			local restored = plotStates[plotId]
+			if restored and restored.Stage ~= "Empty" then
+				toast(player, "Your saved crop is back. Tend it as usual.", "success")
+			else
+				toast(player, "A saved crop from an earlier visit is waiting here. Try again after it is restored.", "info")
+			end
+		else
+			toast(player, "A saved crop from an earlier visit is waiting here. Try again after it is restored.", "info")
+		end
 		return
 	end
 

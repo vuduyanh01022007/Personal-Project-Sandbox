@@ -16,6 +16,9 @@ in Studio before testing persistence.
   grow 15% faster than on the starter farm.
 - [ ] Save materials for a claim, force a failed inventory removal, and confirm
   the Coins are not lost and no materials disappear.
+- [ ] Plant, water, and grow a crop on an expansion plot, leave, and join a
+  fresh server: the crop is restored with its progress. Repeat for a mature
+  crop and for both zones.
 
 ## 2. Tool upgrades
 
@@ -51,7 +54,8 @@ in Studio before testing persistence.
 - [ ] Rest until a serenity tier is active, then rejoin: crops keep the growth
   speed they were watered at (no backwards jump).
 - [ ] Leave the server with owned plots; another player can claim the released
-  starter plots.
+  starter plots. A returning owner is never allowed to overwrite their saved
+  crop, and clicking the free plot restores it automatically.
 - [ ] Two servers cannot both edit the same profile (session lock rejects the
   second load or takes over cleanly after the lock expires).
 
