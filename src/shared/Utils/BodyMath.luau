@@ -85,6 +85,30 @@ function BodyMath.landingKnee(impactSpeed: number, gain: number, minimum: number
 	return math.clamp(impactSpeed * gain, minimum, maximum)
 end
 
+-- The X skill's body stages at elapsed seconds after the cast, each 0 to 1:
+-- the wind-up coil (enter), the dash (dash) and the recovery (exit). The dash
+-- starts at windUp and runs for dashTime. Enter fades out and dash fades in
+-- over fade seconds, and the recovery rises the same way at the end of the
+-- dash, then eases out over exitTime. The timeline is over at
+-- windUp + dashTime + exitTime.
+function BodyMath.realityStages(
+	elapsed: number,
+	windUp: number,
+	dashTime: number,
+	exitTime: number,
+	fade: number
+): (number, number, number)
+	local blend = math.max(fade, 1e-3)
+	local dashEnd = windUp + dashTime
+	local enter = BodyMath.smooth(elapsed / math.max(windUp, 1e-3))
+		* (1 - BodyMath.smooth((elapsed - windUp) / blend))
+	local dash = BodyMath.smooth((elapsed - windUp) / blend)
+		* (1 - BodyMath.smooth((elapsed - dashEnd) / blend))
+	local exit = BodyMath.smooth((elapsed - dashEnd) / blend)
+		* (1 - BodyMath.smooth((elapsed - dashEnd) / math.max(exitTime, 1e-3)))
+	return enter, dash, exit
+end
+
 -- Transform axis signs for each joint, derived from the R15 and R6 joint
 -- frames. R15 flexes about X, abducts about Z and twists about Y. R6 limbs
 -- swing about their motor's Z axis, mirrored left to right, and are driven

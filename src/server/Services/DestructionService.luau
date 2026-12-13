@@ -1298,9 +1298,10 @@ local function onRealityRequest(player: Player, path: any)
 	local generation = cityGeneration
 	-- The client eases into each leg, so an impact lands when the body reaches
 	-- that point, not on a fixed interval. The same pure timing functions run
-	-- on both sides and keep the explosions under the avatar.
-	local elapsed = 0
-	local total = 0
+	-- on both sides and keep the explosions under the avatar. The client holds
+	-- still through the wind-up first, so every impact waits for it too.
+	local elapsed = DestructionConfig.RealityBreakWindUp
+	local total = elapsed
 	for index = 2, count do
 		local leg = index
 		local length = (points[leg] - points[leg - 1]).Magnitude

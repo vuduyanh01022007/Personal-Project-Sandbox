@@ -106,6 +106,13 @@ local realityLastGhost: Vector3? = nil
 -- Bumped whenever a dash starts or ends. A delayed safety timeout checks this
 -- token so an old dash can never clear a newer one.
 local realityToken = 0
+-- The X body timeline: seconds since the cast, the dash's path time, and
+-- whether the timeline still runs (it outlasts the dash by the recovery).
+local realityClock = 0
+local realityDashTime = 0
+local realityLive = false
+-- The body the X skill drives on the ground. In flight the flight body does it.
+local realityBody: FlightBody.Handle? = nil
 -- Shift lock: an orbit camera that follows the body. The default camera still
 -- owns the mouse look; each frame its heading is reused at a fixed distance
 -- from the avatar, so the view turns normally while the camera moves with the
@@ -763,6 +770,26 @@ end
 
 -- Flight --------------------------------------------------------------------
 
+-- Puts the humanoid back into a normal grounded state after a grounded X body.
+local function restoreRealityHumanoid()
+	if not humanoid then
+		return
+	end
+	humanoid.AutoRotate = true
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+end
+
+-- Drops the grounded X body at once. Its joints and default animations go
+-- back to the character straight away.
+local function dropRealityBody()
+	if realityBody then
+		realityBody.destroy()
+		realityBody = nil
+		restoreRealityHumanoid()
+	end
+end
+
 -- fromGround starts a charge on the spot instead of a forward takeoff kick.
 local function startFlight(fromGround: boolean, jump: boolean?)
 	if recoveringBody then
@@ -771,6 +798,8 @@ local function startFlight(fromGround: boolean, jump: boolean?)
 		recoveringBody.destroy()
 		recoveringBody = nil
 	end
+	-- A grounded X body writes the same joints too; a flight body takes over.
+	dropRealityBody()
 	if flying then
 		return
 	end
@@ -904,6 +933,7 @@ local function stopFlight(landed: boolean)
 	takeoffHoldTime = 0
 	jumpBoostTime = 0
 	realityActive = false
+	realityLive = false
 	realityToken += 1
 	realityPath = {}
 	realitySegment = 1
@@ -1040,6 +1070,7 @@ local function bindCharacter(character: Model)
 	pendingJump = false
 	steerLock = false
 	realityActive = false
+	realityLive = false
 	realityToken += 1
 	realityPath = {}
 	realitySegment = 1
@@ -1047,6 +1078,7 @@ local function bindCharacter(character: Model)
 	realityGhostTime = 0
 	realityLastGhost = nil
 	RealityBreak.stop()
+	dropRealityBody()
 
 	humanoid = newHumanoid
 	root = newRoot
@@ -1057,6 +1089,18 @@ local function bindCharacter(character: Model)
 	newHumanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
 
 	newHumanoid.Died:Connect(function()
+		if not flying then
+			-- A grounded X keeps CFrame-driving the body, and stopFlight
+			-- returns early when not flying, so cancel the skill here.
+			realityActive = false
+			realityLive = false
+			realityToken += 1
+			realityPath = {}
+			realitySegment = 1
+			realitySegmentTime = 0
+			RealityBreak.stop()
+			dropRealityBody()
+		end
 		stopFlight(false)
 	end)
 end
@@ -1285,11 +1329,11 @@ local function targetFov(): number
 	return speedFov
 end
 
--- Leave the dash and hand control back to normal flight. The client calls this
--- when it reaches the last point, the server's final hit calls it, and the
--- incoming handler arms a timeout in case that hit never arrives. Without a
--- guaranteed exit the active flag would pin updateFlight in the dash branch
--- forever, which is what made flight feel dead after X.
+-- Leave the dash and hand control back. The client calls this when the path
+-- reaches its last point, and the incoming handler arms a timeout in case the
+-- path never finishes. Without a guaranteed exit the active flag would pin
+-- updateFlight in the dash branch forever, which is what made flight feel dead
+-- after X.
 local function endRealityBreak()
 	if not realityActive then
 		return
@@ -1321,8 +1365,65 @@ local function endRealityBreak()
 		if humanoid then
 			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
 		end
+	elseif root and humanoid then
+		-- On the ground the dash must not leave the avatar in the air. The
+		-- body is set on the ground under it, and the humanoid gets its grounded
+		-- state back, so no fall track plays once the dash is over.
+		local ground = probeGround(root, humanoid)
+		if ground.position then
+			local standHeight = humanoid.HipHeight + root.Size.Y / 2
+			local position = Vector3.new(root.Position.X, ground.position.Y + standHeight, root.Position.Z)
+			root.CFrame = CFrame.lookAt(position, position + cameraHeading(root))
+		end
+		humanoid.AutoRotate = true
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+		-- No ground under the return point means the dash really does end in
+		-- the air, so let the body fall instead of faking a landing.
+		humanoid:ChangeState(
+			if ground.position then Enum.HumanoidStateType.Landed else Enum.HumanoidStateType.Freefall
+		)
 	end
 	updateHud()
+end
+
+-- The X skill's body timeline: wind-up, dash and recovery. It runs past the
+-- dash, so the recovery plays even after the controls are back. The flight
+-- body carries it in flight, and a body attached for the skill carries it on
+-- the ground.
+local function updateReality(dt: number)
+	if not realityLive then
+		return
+	end
+	realityClock += dt
+	local windUp = DestructionConfig.RealityBreakWindUp
+	local exitTime = DestructionConfig.RealityBreakExit
+	local enter, dash, exit = BodyMath.realityStages(
+		realityClock,
+		windUp,
+		realityDashTime,
+		exitTime,
+		DestructionConfig.RealityBreakFade
+	)
+	local handle = if flying then body else realityBody
+	if handle then
+		handle.reality({
+			enter = enter,
+			dash = dash,
+			exit = exit,
+			zigzag = if realitySegment % 2 == 1 then -1 else 1,
+		})
+	end
+
+	if realityClock >= windUp + realityDashTime + exitTime then
+		realityLive = false
+		if not flying and realityBody then
+			-- The grounded body settles back to standing, then releases the
+			-- default animations. The reference stays until it is destroyed, so
+			-- a flight that starts while it settles can still drop it.
+			realityBody.finish()
+		end
+	end
 end
 
 local function updateFlight(dt: number)
@@ -1339,6 +1440,17 @@ local function updateFlight(dt: number)
 	-- server accepted. It works on the ground too, and normal steering, speed
 	-- and landing are skipped until it ends.
 	if realityActive then
+		-- The flight velocity must not carry the body off the path.
+		if velocityConstraint then
+			velocityConstraint.VectorVelocity = Vector3.zero
+		end
+		if realityClock < DestructionConfig.RealityBreakWindUp then
+			-- Wind-up: the body coils on the spot before the first leg.
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			updateHud()
+			return
+		end
 		if #realityPath >= 2 and realitySegment < #realityPath then
 			local from = realityPath[realitySegment]
 			local to = realityPath[realitySegment + 1]
@@ -1820,10 +1932,33 @@ local function requestLightning()
 	Net.fireServer(Net.Events.LightningRequest, target)
 end
 
+-- The ground under a point with the feet on it, for the dash to end on. The
+-- probe starts well above the caster, so a roof is landed on, not walked
+-- through. Nil when nothing solid is there, so the path keeps its airborne
+-- point instead of ending in the void.
+local function groundUnder(characterRoot: BasePart, characterHumanoid: Humanoid, x: number, z: number): Vector3?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance }
+	params.IgnoreWater = true
+	params.RespectCanCollide = true
+
+	local probe = FlightConfig.RealityLandProbe
+	local origin = Vector3.new(x, characterRoot.Position.Y + probe, z)
+	local hit = workspace:Raycast(origin, Vector3.new(0, -2 * probe, 0), params)
+	if not hit or hit.Normal.Y < 0.5 then
+		return nil
+	end
+	local standHeight = characterHumanoid.HipHeight + characterRoot.Size.Y / 2
+	return Vector3.new(x, hit.Position.Y + standHeight, z)
+end
+
 -- X skill: pinball across the city. Build a zigzag path from the caster's
--- position, ask the server to run it, and let the server own the damage.
+-- position, ask the server to run it, and let the server own the damage. The
+-- last point is back over where the caster started: on the ground when there is
+-- ground below, otherwise in the air at the caster's XZ.
 local function requestRealityBreak()
-	if realityCooldown > 0 or realityPending or realityActive or not root then
+	if realityCooldown > 0 or realityPending or realityActive or not root or not humanoid then
 		return
 	end
 	realityPending = true
@@ -1853,13 +1988,15 @@ local function requestRealityBreak()
 		local across = side * (lateral * step * 0.9)
 		local point = root.Position + along + across
 		local last = index == count
+		local airborne = Vector3.new(
+			math.clamp(point.X, -1400, 1400),
+			height,
+			math.clamp(point.Z, -1400, 1400)
+		)
 		points[index] = if last
-			then Vector3.new(root.Position.X, 30, root.Position.Z)
-			else Vector3.new(
-				math.clamp(point.X, -1400, 1400),
-				height,
-				math.clamp(point.Z, -1400, 1400)
-			)
+			then groundUnder(root, humanoid, root.Position.X, root.Position.Z)
+				or Vector3.new(root.Position.X, height, root.Position.Z)
+			else airborne
 	end
 	Net.fireServer(Net.Events.RealityBreakRequest, points)
 end
@@ -1912,6 +2049,7 @@ function FlightController.start()
 			cancelPendingFlight()
 		end
 		updateGroundCharge(dt)
+		updateReality(dt)
 		updateFlight(dt)
 		restoreCamera(dt)
 	end)
@@ -2162,6 +2300,24 @@ function FlightController.start()
 		realityActive = true
 		realityToken += 1
 		local token = realityToken
+		realityClock = 0
+		realityLive = true
+		dropRealityBody()
+		if not flying and humanoid and root then
+			-- A landing recovery still writes the same joints and owns
+			-- HipHeight. End it before the X body captures its base.
+			if recoveringBody then
+				recoveringBody.destroy()
+				recoveringBody = nil
+			end
+			-- On the ground the skill drives the body itself: default
+			-- animations stop, and the body is not thrown over by the state
+			-- machine while it is moved.
+			humanoid.AutoRotate = false
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+			realityBody = FlightBody.attach(root.Parent :: Model, true)
+		end
 		if root then
 			FlightVfx.realityRing(root.Position + camera.CFrame.LookVector * 18)
 			FlightVfx.realityBass(root.Position, false, FlightConfig.Vfx)
@@ -2171,10 +2327,12 @@ function FlightController.start()
 			DestructionConfig.RealityBreakSpeed,
 			DestructionConfig.RealityBreakEase
 		)
-		RealityBreak.start(duration + 0.6)
-		-- The server's final hit normally ends the dash. This timeout is the
-		-- safety net when that hit is lost, so the controls always come back.
-		task.delay(duration + 1.2, function()
+		realityDashTime = duration
+		local windUp = DestructionConfig.RealityBreakWindUp
+		RealityBreak.start(windUp + duration + 0.6)
+		-- The path ends the dash on the client. This timeout is the safety net
+		-- for a path that never finishes, so the controls always come back.
+		task.delay(windUp + duration + 1.2, function()
 			if token == realityToken and realityActive then
 				endRealityBreak()
 			end
@@ -2184,6 +2342,8 @@ function FlightController.start()
 		end
 	end)
 
+	-- The server's final hit only shows the impact. Ending the dash here would
+	-- cut the last leg short, so the path decides when the dash is over.
 	Net.on(Net.Events.RealityBreakHit, function(position: Vector3, final: boolean?)
 		if typeof(position) ~= "Vector3" then
 			return
@@ -2194,7 +2354,6 @@ function FlightController.start()
 		if final then
 			FlightVfx.lightBurst(position, DestructionConfig.RealityBreakFinalRadius, FlightConfig.Vfx)
 			FlightVfx.realityBass(position, true, FlightConfig.Vfx)
-			endRealityBreak()
 		end
 	end)
 
@@ -2214,6 +2373,7 @@ function FlightController.start()
 		realityCooldown = 0
 		realityPending = false
 		realityActive = false
+		realityLive = false
 		realityToken += 1
 		realityPath = {}
 		realitySegment = 1
@@ -2221,6 +2381,7 @@ function FlightController.start()
 		realityGhostTime = 0
 		realityLastGhost = nil
 		RealityBreak.stop()
+		dropRealityBody()
 		StormSky.reset()
 	end)
 

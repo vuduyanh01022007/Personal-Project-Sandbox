@@ -188,7 +188,7 @@ local function poseInRange(pose: BodyPoses.Pose): (boolean, string)
 	return true, ""
 end
 
-local POSES = { "Hover", "Fly", "Reach", "AirCharge", "Charge", "Crouch" }
+local POSES = { "Hover", "Fly", "Reach", "AirCharge", "Charge", "Crouch", "RealityEnter", "RealityDash", "RealityExit" }
 
 for _, poseName in POSES do
 	local ok, detail = poseInRange((BodyPoses :: any)[poseName])
@@ -222,6 +222,84 @@ check("every other pose is mirrored left to right in flexion", (function()
 		end
 	end
 	return true
+end)())
+
+-- X skill body: every stage pose sets the core joints, so no joint is left
+-- to the default animation during the skill.
+check("the X skill poses cover the torso, head, arms, hips, knees and ankles", (function()
+	local core = {
+		"Neck", "Waist", "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow",
+		"RightHip", "LeftHip", "RightKnee", "LeftKnee", "RightAnkle", "LeftAnkle",
+	}
+	for _, poseName in { "RealityEnter", "RealityDash", "RealityExit" } do
+		local pose = (BodyPoses :: any)[poseName]
+		for _, jointName in core do
+			if pose[jointName] == nil then
+				return false, poseName .. " misses " .. jointName
+			end
+		end
+	end
+	return true
+end)())
+check("the X dash pose trails the arms back and points the toes", BodyPoses.RealityDash.RightShoulder.flex < 0 and BodyPoses.RealityDash.RightAnkle.flex > 0)
+check("the X recovery pose is a deeper crouch than the wind-up", BodyPoses.RealityExit.RightKnee.flex > BodyPoses.RealityEnter.RightKnee.flex)
+check("the X dash pose plus full sway stays inside joint ranges", (function()
+	local dash = BodyPoses.RealityDash
+	local reaction = BodyPoses.Reaction
+	local limits = {
+		{ dash.RightShoulder.flex, reaction.RealityZigArm, BodyPoses.Range.Shoulder.flex },
+		{ dash.Waist.twist, reaction.RealityZigWaist, BodyPoses.Range.Waist.twist },
+		{ dash.Neck.twist, reaction.RealityZigNeck, BodyPoses.Range.Neck.twist },
+		{ dash.RightHip.flex, reaction.RealityZigHip, BodyPoses.Range.Hip.flex },
+	}
+	for _, entry in limits do
+		local base, sway, range = entry[1], entry[2], entry[3]
+		if base - sway < range[1] - 1e-9 or base + sway > range[2] + 1e-9 then
+			return false
+		end
+	end
+	return true
+end)())
+
+-- X skill timeline -----------------------------------------------------------
+
+local WIND_UP, DASH, EXIT, FADE = 0.3, 1.0, 1.0, 0.15
+
+local function stagesAt(elapsed: number): (number, number, number)
+	return BodyMath.realityStages(elapsed, WIND_UP, DASH, EXIT, FADE)
+end
+
+check("the X stages stay between 0 and 1", (function()
+	for step = 0, 300 do
+		local enter, dash, exit = stagesAt(step / 100)
+		for _, weight in { enter, dash, exit } do
+			if weight < -1e-9 or weight > 1 + 1e-9 then
+				return false
+			end
+		end
+	end
+	return true
+end)())
+check("the X wind-up starts uncoiled", (function()
+	local enter, dash, exit = stagesAt(0)
+	return near(enter, 0) and near(dash, 0) and near(exit, 0)
+end)())
+check("the X wind-up coils fully before the dash", near(select(1, stagesAt(WIND_UP)), 1))
+check("the X dash holds full strength mid-path", near(select(2, stagesAt(WIND_UP + DASH / 2)), 1))
+check("the X dash is off before the recovery begins", near(select(2, stagesAt(WIND_UP + DASH + EXIT * 0.5)), 0))
+check("the X recovery is off by the end of the timeline", (function()
+	local enter, dash, exit = stagesAt(WIND_UP + DASH + EXIT)
+	return near(enter, 0) and near(dash, 0) and near(exit, 0)
+end)())
+check("the X recovery peaks right after the dash", select(3, stagesAt(WIND_UP + DASH + FADE)) > 0.9)
+check("the X coil hands over to the dash as it fades", (function()
+	local at = WIND_UP + FADE / 2
+	local enter, dash = stagesAt(at)
+	return enter > 0 and dash > 0 and enter + dash <= 1 + 1e-9
+end)())
+check("the X timeline stays finite with no wind-up", (function()
+	local enter, dash, exit = BodyMath.realityStages(0, 0, DASH, EXIT, 0)
+	return enter == enter and dash == dash and exit == exit and enter >= 0 and enter <= 1
 end)())
 
 print(`\n{passed} passed, {failed} failed`)

@@ -70,6 +70,9 @@ BodyPoses.Springs = {
 	Thigh = { frequency = 2.4, damping = 0.55 },
 	Forearm = { frequency = 3.8, damping = 0.5 },
 	Shin = { frequency = 3.8, damping = 0.5 },
+	-- Not a body group: the X dash's zigzag sway follows its target through this
+	-- spring. Quick enough to alternate once per leg, which takes about 0.16s.
+	Zigzag = { frequency = 7, damping = 0.55 },
 }
 
 -- Human ranges of motion as { min, max } per channel. Both the targets and the
@@ -294,6 +297,70 @@ BodyPoses.Crouch = {
 	["Left Hip"] = a(35),
 } :: Pose
 
+-- X skill, wind-up: the body coils low before the first leg. Arms are drawn
+-- back and out, the chest is folded over and the knees are deeply bent.
+BodyPoses.RealityEnter = {
+	Neck = a(12),
+	Waist = a(24),
+	RightShoulder = a(-30, 25),
+	LeftShoulder = a(-30, 25),
+	RightElbow = a(90),
+	LeftElbow = a(90),
+	RightHip = a(55, 8),
+	LeftHip = a(55, 8),
+	RightKnee = a(85),
+	LeftKnee = a(85),
+	RightAnkle = a(-18),
+	LeftAnkle = a(-18),
+	["Right Shoulder"] = a(-30),
+	["Left Shoulder"] = a(-30),
+	["Right Hip"] = a(55),
+	["Left Hip"] = a(55),
+} :: Pose
+
+-- X skill, dash: a streamlined body with the arms swept back, the legs
+-- trailing with toes pointed. The zigzag sway is added on top of this pose at
+-- runtime, so the limbs alternate sides at every corner.
+BodyPoses.RealityDash = {
+	Neck = a(-6),
+	Waist = a(-12),
+	RightShoulder = a(-70, 22),
+	LeftShoulder = a(-70, 22),
+	RightElbow = a(16),
+	LeftElbow = a(16),
+	RightHip = a(-14, 6),
+	LeftHip = a(-14, 6),
+	RightKnee = a(40),
+	LeftKnee = a(40),
+	RightAnkle = a(40),
+	LeftAnkle = a(40),
+	["Right Shoulder"] = a(-70),
+	["Left Shoulder"] = a(-70),
+	["Right Hip"] = a(-14),
+	["Left Hip"] = a(-14),
+} :: Pose
+
+-- X skill, recovery: the body absorbs the landing in a deep crouch with the
+-- arms out for balance. It then stands back up as the stage fades.
+BodyPoses.RealityExit = {
+	Neck = a(16),
+	Waist = a(30),
+	RightShoulder = a(40, 30),
+	LeftShoulder = a(40, 30),
+	RightElbow = a(50),
+	LeftElbow = a(50),
+	RightHip = a(70, 6),
+	LeftHip = a(70, 6),
+	RightKnee = a(100),
+	LeftKnee = a(100),
+	RightAnkle = a(-18),
+	LeftAnkle = a(-18),
+	["Right Shoulder"] = a(40),
+	["Left Shoulder"] = a(40),
+	["Right Hip"] = a(70),
+	["Left Hip"] = a(70),
+} :: Pose
+
 -- Reaction gains. Units are noted per value.
 BodyPoses.Reaction = {
 	-- Degrees per stud/s^2 of acceleration across the limb.
@@ -331,6 +398,16 @@ BodyPoses.Reaction = {
 	-- Breathing while hovering, degrees and Hz.
 	Breath = 2,
 	BreathFrequency = 0.25,
+	-- X dash zigzag sway at full strength, degrees. Each side is mirrored: the
+	-- torso and head turn one way, the arms swing opposite each other and the
+	-- hips kick across the body.
+	RealityZigWaist = 18,
+	RealityZigNeck = 10,
+	RealityZigArm = 10,
+	RealityZigHip = 14,
+	-- Longest a grounded X body waits for its joints to settle before it lets
+	-- the default animations back in.
+	RealityReleaseMax = 1.5,
 	-- Launch kick, degrees/s of joint extension per stud/s of launch speed.
 	LaunchHipKick = 1.6,
 	LaunchKneeKick = 2,

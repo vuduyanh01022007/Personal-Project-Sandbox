@@ -173,6 +173,8 @@ FlightConfig.LandSpeed = 24
 FlightConfig.LandDescentSpeed = 6
 -- How far down the ground is probed for altitude and ground colour.
 FlightConfig.GroundProbeDistance = 60
+-- How far above the caster the X dash's final point is probed for ground.
+FlightConfig.RealityLandProbe = 420
 -- Crash recovery. Hitting a building or the ground at speed keeps flight
 -- alive: the body snaps into a recoil pose, glides backward a little, and
 -- landing checks pause for CrashGrace.

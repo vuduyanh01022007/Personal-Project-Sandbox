@@ -223,5 +223,11 @@ DestructionConfig.RealityBreakMaxBuildings = 18
 DestructionConfig.RealityBreakFinalMaxBuildings = 45
 DestructionConfig.RealityBreakInvertDuration = 1.6
 DestructionConfig.RealityBreakMaxActive = 1
+-- Body timeline around the dash: the coil before the first leg, the recovery
+-- after the last one, and how long the stages cross-fade. The server adds the
+-- wind-up to every impact time, so the client's path starts after it.
+DestructionConfig.RealityBreakWindUp = 0.3
+DestructionConfig.RealityBreakExit = 1
+DestructionConfig.RealityBreakFade = 0.15
 
 return DestructionConfig

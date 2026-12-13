@@ -53,11 +53,27 @@ export type Signals = {
 	groundCharge: boolean,
 }
 
+-- The X skill's stages, each 0 to 1 (see BodyMath.realityStages). zigzag is
+-- -1 or 1 for the side the dash is leaning to; the sway follows it through a
+-- spring.
+export type RealityWeights = {
+	enter: number,
+	dash: number,
+	exit: number,
+	zigzag: number,
+}
+
 export type Handle = {
 	update: (Signals) -> (),
 	takeoff: () -> (),
 	launch: (speed: number) -> (),
 	land: (impactSpeed: number) -> (),
+	-- Drives the X skill's wind-up, dash and recovery poses. Works with or
+	-- without flight.
+	reality: (weights: RealityWeights) -> (),
+	-- Ends a grounded X body: it stops driving and destroys itself once the
+	-- joints have settled back to standing.
+	finish: () -> (),
 	destroy: () -> (),
 }
 
@@ -96,7 +112,7 @@ local function signedLimit(value: number, limit: number): number
 	return math.clamp(value, -limit, limit)
 end
 
-local function collectJoints(character: Model): { Joint }
+local function collectJoints(character: Model, startPose: BodyPoses.Pose): { Joint }
 	local joints: { Joint } = {}
 	for _, descendant in character:GetDescendants() do
 		local isJoint = descendant:IsA("Motor6D") or descendant:IsA("AnimationConstraint")
@@ -105,7 +121,7 @@ local function collectJoints(character: Model): { Joint }
 		end
 		local name = descendant.Name
 		local kind = jointKind(name)
-		local hover = poseAngles(BodyPoses.Hover, name)
+		local hover = poseAngles(startPose, name)
 		table.insert(joints, {
 			instance = descendant,
 			name = name,
@@ -132,10 +148,12 @@ local function stopDefaultAnimation(humanoid: Humanoid)
 	end
 end
 
-function FlightBody.attach(character: Model): Handle
+-- A grounded body (the X skill on the ground) starts from standing instead of
+-- the flight hover, so it does not pop into the pose.
+function FlightBody.attach(character: Model, grounded: boolean?): Handle
 	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
 	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart
-	local joints = collectJoints(character)
+	local joints = collectJoints(character, if grounded then BodyPoses.Stand else BodyPoses.Hover)
 	local baseHipHeight = humanoid.HipHeight
 
 	local animateScript = character:FindFirstChild("Animate")
@@ -153,6 +171,43 @@ function FlightBody.attach(character: Model): Handle
 	local landHold = R.LandHold
 	local landingPose: BodyPoses.Pose = {}
 	local connection: RBXScriptConnection
+	local realityWeights: RealityWeights = { enter = 0, dash = 0, exit = 0, zigzag = 0 }
+	local realityEngaged = false
+	local releasing = false
+	local releaseTime = 0
+	local zigzag: Channel = { position = 0, velocity = 0 }
+
+	-- The X skill's stages laid over whatever the body is doing: the wind-up
+	-- coil, the streamlined dash, then the recovery. The dash sways the limbs
+	-- from side to side with the zigzag spring, so each corner swings them
+	-- instead of snapping.
+	local function realityBlend(joint: Joint, flex: number, abduct: number, twist: number): (number, number, number)
+		local enter = poseAngles(BodyPoses.RealityEnter, joint.name)
+		local dash = poseAngles(BodyPoses.RealityDash, joint.name)
+		local recover = poseAngles(BodyPoses.RealityExit, joint.name)
+		local function blend(channel: string, base: number): number
+			local value = BodyMath.lerp(base, (enter :: any)[channel], realityWeights.enter)
+			value = BodyMath.lerp(value, (dash :: any)[channel], realityWeights.dash)
+			return BodyMath.lerp(value, (recover :: any)[channel], realityWeights.exit)
+		end
+
+		local sway = zigzag.position * realityWeights.dash
+		local kind = joint.kind
+		local swayFlex, swayTwist = 0, 0
+		if kind == "Waist" then
+			swayTwist = R.RealityZigWaist * sway
+		elseif kind == "Neck" then
+			-- The head turns against the torso so the eyes stay on the path.
+			swayTwist = -R.RealityZigNeck * sway
+		elseif kind == "Shoulder" then
+			-- The arm on the leaning side swings back, the other forward.
+			swayFlex = -joint.side * R.RealityZigArm * sway
+		elseif kind == "Hip" then
+			-- The legs kick the other way from the arms.
+			swayFlex = joint.side * R.RealityZigHip * sway
+		end
+		return blend("flex", flex) + swayFlex, blend("abduct", abduct), blend("twist", twist) + swayTwist
+	end
 
 	-- Target angles for one joint while flying.
 	local function flightTarget(joint: Joint, current: Signals): (number, number, number)
@@ -257,7 +312,7 @@ function FlightBody.attach(character: Model): Handle
 			flex += amplitude * 2 * math.noise(clock * R.BuffetFrequency, joint.seed, 1.5)
 		end
 
-		return flex, abduct, twist
+		return realityBlend(joint, flex, abduct, twist)
 	end
 
 	local function landingTarget(joint: Joint): (number, number, number)
@@ -337,13 +392,28 @@ function FlightBody.attach(character: Model): Handle
 		end
 		clock += dt
 		local current = signals
-		if not landing and not current then
+		if not landing and not current and not realityEngaged then
 			return
 		end
 
 		if landing then
 			landTime += dt
 		end
+		if releasing then
+			releaseTime += dt
+		end
+		local zigSpring = BodyPoses.Springs.Zigzag
+		zigzag.position, zigzag.velocity = BodyMath.springStep(
+			zigzag.position,
+			zigzag.velocity,
+			realityWeights.zigzag,
+			zigSpring.frequency,
+			zigSpring.damping,
+			dt
+		)
+		-- The spring overshoots its target; cap it so the sway gains cannot
+		-- push a joint past its range.
+		zigzag.position = math.clamp(zigzag.position, -1, 1)
 
 		for _, joint in joints do
 			if joint.instance.Parent == nil then
@@ -352,8 +422,10 @@ function FlightBody.attach(character: Model): Handle
 			local flex, abduct, twist
 			if landing then
 				flex, abduct, twist = landingTarget(joint)
+			elseif current then
+				flex, abduct, twist = flightTarget(joint, current)
 			else
-				flex, abduct, twist = flightTarget(joint, current :: Signals)
+				flex, abduct, twist = realityBlend(joint, 0, 0, 0)
 			end
 			stepChannel(joint.flex, flex, joint.range.flex, joint, dt)
 			stepChannel(joint.abduct, abduct, joint.range.abduct, joint, dt)
@@ -367,6 +439,14 @@ function FlightBody.attach(character: Model): Handle
 			humanoid.HipHeight = baseHipHeight * (1 - R.CrouchDepth * crouch)
 			local settled = landTime > landHold and landingSettled()
 			if settled or landTime > landHold + R.LandRecoverMax then
+				destroy()
+			end
+		elseif not current then
+			-- A grounded X body coils and crouches like a landing: the hips
+			-- sink with the knees so the feet stay on the ground.
+			local crouch = math.clamp(averageKneeFlex() / BodyPoses.Charge.RightKnee.flex, 0, 1)
+			humanoid.HipHeight = baseHipHeight * (1 - R.CrouchDepth * crouch)
+			if releasing and (landingSettled() or releaseTime > R.RealityReleaseMax) then
 				destroy()
 			end
 		end
@@ -444,6 +524,23 @@ function FlightBody.attach(character: Model): Handle
 			landing = true
 			landTime = 0
 			landHold = math.min(R.LandHold + R.LandHoldPerSpeed * impactSpeed, R.LandHoldMax)
+		end,
+
+		reality = function(weights: RealityWeights)
+			if not alive or releasing then
+				return
+			end
+			realityEngaged = true
+			realityWeights = weights
+		end,
+
+		finish = function()
+			if not alive or releasing then
+				return
+			end
+			releasing = true
+			releaseTime = 0
+			realityWeights = { enter = 0, dash = 0, exit = 0, zigzag = 0 }
 		end,
 
 		destroy = destroy,

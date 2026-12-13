@@ -65,6 +65,9 @@ game. That work is preserved on the `legacy/saltpine-cove` branch and the
   expanding ring. The last hit returns the body to its start and opens a massive
   light explosion that flattens buildings across a wide area. The colours ease
   back after the run, and the dash always hands control back when it ends.
+  The body has its own X animation: it coils before the first leg, streams
+  through the zigzag with the limbs swaying into each corner, then absorbs the
+  landing and stands back up, whether X starts on the ground or in flight.
   Every snap also drops a sub-bass cue built from the impact sample pitched far
   down and stripped to its lows; the final hit is heavier and lower still.
   The HUD shows a skill counter and cooldown.
