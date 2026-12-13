@@ -20,7 +20,9 @@ local InventoryService = require(script.Parent.InventoryService)
 
 local ToolService = {}
 
-local WORKSHOP_POSITION = Vector3.new(43, 0, 93)
+-- Set back from the three market stalls so the bench and its prompt never sit
+-- inside the Selling Stand or the carpentry counter.
+local WORKSHOP_POSITION = Vector3.new(48, 0, 108)
 local workshopSpawned = false
 
 type Stats = {
@@ -206,15 +208,27 @@ local function ensureWorkshopBench()
 	workshopSpawned = true
 	local existing = Workspace:FindFirstChild("WorkshopBench")
 	if existing then
-		-- A saved bench already exists: connect its prompt instead of silently
-		-- leaving the bench inert.
-		local prompt = existing:FindFirstChild("UpgradeTools", true)
-		if prompt and prompt:IsA("ProximityPrompt") then
-			connectWorkshopPrompt(prompt)
-		else
-			warn("[SaltpineCove][Tool] Existing WorkshopBench has no UpgradeTools prompt.")
+		-- A saved bench from an older market layout would keep its old spot and
+		-- still overlap the Selling Stand. Rebuild it when it has moved.
+		local workbench = existing:FindFirstChild("Workbench", true)
+		local moved = false
+		if workbench and workbench:IsA("BasePart") then
+			local flat = Vector3.new(workbench.Position.X, 0, workbench.Position.Z)
+			moved = (flat - WORKSHOP_POSITION).Magnitude > 2
 		end
-		return
+		if moved then
+			existing:Destroy()
+		else
+			-- A saved bench already exists: connect its prompt instead of
+			-- silently leaving the bench inert.
+			local prompt = existing:FindFirstChild("UpgradeTools", true)
+			if prompt and prompt:IsA("ProximityPrompt") then
+				connectWorkshopPrompt(prompt)
+			else
+				warn("[SaltpineCove][Tool] Existing WorkshopBench has no UpgradeTools prompt.")
+			end
+			return
+		end
 	end
 
 	local groundY = 1

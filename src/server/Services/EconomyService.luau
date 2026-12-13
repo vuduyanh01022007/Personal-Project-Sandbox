@@ -557,62 +557,6 @@ local function sellAll(player: Player)
 	toast(player, `Sold {soldCount} goods for {total} Coins.`, "success")
 end
 
-local function addVendorNameplate(model: Model, spec: VendorSpec)
-	local head = model:FindFirstChild("Head")
-	if not head or not head:IsA("BasePart") then
-		return
-	end
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "VendorNameplate"
-	billboard.Adornee = head
-	billboard.AlwaysOnTop = true
-	billboard.LightInfluence = 0
-	billboard.MaxDistance = 36
-	billboard.Size = UDim2.fromOffset(120, 30)
-	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = CREAM
-	frame.BackgroundTransparency = 0.06
-	frame.BorderSizePixel = 0
-	frame.Parent = billboard
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = frame
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = spec.Accent
-	stroke.Thickness = 1.5
-	stroke.Parent = frame
-
-	local name = Instance.new("TextLabel")
-	name.Size = UDim2.new(1, -8, 0, 17)
-	name.Position = UDim2.fromOffset(4, 0)
-	name.BackgroundTransparency = 1
-	name.Font = Enum.Font.GothamBold
-	name.Text = spec.DisplayName
-	name.TextColor3 = CHARCOAL
-	name.TextSize = 13
-	name.TextXAlignment = Enum.TextXAlignment.Center
-	name.Parent = frame
-
-	local role = Instance.new("TextLabel")
-	role.Size = UDim2.new(1, -8, 0, 12)
-	role.Position = UDim2.fromOffset(4, 17)
-	role.BackgroundTransparency = 1
-	role.Font = Enum.Font.GothamMedium
-	role.Text = spec.Role
-	role.TextColor3 = spec.Accent
-	role.TextSize = 9
-	role.TextXAlignment = Enum.TextXAlignment.Center
-	role.Parent = frame
-
-	billboard.Parent = head
-end
-
 local function loadAvatarModel(userId: number): Model?
 	for attempt = 1, 3 do
 		local ok, result = pcall(function()
@@ -684,8 +628,13 @@ local function placeVendor(model: Model, spec: VendorSpec)
 
 	model.Name = spec.ModelName
 	model:SetAttribute("VendorRole", spec.Role)
+	-- The timber stand signboard already carries the vendor name and role.
+	-- Showing a second floating nameplate puts text on top of that board.
+	local staleNameplate = model:FindFirstChild("VendorNameplate", true)
+	if staleNameplate then
+		staleNameplate:Destroy()
+	end
 	model.Parent = Workspace
-	addVendorNameplate(model, spec)
 
 	if humanoid then
 		playVendorIdle(humanoid)

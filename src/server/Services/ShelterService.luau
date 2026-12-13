@@ -42,7 +42,6 @@ local MAX_SHELTER_LANES = 15
 local ZONE_Z = 0
 local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
 local CARPENTRY_VENDOR_USER_ID = 156
-local CARPENTRY_VENDOR_NAME = "Bram"
 local CARPENTRY_VENDOR_ROLE = "Carpenter"
 local CARPENTRY_VENDOR_POSITION = Vector3.new(60, 0, 99.8)
 
@@ -734,62 +733,6 @@ local function groundYAt(x: number, z: number): number
 	return 0
 end
 
-local function addCarpentryNameplate(model: Model)
-	local head = model:FindFirstChild("Head")
-	if not head or not head:IsA("BasePart") then
-		return
-	end
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "VendorNameplate"
-	billboard.Adornee = head
-	billboard.AlwaysOnTop = true
-	billboard.LightInfluence = 0
-	billboard.MaxDistance = 36
-	billboard.Size = UDim2.fromOffset(120, 30)
-	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = Color3.fromRGB(247, 241, 228)
-	frame.BackgroundTransparency = 0.06
-	frame.BorderSizePixel = 0
-	frame.Parent = billboard
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = frame
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(195, 158, 72)
-	stroke.Thickness = 1.5
-	stroke.Parent = frame
-
-	local name = Instance.new("TextLabel")
-	name.Size = UDim2.new(1, -8, 0, 17)
-	name.Position = UDim2.fromOffset(4, 0)
-	name.BackgroundTransparency = 1
-	name.Font = Enum.Font.GothamBold
-	name.Text = CARPENTRY_VENDOR_NAME
-	name.TextColor3 = Color3.fromRGB(58, 56, 50)
-	name.TextSize = 13
-	name.TextXAlignment = Enum.TextXAlignment.Center
-	name.Parent = frame
-
-	local role = Instance.new("TextLabel")
-	role.Size = UDim2.new(1, -8, 0, 12)
-	role.Position = UDim2.fromOffset(4, 17)
-	role.BackgroundTransparency = 1
-	role.Font = Enum.Font.GothamMedium
-	role.Text = CARPENTRY_VENDOR_ROLE
-	role.TextColor3 = Color3.fromRGB(195, 158, 72)
-	role.TextSize = 9
-	role.TextXAlignment = Enum.TextXAlignment.Center
-	role.Parent = frame
-
-	billboard.Parent = head
-end
-
 local function loadCarpentryAvatar(): Model?
 	for attempt = 1, 3 do
 		local ok, result = pcall(function()
@@ -816,6 +759,10 @@ local function ensureCarpentryVendor()
 			if humanoid then
 				humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 				humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			end
+			local staleNameplate = existing:FindFirstChild("VendorNameplate", true)
+			if staleNameplate then
+				staleNameplate:Destroy()
 			end
 			return
 		end
@@ -874,7 +821,11 @@ local function ensureCarpentryVendor()
 		model.Name = "CarpentryVendor"
 		model:SetAttribute("VendorRole", CARPENTRY_VENDOR_ROLE)
 		model:SetAttribute("VendorVersion", 3)
-		addCarpentryNameplate(model)
+		-- Keep the physical CARPENTRY board as the only vendor label.
+		local staleNameplate = model:FindFirstChild("VendorNameplate", true)
+		if staleNameplate then
+			staleNameplate:Destroy()
+		end
 		model.Parent = Workspace
 
 		if humanoid then

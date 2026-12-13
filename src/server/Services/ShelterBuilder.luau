@@ -425,7 +425,7 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	subtitle.Position = UDim2.fromOffset(20, 94)
 	subtitle.BackgroundTransparency = 1
 	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = "Shelter & Furniture"
+	subtitle.Text = "Bram · Carpenter"
 	subtitle.TextColor3 = SAGE
 	subtitle.TextSize = 25
 	subtitle.TextXAlignment = Enum.TextXAlignment.Center
