@@ -847,7 +847,7 @@ end
 local function ensureCarpentryStand()
 	local existing = Workspace:FindFirstChild("CarpentryStand")
 	local model: Model? = nil
-	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 3 then
+	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 4 then
 		local counter = existing:FindFirstChild("Counter")
 		if counter and counter:IsA("BasePart") then
 			local flatPos = Vector3.new(counter.Position.X, 0, counter.Position.Z)

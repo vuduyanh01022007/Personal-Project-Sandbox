@@ -8,6 +8,19 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Homestead polish
+
+- Farm: gravel cross-path and cobbled spawn landing, plank **SALT PINE FARM**
+  sign with a seed bench, scarecrow, water barrel, crates, compost bin, and
+  corner flower beds. Plot frames gained a slate apron, corner posts, and a
+  `PlanterVersion` attribute so saved plots rebuild cleanly.
+- Market: every stall now carries a woven entry mat, scalloped fabric valance,
+  stocked counter (seed sacks or produce baskets), chalkboard specials, crates,
+  and a warm awning lantern. Stock and mats sit on the raised plaza top.
+- Shelter: each yard gets a **HOMESTEAD** entry gate, stepping stones, mailbox,
+  split-log bench, flower box, and corner bushes. Landscaping stays outside the
+  build pad so the furniture grid is untouched.
+
 ### Mountain expansion
 
 - Grew the reference cliff from an ~82×68-stud base to **124×96 studs** and

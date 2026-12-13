@@ -41,7 +41,8 @@ local function makePart(
 	cframe: CFrame,
 	color: Color3,
 	material: Enum.Material,
-	canCollide: boolean?
+	canCollide: boolean?,
+	shape: Enum.PartType?
 ): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -52,6 +53,9 @@ local function makePart(
 	part.CanTouch = false
 	part.Material = material
 	part.Color = color
+	if shape then
+		part.Shape = shape
+	end
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -262,6 +266,150 @@ local function buildShelterModel(tierDef: Types.ShelterTierDef, base: CFrame): M
 	return model
 end
 
+local function addYardBush(model: Model, x: number, z: number, groundY: number, scale: number)
+	makePart(
+		model,
+		"YardBush",
+		Vector3.new(2.5 * scale, 1.8 * scale, 2.3 * scale),
+		CFrame.new(x, groundY + 0.9 * scale, z),
+		Color3.fromRGB(88, 124, 78),
+		Enum.Material.Grass,
+		false,
+		Enum.PartType.Ball
+	)
+	makePart(
+		model,
+		"YardBush",
+		Vector3.new(1.7 * scale, 1.3 * scale, 1.6 * scale),
+		CFrame.new(x + 1.5 * scale, groundY + 0.65 * scale, z + 0.6 * scale),
+		Color3.fromRGB(101, 138, 86),
+		Enum.Material.Grass,
+		false,
+		Enum.PartType.Ball
+	)
+end
+
+-- Landscaping lives outside the build pad so the furniture grid stays clear.
+local function addYardDecor(model: Model, position: Vector3, groundY: number, halfX: number, halfZ: number)
+	local frontZ = position.Z - halfZ
+	local entryZ = frontZ - 1.4
+
+	makePart(
+		model,
+		"YardApron",
+		Vector3.new(math.min(22, halfX * 2 - 10), 0.08, 2.6),
+		CFrame.new(position.X, groundY + 0.04, entryZ - 1.2),
+		STONE,
+		Enum.Material.Slate,
+		false
+	)
+
+	for step = 1, 3 do
+		makePart(
+			model,
+			"EntryStone",
+			Vector3.new(4.4, 0.12, 2.3),
+			CFrame.new(position.X, groundY + 0.06, frontZ - 3.4 - step * 3.1),
+			Color3.fromRGB(156, 148, 132),
+			Enum.Material.Slate,
+			false
+		)
+	end
+
+	local gateZ = frontZ - 5.2
+	for _, x in { -3.6, 3.6 } do
+		makePart(
+			model,
+			"GatePost",
+			Vector3.new(0.4, 4.6, 0.4),
+			CFrame.new(position.X + x, groundY + 2.3, gateZ),
+			WOOD,
+			Enum.Material.WoodPlanks,
+			true
+		)
+	end
+	makePart(model, "GateBeam", Vector3.new(8.0, 0.38, 0.38), CFrame.new(position.X, groundY + 4.55, gateZ), DARK_WOOD, Enum.Material.WoodPlanks, true)
+
+	local board = makePart(
+		model,
+		"HomesteadBoard",
+		Vector3.new(5.2, 1.0, 0.22),
+		CFrame.new(position.X, groundY + 4.05, gateZ - 0.1),
+		CREAM,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "HomesteadText"
+	surface.Adornee = board
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(520, 100)
+	surface.Parent = board
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 1)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.Text = "HOMESTEAD"
+	title.TextColor3 = CHARCOAL
+	title.TextSize = 52
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.TextYAlignment = Enum.TextYAlignment.Center
+	title.Parent = surface
+
+	addYardBush(model, position.X - halfX - 3.0, position.Z - halfZ - 3.0, groundY, 1.0)
+	addYardBush(model, position.X + halfX + 3.0, position.Z - halfZ - 3.0, groundY, 0.9)
+	addYardBush(model, position.X - halfX - 3.0, position.Z + halfZ + 3.0, groundY, 0.9)
+	addYardBush(model, position.X + halfX + 3.0, position.Z + halfZ + 3.0, groundY, 1.05)
+
+	-- Mailbox at the front-right, clear of the guestbook stand on the pad's
+	-- right side.
+	local mailboxX = position.X + 8.4
+	local mailboxZ = frontZ - 2.8
+	makePart(model, "MailboxPost", Vector3.new(0.26, 2.4, 0.26), CFrame.new(mailboxX, groundY + 1.2, mailboxZ), WOOD, Enum.Material.Wood, true)
+	makePart(model, "Mailbox", Vector3.new(1.35, 0.8, 0.9), CFrame.new(mailboxX, groundY + 2.6, mailboxZ), DARK_WOOD, Enum.Material.WoodPlanks, true)
+	makePart(model, "MailboxFlag", Vector3.new(0.08, 0.55, 0.5), CFrame.new(mailboxX + 0.72, groundY + 2.95, mailboxZ), SAGE, Enum.Material.SmoothPlastic, false)
+
+	-- A split-log bench and flower box make the entry feel lived in. Anchor
+	-- them to the gate, not the pad edge, so larger tiers do not spread the
+	-- yard props far apart.
+	local benchX = position.X - 11.5
+	local benchZ = frontZ - 1.8
+	makePart(model, "YardBenchSeat", Vector3.new(4.0, 0.28, 1.1), CFrame.new(benchX, groundY + 1.15, benchZ), LIGHT_WOOD, Enum.Material.WoodPlanks, true)
+	for _, x in { -1.5, 1.5 } do
+		makePart(model, "YardBenchLeg", Vector3.new(0.28, 1.15, 0.85), CFrame.new(benchX + x, groundY + 0.56, benchZ), WOOD, Enum.Material.Wood, true)
+	end
+	local flowerBoxX = position.X - 6.2
+	makePart(model, "FlowerBox", Vector3.new(2.8, 0.6, 0.9), CFrame.new(flowerBoxX, groundY + 0.3, benchZ - 0.8), WOOD, Enum.Material.WoodPlanks, true)
+	for index = -1, 1 do
+		makePart(
+			model,
+			"FlowerStem",
+			Vector3.new(0.1, 0.75, 0.1),
+			CFrame.new(flowerBoxX + index * 0.7, groundY + 1.0, benchZ - 0.8),
+			Color3.fromRGB(94, 138, 82),
+			Enum.Material.Grass,
+			false
+		)
+		local color = if index == -1
+			then Color3.fromRGB(240, 168, 190)
+			elseif index == 0 then Color3.fromRGB(245, 214, 121)
+			else Color3.fromRGB(196, 168, 232)
+		makePart(
+			model,
+			"FlowerBloom",
+			Vector3.new(0.5, 0.5, 0.5),
+			CFrame.new(flowerBoxX + index * 0.7, groundY + 1.42, benchZ - 0.8),
+			color,
+			Enum.Material.SmoothPlastic,
+			false,
+			Enum.PartType.Ball
+		)
+	end
+end
+
 function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vector3, userId: number): (Model, BasePart, Folder)
 	local groundY = groundYAt(position.X, position.Z)
 	local worldX = tierDef.GridCellsX * GridMath.GRID_SIZE
@@ -325,10 +473,93 @@ function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vecto
 	furniture.Name = "Furniture"
 	furniture.Parent = model
 
+	addYardDecor(model, position, groundY, halfX, halfZ)
+
 	model.Parent = Workspace
 	CollectionService:AddTag(model, "ShelterZone")
 
 	return model, pad, furniture
+end
+
+local function addCarpentryDecor(model: Model, base: Vector3)
+	-- The market plaza is a raised slab; lift the stock and mat onto its top.
+	base += Vector3.new(0, 0.52, 0)
+	makePart(model, "StallMat", Vector3.new(7.4, 0.08, 2.8), CFrame.new(base + Vector3.new(0, 0.06, -2.5)), CREAM, Enum.Material.Fabric)
+	makePart(model, "StallMatInset", Vector3.new(6.8, 0.03, 2.2), CFrame.new(base + Vector3.new(0, 0.12, -2.5)), SAGE, Enum.Material.Fabric)
+
+	for index = -1, 1 do
+		makePart(
+			model,
+			"AwningValance",
+			Vector3.new(2.85, 0.55, 0.14),
+			CFrame.new(base + Vector3.new(index * 2.85, 5.38, -1.48)),
+			if index % 2 == 0 then SAGE else CREAM,
+			Enum.Material.Fabric,
+			false
+		)
+	end
+
+	-- Lumber stack and a crate: carpentry stock rather than another food stall.
+	for row = 0, 2 do
+		for index = -1, 1, 2 do
+			makePart(
+				model,
+				"Lumber",
+				Vector3.new(0.55, 0.55, 3.4),
+				CFrame.new(base + Vector3.new(-5.2 + index * 0.18, 0.29 + row * 0.52, 1.2)),
+				LIGHT_WOOD,
+				Enum.Material.Wood,
+				true
+			)
+		end
+	end
+	makePart(model, "LumberCrate", Vector3.new(2.3, 1.7, 2.0), CFrame.new(base + Vector3.new(4.9, 0.85, 1.1)), WOOD, Enum.Material.WoodPlanks, true)
+	makePart(model, "LumberCrateBand", Vector3.new(2.36, 0.12, 2.06), CFrame.new(base + Vector3.new(4.9, 1.42, 1.1)), DARK_WOOD, Enum.Material.Wood, false)
+
+	-- Pegboard with a saw and a mallet behind the counter.
+	makePart(model, "ToolPegboard", Vector3.new(4.2, 2.2, 0.18), CFrame.new(base + Vector3.new(0, 4.5, 1.55)), DARK_WOOD, Enum.Material.WoodPlanks, false)
+	for _, x in { -1.45, 1.45 } do
+		makePart(model, "ToolHandle", Vector3.new(0.16, 1.35, 0.16), CFrame.new(base + Vector3.new(x, 3.95, 1.42)), LIGHT_WOOD, Enum.Material.Wood, false)
+	end
+	makePart(model, "SawBlade", Vector3.new(1.5, 0.8, 0.06), CFrame.new(base + Vector3.new(-1.45, 3.55, 1.4)), Color3.fromRGB(176, 180, 178), Enum.Material.Metal, false)
+	makePart(model, "MalletHead", Vector3.new(0.9, 0.42, 0.42), CFrame.new(base + Vector3.new(1.45, 3.6, 1.4)), DARK_WOOD, Enum.Material.Wood, false)
+
+	-- Chalkboard on the left, matching the market stalls.
+	local board = makePart(model, "CarpentryBoard", Vector3.new(2.4, 1.6, 0.18), CFrame.new(base + Vector3.new(-5.6, 2.1, -2.2)), Color3.fromRGB(64, 72, 62), Enum.Material.SmoothPlastic, false)
+	for _, x in { -0.8, 0.8 } do
+		makePart(model, "CarpentryBoardLeg", Vector3.new(0.16, 2.1, 0.16), CFrame.new(base + Vector3.new(-5.6 + x, 1.05, -2.28)), LIGHT_WOOD, Enum.Material.Wood, true)
+	end
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "CarpentryBoardText"
+	surface.Adornee = board
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(300, 200)
+	surface.Parent = board
+
+	local top = Instance.new("TextLabel")
+	top.Size = UDim2.new(1, -20, 0, 58)
+	top.Position = UDim2.fromOffset(10, 24)
+	top.BackgroundTransparency = 1
+	top.Font = Enum.Font.GothamBold
+	top.Text = "BUILD"
+	top.TextColor3 = CREAM
+	top.TextSize = 46
+	top.TextXAlignment = Enum.TextXAlignment.Center
+	top.Parent = surface
+
+	local bottom = Instance.new("TextLabel")
+	bottom.Size = UDim2.new(1, -20, 0, 38)
+	bottom.Position = UDim2.fromOffset(10, 88)
+	bottom.BackgroundTransparency = 1
+	bottom.Font = Enum.Font.GothamMedium
+	bottom.Text = "& UPGRADE"
+	bottom.TextColor3 = SAGE
+	bottom.TextSize = 26
+	bottom.TextXAlignment = Enum.TextXAlignment.Center
+	bottom.Parent = surface
 end
 
 function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
@@ -432,6 +663,8 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	subtitle.TextYAlignment = Enum.TextYAlignment.Center
 	subtitle.Parent = surface
 
+	addCarpentryDecor(model, base)
+
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "CarpentryPrompt"
 	prompt.ActionText = "Browse"
@@ -444,7 +677,7 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	prompt.Parent = counter
 
 	model.PrimaryPart = counter
-	model:SetAttribute("CarpentryVersion", 3)
+	model:SetAttribute("CarpentryVersion", 4)
 	-- The stand is built facing -Z, toward the farm/trails and the market
 	-- approach. Do not rotate it: the market is south of the carpentry stall.
 	model.Parent = Workspace

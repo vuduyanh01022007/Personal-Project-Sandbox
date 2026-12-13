@@ -143,6 +143,7 @@ Travel:  Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & P
 ### How farming works
 
 - Six shared raised planters sit around spawn at `x = ±12`, `z = -12 / 0 / 12`.
+- A gravel cross-path and cobbled landing connect the beds. The farmyard also has a hand-painted **SALT PINE FARM** sign, scarecrow, seed bench, water barrel, crates, and compost bin.
 - The server derives growth from `PlantedAt` / `WateredAt` timestamps, so crops keep growing while you are offline.
 - Watering accelerates the remaining growth by the crop's water multiplier.
 - Harvests go into the satchel as separate crop items. Mutated harvests get their own slot and their own Selling Stand row.
@@ -183,7 +184,7 @@ The market is a raised **64×34-stud** plaza centred at roughly `(36, 0, 96)`.
 | Carpentry & Shelter | `(60, 0, 96)` | Bram · Carpenter | Buy furniture and upgrade the shelter |
 | Workshop Bench | `(48, 0, 108)` | — | Upgrade the three tool lines |
 
-The stalls are spaced 24 studs apart, and the Workshop Bench sits behind the row so its prompt never overlaps the Selling Stand or carpentry counter. Vendor names live on the physical timber signboards; there are no duplicate floating nameplates.
+The stalls are spaced 24 studs apart, and the Workshop Bench sits behind the row so its prompt never overlaps the Selling Stand or carpentry counter. Vendor names live on the physical timber signboards; there are no duplicate floating nameplates. Each stall has a woven entry mat, scalloped awning valance, warm lantern, chalkboard specials sign, crates, and stocked counter.
 
 ### Selling
 
@@ -205,6 +206,8 @@ Moss and Fern are loaded from public Roblox avatars with an R15 idle. Bram uses 
 ## Shelter & Build Mode
 
 Each player gets a personal shelter lane east of the farm. Lanes start at `x = 126`, use **84-stud spacing**, and wrap into a **3-wide grid** with up to **15 lanes** so every pad stays on the 768-stud baseplate.
+
+The yard outside each build pad has a timber **HOMESTEAD** gate, stepping stones, mailbox, split-log bench, flower box, and corner bushes. All of it sits outside the grid, so Build Mode still has the full pad.
 
 ### Shelter tiers
 

@@ -35,7 +35,7 @@ local SELLER_AVATAR_USER_ID = 16
 
 -- Bumped when the generated stand geometry/signage changes, so saved stands
 -- from an older build are rebuilt on server start.
-local STAND_BUILD_VERSION = 3
+local STAND_BUILD_VERSION = 4
 
 -- Interaction points for the server-side distance checks. The panels still
 -- open from the stands' ProximityPrompts; these stop a remote spoofer from
@@ -106,7 +106,8 @@ local function makePart(
 	color: Color3,
 	material: Enum.Material,
 	parent: Instance,
-	canCollide: boolean?
+	canCollide: boolean?,
+	shape: Enum.PartType?
 ): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -117,6 +118,9 @@ local function makePart(
 	part.CanTouch = false
 	part.Material = material
 	part.Color = color
+	if shape then
+		part.Shape = shape
+	end
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -231,6 +235,176 @@ local function attachPrompt(part: BasePart, spec: StandSpec)
 	end)
 end
 
+local function buildStallCrate(model: Model, base: Vector3, x: number, z: number, size: number)
+	makePart(
+		"StallCrate",
+		Vector3.new(size, size * 0.82, size),
+		base + Vector3.new(x, size * 0.41 + 0.5, z),
+		LIGHT_WOOD,
+		Enum.Material.WoodPlanks,
+		model,
+		true
+	)
+	for index = -1, 1, 2 do
+		makePart(
+			"StallCrateBand",
+			Vector3.new(size + 0.06, 0.12, size + 0.06),
+			base + Vector3.new(x, size * 0.41 + 0.5 + index * size * 0.27, z),
+			WOOD,
+			Enum.Material.Wood,
+			model,
+			false
+		)
+	end
+end
+
+local function addChalkboard(model: Model, base: Vector3, spec: StandSpec)
+	local board = makePart(
+		"StallBoard",
+		Vector3.new(2.4, 1.6, 0.18),
+		base + Vector3.new(-5.6, 2.6, -2.2),
+		Color3.fromRGB(64, 72, 62),
+		Enum.Material.SmoothPlastic,
+		model,
+		false
+	)
+	for _, x in { -0.8, 0.8 } do
+		makePart(
+			"StallBoardLeg",
+			Vector3.new(0.16, 2.1, 0.16),
+			base + Vector3.new(-5.6 + x, 1.55, -2.28),
+			LIGHT_WOOD,
+			Enum.Material.Wood,
+			model,
+			true
+		)
+	end
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "StallBoardText"
+	surface.Adornee = board
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(300, 200)
+	surface.Parent = board
+
+	local topText = if spec.Panel == "Shop" then "SEEDS" elseif spec.Panel == "Sell" then "FRESH" else "OPEN"
+	local bottomText = if spec.Panel == "Shop" then "& STARTS" elseif spec.Panel == "Sell" then "HARVEST" else "TODAY"
+
+	local top = Instance.new("TextLabel")
+	top.Size = UDim2.new(1, -20, 0, 58)
+	top.Position = UDim2.fromOffset(10, 24)
+	top.BackgroundTransparency = 1
+	top.Font = Enum.Font.GothamBold
+	top.Text = topText
+	top.TextColor3 = CREAM
+	top.TextSize = 46
+	top.TextXAlignment = Enum.TextXAlignment.Center
+	top.Parent = surface
+
+	local bottom = Instance.new("TextLabel")
+	bottom.Size = UDim2.new(1, -20, 0, 38)
+	bottom.Position = UDim2.fromOffset(10, 88)
+	bottom.BackgroundTransparency = 1
+	bottom.Font = Enum.Font.GothamMedium
+	bottom.Text = bottomText
+	bottom.TextColor3 = spec.Accent
+	bottom.TextSize = 26
+	bottom.TextXAlignment = Enum.TextXAlignment.Center
+	bottom.Parent = surface
+end
+
+local function addStallDecor(model: Model, base: Vector3, spec: StandSpec)
+	-- Woven mat and inset stripe keep the stall grounded on the plaza.
+	makePart("StallMat", Vector3.new(7.4, 0.08, 2.8), base + Vector3.new(0, 0.56, -2.5), CREAM, Enum.Material.Fabric, model, false)
+	makePart("StallMatInset", Vector3.new(6.8, 0.03, 2.2), base + Vector3.new(0, 0.62, -2.5), spec.Accent, Enum.Material.Fabric, model, false)
+
+	-- Scalloped fabric valance under the awning.
+	for index = -1, 1 do
+		makePart(
+			"AwningValance",
+			Vector3.new(2.78, 0.42, 0.12),
+			base + Vector3.new(index * 2.8, 5.86, -1.5),
+			if index % 2 == 0 then spec.Accent else CREAM,
+			Enum.Material.Fabric,
+			model,
+			false
+		)
+	end
+
+	addChalkboard(model, base, spec)
+
+	buildStallCrate(model, base, 4.9, 0.9, 2.0)
+	buildStallCrate(model, base, 4.8, 1.8, 1.4)
+
+	-- Counter stock: seed sacks for Moss, produce baskets for Fern.
+	for index = -1, 1 do
+		local x = index * 1.9
+		if spec.Panel == "Shop" then
+			makePart(
+				"SeedSack",
+				Vector3.new(0.8, 0.62, 0.7),
+				base + Vector3.new(x, 3.62, -0.65),
+				Color3.fromRGB(190, 162, 114),
+				Enum.Material.Fabric,
+				model,
+				false
+			)
+			makePart(
+				"SackTie",
+				Vector3.new(0.84, 0.12, 0.74),
+				base + Vector3.new(x, 3.77, -0.65),
+				WOOD,
+				Enum.Material.Wood,
+				model,
+				false
+			)
+			makePart(
+				"SeedSprout",
+				Vector3.new(0.5, 0.3, 0.5),
+				base + Vector3.new(x, 3.98, -0.65),
+				Color3.fromRGB(110, 152, 96),
+				Enum.Material.Grass,
+				model,
+				false,
+				Enum.PartType.Ball
+			)
+		else
+			makePart(
+				"ProduceBasket",
+				Vector3.new(1.0, 0.34, 1.0),
+				base + Vector3.new(x, 3.48, -0.6),
+				Color3.fromRGB(174, 136, 88),
+				Enum.Material.Wood,
+				model,
+				false
+			)
+			for offset = -1, 1, 2 do
+				local color = if index == -1
+					then Color3.fromRGB(236, 208, 172)
+					elseif index == 0 then Color3.fromRGB(130, 166, 108)
+					else Color3.fromRGB(178, 146, 206)
+				makePart(
+					"Produce",
+					Vector3.new(0.42, 0.42, 0.42),
+					base + Vector3.new(x + offset * 0.16, 3.64, -0.6 + offset * 0.12),
+					color,
+					Enum.Material.SmoothPlastic,
+					model,
+					false,
+					Enum.PartType.Ball
+				)
+			end
+		end
+	end
+
+	-- A small warm lantern hooked to the right awning post.
+	makePart("StallLanternHook", Vector3.new(0.08, 0.5, 0.08), base + Vector3.new(4.1, 5.8, -1.15), CHARCOAL, Enum.Material.Metal, model, false)
+	makePart("StallLantern", Vector3.new(0.5, 0.65, 0.5), base + Vector3.new(4.1, 5.28, -1.15), Color3.fromRGB(246, 214, 138), Enum.Material.Neon, model, false)
+	makePart("StallLanternCap", Vector3.new(0.7, 0.14, 0.7), base + Vector3.new(4.1, 5.65, -1.15), CHARCOAL, Enum.Material.Metal, model, false)
+end
+
 local function findMainPart(instance: Instance): BasePart?
 	if instance:IsA("BasePart") then
 		return instance
@@ -304,6 +478,7 @@ local function buildStand(spec: StandSpec): Model
 	model:SetAttribute("StandBuildVersion", STAND_BUILD_VERSION)
 	model.Parent = Workspace
 	addSignBoard(model, base, spec)
+	addStallDecor(model, base, spec)
 	attachPrompt(counter, spec)
 	return model
 end

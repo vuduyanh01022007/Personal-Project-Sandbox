@@ -31,6 +31,10 @@ local LEAF_LIGHT = Color3.fromRGB(122, 160, 104)
 local PATH = Color3.fromRGB(196, 168, 118)
 local STONE = Color3.fromRGB(136, 133, 122)
 local WOOD = Color3.fromRGB(122, 91, 62)
+local LIGHT_WOOD = Color3.fromRGB(170, 133, 94)
+local CREAM = Color3.fromRGB(247, 241, 228)
+local CHARCOAL = Color3.fromRGB(58, 56, 50)
+local SAGE = Color3.fromRGB(121, 150, 112)
 
 local FLOWER_COLORS = {
 	Color3.fromRGB(240, 168, 190),
@@ -654,6 +658,231 @@ local function scatterScenery(folder: Folder, groundY: number, surfaceAt: (x: nu
 	end
 end
 
+-- Farmyard ---------------------------------------------------------------
+-- The six starter beds read as a working farm, not loose planters on a lawn:
+-- a gravel cross-path, a stone landing around spawn, a hand-painted sign, and
+-- a few practical props that use the same timber/stone palette as the market.
+
+local function buildFarmSign(parent: Instance, position: Vector3, groundY: number)
+	local model = Instance.new("Model")
+	model.Name = "FarmSign"
+
+	local board = makePart(
+		model,
+		"FarmSignBoard",
+		Vector3.new(5.8, 2.2, 0.35),
+		CFrame.lookAt(
+			Vector3.new(position.X, groundY + 3.4, position.Z),
+			Vector3.new(0, groundY + 3.4, position.Z)
+		),
+		WOOD,
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		true
+	)
+
+	local panel = makePart(
+		model,
+		"FarmSignPanel",
+		Vector3.new(5.3, 1.8, 0.08),
+		board.CFrame * CFrame.new(0, 0, -0.22),
+		CREAM,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "FarmSignText"
+	surface.Adornee = panel
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(760, 290)
+	surface.Parent = panel
+
+	local trim = Instance.new("Frame")
+	trim.Size = UDim2.new(1, 0, 0, 10)
+	trim.BackgroundColor3 = SAGE
+	trim.BorderSizePixel = 0
+	trim.Parent = surface
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -44, 0, 150)
+	title.Position = UDim2.fromOffset(22, 30)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.Text = "SALT PINE FARM"
+	title.TextColor3 = CHARCOAL
+	title.TextSize = 66
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.TextYAlignment = Enum.TextYAlignment.Center
+	title.Parent = surface
+
+	local subtitle = Instance.new("TextLabel")
+	subtitle.Size = UDim2.new(1, -44, 0, 64)
+	subtitle.Position = UDim2.fromOffset(22, 178)
+	subtitle.BackgroundTransparency = 1
+	subtitle.Font = Enum.Font.GothamMedium
+	subtitle.Text = "SIX STARTER BEDS"
+	subtitle.TextColor3 = Color3.fromRGB(84, 96, 74)
+	subtitle.TextSize = 42
+	subtitle.TextXAlignment = Enum.TextXAlignment.Center
+	subtitle.TextYAlignment = Enum.TextYAlignment.Center
+	subtitle.Parent = surface
+
+	for _, x in { -2.5, 2.5 } do
+		makePart(
+			model,
+			"FarmSignPost",
+			Vector3.new(0.4, 5.2, 0.4),
+			board.CFrame * CFrame.new(x, -1.6, 0.28),
+			BARK,
+			Enum.Material.Wood,
+			nil,
+			true,
+			true
+		)
+	end
+
+	local bench = CFrame.lookAt(
+		Vector3.new(position.X - 3.6, groundY, position.Z + 3.6),
+		Vector3.new(0, groundY, position.Z + 3.6)
+	)
+	makePart(model, "SeedBench", Vector3.new(3.2, 0.25, 1.2), bench * CFrame.new(0, 1.15, 0), LIGHT_WOOD, Enum.Material.WoodPlanks, nil, true, true)
+	for _, x in { -1.3, 1.3 } do
+		makePart(model, "SeedBenchLeg", Vector3.new(0.25, 1.15, 0.9), bench * CFrame.new(x, 0.56, 0), WOOD, Enum.Material.Wood, nil, true, true)
+	end
+	for index = -1, 1 do
+		local pot = makePart(
+			model,
+			"SeedPot",
+			Vector3.new(0.7, 0.55, 0.7),
+			bench * CFrame.new(index * 0.9, 1.55, 0),
+			Color3.fromRGB(176, 118, 84),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Cylinder
+		)
+		pot.CFrame = pot.CFrame * CFrame.Angles(0, 0, math.rad(90))
+		makePart(
+			model,
+			"SeedSprout",
+			Vector3.new(0.6, 0.35, 0.6),
+			bench * CFrame.new(index * 0.9, 1.95, 0),
+			LEAF_GREEN,
+			Enum.Material.Grass,
+			Enum.PartType.Ball
+		)
+	end
+
+	model.Parent = parent
+end
+
+local function buildScarecrow(parent: Instance, position: Vector3, groundY: number)
+	local model = Instance.new("Model")
+	model.Name = "Scarecrow"
+	local base = CFrame.lookAt(Vector3.new(position.X, groundY, position.Z), Vector3.new(0, groundY, 0))
+
+	makePart(model, "ScarecrowPost", Vector3.new(0.38, 5.6, 0.38), base * CFrame.new(0, 2.8, 0), BARK, Enum.Material.Wood, nil, true, true)
+	makePart(model, "ScarecrowArms", Vector3.new(4.2, 0.32, 0.32), base * CFrame.new(0, 4.1, 0), BARK_DARK, Enum.Material.Wood)
+	makePart(model, "ScarecrowBody", Vector3.new(2.2, 2.6, 0.9), base * CFrame.new(0, 3.2, 0), Color3.fromRGB(190, 162, 114), Enum.Material.Fabric)
+	makePart(model, "ScarecrowHead", Vector3.new(1.45, 1.45, 1.45), base * CFrame.new(0, 5.05, 0), Color3.fromRGB(208, 180, 132), Enum.Material.Fabric, Enum.PartType.Ball)
+	for _, x in { -0.33, 0.33 } do
+		makePart(model, "ScarecrowEye", Vector3.new(0.14, 0.18, 0.1), base * CFrame.new(x, 5.2, -0.7), CHARCOAL, Enum.Material.SmoothPlastic)
+	end
+	makePart(model, "ScarecrowHatBrim", Vector3.new(0.18, 2.9, 2.9), base * CFrame.new(0, 5.72, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(186, 148, 88), Enum.Material.Fabric)
+	makePart(model, "ScarecrowHatTop", Vector3.new(0.75, 1.5, 1.5), base * CFrame.new(0, 6.1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(174, 136, 80), Enum.Material.Fabric)
+	for _, x in { -1.7, 1.7 } do
+		makePart(model, "ScarecrowSleeve", Vector3.new(1.5, 0.55, 0.6), base * CFrame.new(x, 4.1, 0), Color3.fromRGB(178, 150, 104), Enum.Material.Fabric)
+		makePart(model, "ScarecrowHand", Vector3.new(0.55, 0.55, 0.55), base * CFrame.new(x * 1.25, 4.1, 0), Color3.fromRGB(208, 180, 132), Enum.Material.Fabric, Enum.PartType.Ball)
+	end
+
+	model.Parent = parent
+end
+
+local function buildFarmCrate(parent: Instance, position: Vector3, groundY: number, size: number, yaw: number)
+	local base = CFrame.new(position.X, groundY, position.Z) * CFrame.Angles(0, yaw, 0)
+	makePart(parent, "FarmCrate", Vector3.new(size, size * 0.82, size), base * CFrame.new(0, size * 0.41, 0), LIGHT_WOOD, Enum.Material.WoodPlanks, nil, true, true)
+	for index = -1, 1, 2 do
+		makePart(parent, "FarmCrateBand", Vector3.new(size + 0.06, 0.12, size + 0.06), base * CFrame.new(0, size * 0.41 + index * size * 0.27, 0), WOOD, Enum.Material.Wood, nil, false, false)
+	end
+end
+
+local function buildFarmBarrel(parent: Instance, position: Vector3, groundY: number)
+	local barrel = makePart(
+		parent,
+		"WaterBarrel",
+		Vector3.new(2.2, 1.5, 1.5),
+		CFrame.new(position.X, groundY + 1.1, position.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(132, 96, 63),
+		Enum.Material.WoodPlanks,
+		Enum.PartType.Cylinder,
+		true,
+		true
+	)
+	for _, y in { -0.6, 0.6 } do
+		makePart(
+			parent,
+			"BarrelBand",
+			Vector3.new(0.16, 1.62, 1.62),
+			barrel.CFrame * CFrame.new(y, 0, 0),
+			Color3.fromRGB(92, 88, 80),
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder,
+			false,
+			false
+		)
+	end
+	makePart(parent, "BarrelWater", Vector3.new(0.08, 1.3, 1.3), barrel.CFrame * CFrame.new(1.08, 0, 0), Color3.fromRGB(92, 140, 146), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, false, false)
+end
+
+local function buildCompostBin(parent: Instance, position: Vector3, groundY: number)
+	local base = CFrame.new(position.X, groundY, position.Z)
+	makePart(parent, "CompostBase", Vector3.new(4.6, 0.3, 3.8), base * CFrame.new(0, 0.15, 0), WOOD, Enum.Material.WoodPlanks, nil, true, true)
+	makePart(parent, "CompostBack", Vector3.new(4.6, 1.5, 0.28), base * CFrame.new(0, 0.9, 1.8), BARK, Enum.Material.Wood)
+	makePart(parent, "CompostLeft", Vector3.new(0.28, 1.5, 3.6), base * CFrame.new(-2.16, 0.9, 0), BARK, Enum.Material.Wood)
+	makePart(parent, "CompostRight", Vector3.new(0.28, 1.5, 3.6), base * CFrame.new(2.16, 0.9, 0), BARK, Enum.Material.Wood)
+	makePart(parent, "CompostHeap", Vector3.new(3.8, 0.7, 3.0), base * CFrame.new(0, 0.75, 0), Color3.fromRGB(78, 60, 44), Enum.Material.Ground)
+	for index = 1, 3 do
+		buildFlowerCluster(parent, Vector3.new(position.X - 1.2 + index * 0.9, groundY, position.Z + 1.4), Random.new(4100 + index))
+	end
+end
+
+local function buildFarmyard(parent: Instance, groundY: number)
+	local pathColor = Color3.fromRGB(204, 181, 140)
+	local landingColor = Color3.fromRGB(168, 160, 142)
+
+	makePart(parent, "FarmPath", Vector3.new(4, 0.08, 42), CFrame.new(0, groundY + 0.05, 0), pathColor, Enum.Material.Sand, nil, false, false)
+	for _, z in { -6, 6 } do
+		for _, x in { -11.6, 11.6 } do
+			makePart(parent, "FarmPath", Vector3.new(18.8, 0.08, 3), CFrame.new(x, groundY + 0.05, z), pathColor, Enum.Material.Sand, nil, false, false)
+		end
+	end
+	makePart(parent, "FarmLanding", Vector3.new(13, 0.1, 13), CFrame.new(0, groundY + 0.04, 0), landingColor, Enum.Material.Cobblestone, nil, false, false)
+	for _, offset in { Vector3.new(-15, 0, -15), Vector3.new(15, 0, -15), Vector3.new(-15, 0, 15), Vector3.new(15, 0, 15) } do
+		makePart(parent, "FarmPathEdge", Vector3.new(3, 0.1, 3), CFrame.new(offset.X, groundY + 0.05, offset.Z), landingColor, Enum.Material.Cobblestone, nil, false, false)
+	end
+
+	buildFarmSign(parent, Vector3.new(21.4, 0, 7.4), groundY)
+	buildScarecrow(parent, Vector3.new(-19.2, 0, 17.2), groundY)
+	buildFarmCrate(parent, Vector3.new(19.6, 0, -15.8), groundY, 2.2, 0.35)
+	buildFarmCrate(parent, Vector3.new(20.2, 0, -13.5), groundY, 1.5, -0.2)
+	buildFarmBarrel(parent, Vector3.new(-19.4, 0, -16.2), groundY)
+	buildCompostBin(parent, Vector3.new(18.8, 0, 16.6), groundY)
+
+	local flowerRng = Random.new(20261215)
+	for _, position in {
+		Vector3.new(-20.2, 0, -19),
+		Vector3.new(20.2, 0, -19),
+		Vector3.new(-20.2, 0, 19.6),
+		Vector3.new(20.2, 0, 19.6),
+	} do
+		buildFlowerCluster(parent, Vector3.new(position.X, groundY, position.Z), flowerRng)
+	end
+end
+
 -- Night lamps ----------------------------------------------------------
 -- AtmosphereService owns the clock and lights. EnvironmentService exposes a
 -- small switch so every registered lamp (scenery, exploration, and future
@@ -695,6 +924,7 @@ function EnvironmentService.init()
 	end
 
 	buildTrails(trailFolder, groundY)
+	buildFarmyard(scenery, groundY)
 	local plaza = trailFolder:FindFirstChild("MarketPlaza")
 	if plaza and plaza:IsA("BasePart") then
 		print(

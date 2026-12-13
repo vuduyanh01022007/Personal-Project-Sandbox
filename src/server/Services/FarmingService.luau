@@ -40,6 +40,8 @@ local STEM_GREEN = Color3.fromRGB(102, 145, 94)
 local LEAF_GREEN = Color3.fromRGB(117, 158, 104)
 local PLANTER_WOOD = Color3.fromRGB(118, 84, 56)
 local PLANTER_RIM = Color3.fromRGB(154, 112, 74)
+local PLANTER_STONE = Color3.fromRGB(146, 140, 126)
+local PLANTER_VERSION = 2
 
 local PLOT_POSITIONS: { Vector3 } = {
 	Vector3.new(-12, 0, -12),
@@ -755,6 +757,17 @@ end
 -- A raised timber planter. The soil surface sits well above the baseplate, and
 -- the rim hides any ground seams from low or grazing camera angles.
 local function addPlanterFrame(plot: BasePart)
+	-- A flat slate apron grounds the timber bed and hides the grass seam.
+	addPlanterPart(
+		plot,
+		"PlanterApron",
+		Vector3.new(9.8, 0.16, 9.8),
+		CFrame.new(0, -1.16, 0),
+		PLANTER_STONE,
+		Enum.Material.Slate,
+		false
+	)
+
 	addPlanterPart(
 		plot,
 		"PlanterBase",
@@ -788,6 +801,23 @@ local function addPlanterFrame(plot: BasePart)
 			true
 		)
 	end
+
+	-- Corner posts break up the long rails and match the market carpentry.
+	for _, x in { -3.975, 3.975 } do
+		for _, z in { -3.975, 3.975 } do
+			addPlanterPart(
+				plot,
+				"PlanterPost",
+				Vector3.new(0.6, 1.6, 0.6),
+				CFrame.new(x, 0.15, z),
+				PLANTER_WOOD,
+				Enum.Material.WoodPlanks,
+				true
+			)
+		end
+	end
+
+	plot:SetAttribute("PlanterVersion", PLANTER_VERSION)
 end
 
 local function findGroundY(x: number, z: number, folder: Folder): number
@@ -875,9 +905,14 @@ local function ensureFarmPlots()
 			return a.Name < b.Name
 		end)
 		for _, part in customPlots do
-			-- Upgrade plots saved from the first Phase 1 build so existing places
-			-- also get the raised planter and never sink into the ground.
-			if part.Name:match("^Plot_%d+$") and not part:FindFirstChild("PlanterBase") then
+			-- Upgrade saved plots so older places get the current planter frame
+			-- (stone apron, corner posts) instead of keeping the first version.
+			if part.Name:match("^Plot_%d+$") and part:GetAttribute("PlanterVersion") ~= PLANTER_VERSION then
+				for _, child in part:GetChildren() do
+					if child.Name:match("^Planter") then
+						child:Destroy()
+					end
+				end
 				local groundY = findGroundY(part.Position.X, part.Position.Z, folder)
 				part.Size = PLOT_SIZE
 				part.Position = Vector3.new(
