@@ -101,7 +101,8 @@ Enable **Game Settings → Security → Enable Studio Access to API Services** t
 | Open Seed Shop | `E` at the seed stand |
 | Open Selling Stand | `E` at the sell stand |
 | Open Carpentry & Shelter Shop | `E` at the carpentry stand |
-| Open Tool Workshop | `U`, the Workshop HUD button, or `E` at the Workshop Bench |
+| Open the HUD menu | **MENU** button — Build, Journal, Travel, Workshop, and Social |
+| Open Tool Workshop | `U`, the Workshop entry in the HUD menu, or `E` at the Workshop Bench |
 | Forage a node | `E` near a mountain or coast node |
 | Cast / reel fishing | `E` or click near water; `Space` or click on the timing bar |
 | Open Discovery Journal | `J` or the Journal HUD button |

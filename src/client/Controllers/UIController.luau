@@ -78,6 +78,7 @@ type UiRefs = {
 	merchantList: ScrollingFrame,
 	merchantSubtitle: TextLabel,
 	socialButton: TextButton,
+	menuBadge: Frame,
 	socialPanel: Frame,
 	socialList: ScrollingFrame,
 	weatherLabel: TextLabel,
@@ -146,6 +147,7 @@ local buildMode = false
 local buildItems: { Types.ItemDef } = {}
 local selectedBuildItemId: string? = nil
 local buildToggleHandler: (() -> ())? = nil
+local hideHudMenu: (() -> ())? = nil
 local shelterTab: "Furniture" | "Upgrade" = "Furniture"
 local journalTab: Types.JournalTab = "Mountain"
 local journalUnread = false
@@ -470,6 +472,7 @@ local function updateJournalHud()
 	local discovered, total = getJournalCompletion()
 	ui.journalButton.Text = `JOURNAL [J]  {discovered}/{total}`
 	ui.journalBadge.Visible = journalUnread
+	ui.menuBadge.Visible = journalUnread
 end
 
 local function addRarityPill(parent: GuiObject, item: Types.ItemDef, position: UDim2, size: UDim2): TextLabel?
@@ -2592,7 +2595,9 @@ local function buildHud(screenGui: ScreenGui): (
 	TextLabel,
 	Frame,
 	TextLabel,
-	TextButton
+	TextButton,
+	Frame,
+	Frame
 )
 	local hud = Instance.new("Frame")
 	hud.Name = "CoinHud"
@@ -2744,40 +2749,121 @@ local function buildHud(screenGui: ScreenGui): (
 		TextColor3 = MUTED,
 	})
 
-	local buildButton = makeButton(screenGui, {
-		Name = "BuildButton",
+	local menuPanel = Instance.new("Frame")
+	menuPanel.Name = "HudMenu"
+	menuPanel.AnchorPoint = Vector2.new(1, 0)
+	menuPanel.Position = UDim2.new(1, -22, 0, 246)
+	menuPanel.Size = UDim2.fromOffset(176, 0)
+	menuPanel.AutomaticSize = Enum.AutomaticSize.Y
+	menuPanel.BackgroundTransparency = 1
+	menuPanel.BorderSizePixel = 0
+	menuPanel.Visible = false
+	menuPanel.ZIndex = 5
+	menuPanel.Parent = screenGui
+
+	local menuLayout = Instance.new("UIListLayout")
+	menuLayout.Padding = UDim.new(0, 6)
+	menuLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	menuLayout.Parent = menuPanel
+
+	local menuOpen = false
+	local menuButton = makeButton(screenGui, {
+		Name = "HudMenuButton",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -22, 0, 136),
+		Position = UDim2.new(1, -22, 0, 202),
 		Size = UDim2.fromOffset(176, 38),
 		BackgroundColor3 = SAGE,
-		Text = "BUILD [B]",
+		Text = "MENU",
 		TextColor3 = CREAM,
 		TextSize = 12,
 		ZIndex = 5,
 	})
+	addCorner(menuButton, 12)
+	addStroke(menuButton, SAGE_DARK, 1)
+
+	local menuBadge = Instance.new("Frame")
+	menuBadge.Name = "MenuBadge"
+	menuBadge.AnchorPoint = Vector2.new(1, 0)
+	menuBadge.Position = UDim2.new(1, -4, 0, -4)
+	menuBadge.Size = UDim2.fromOffset(12, 12)
+	menuBadge.BackgroundColor3 = GOLD
+	menuBadge.BorderSizePixel = 0
+	menuBadge.Visible = false
+	menuBadge.ZIndex = 6
+	addCorner(menuBadge, 6)
+	menuBadge.Parent = menuButton
+
+	local function setMenuOpen(open: boolean)
+		menuOpen = open
+		menuPanel.Visible = open
+		menuButton.Text = if open then "CLOSE" else "MENU"
+		menuButton.BackgroundColor3 = if open then SAGE_DARK else SAGE
+	end
+	hideHudMenu = function()
+		setMenuOpen(false)
+	end
+	menuButton.Activated:Connect(function()
+		setMenuOpen(not menuOpen)
+	end)
+	-- Clicking the world dismisses the dropdown, so it never becomes a permanent
+	-- overlay while the player goes back to farming or exploring.
+	local function contains(gui: GuiObject, position: Vector2): boolean
+		local origin = gui.AbsolutePosition
+		local size = gui.AbsoluteSize
+		return position.X >= origin.X
+			and position.X <= origin.X + size.X
+			and position.Y >= origin.Y
+			and position.Y <= origin.Y + size.Y
+	end
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not menuOpen or gameProcessed then
+			return
+		end
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			local position = Vector2.new(input.Position.X, input.Position.Y)
+			if not contains(menuButton, position) and not contains(menuPanel, position) then
+				setMenuOpen(false)
+			end
+		end
+	end)
+
+	local buildButton = makeButton(menuPanel, {
+		Name = "BuildButton",
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = SAGE,
+		Text = "BUILD [B]",
+		TextColor3 = CREAM,
+		TextSize = 12,
+		LayoutOrder = 1,
+		ZIndex = 6,
+	})
 	addCorner(buildButton, 12)
 	addStroke(buildButton, SAGE_DARK, 1)
 	buildButton.Activated:Connect(function()
+		setMenuOpen(false)
 		local handler = buildToggleHandler
 		if handler then
 			handler()
 		end
 	end)
 
-	local journalButton = makeButton(screenGui, {
+	local journalButton = makeButton(menuPanel, {
 		Name = "JournalButton",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -22, 0, 180),
-		Size = UDim2.fromOffset(176, 38),
+		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = CREAM,
 		Text = "JOURNAL [J]  0/12",
 		TextColor3 = CHARCOAL,
 		TextSize = 12,
-		ZIndex = 5,
+		LayoutOrder = 2,
+		ZIndex = 6,
 	})
 	addCorner(journalButton, 12)
 	addStroke(journalButton, SAND, 1)
 	journalButton.Activated:Connect(function()
+		setMenuOpen(false)
 		local ui = getRefs()
 		if modalOpen and ui.journalPanel.Visible then
 			UIController.closePanel()
@@ -2798,20 +2884,20 @@ local function buildHud(screenGui: ScreenGui): (
 	addCorner(journalBadge, 6)
 	journalBadge.Parent = journalButton
 
-	local travelButton = makeButton(screenGui, {
+	local travelButton = makeButton(menuPanel, {
 		Name = "TravelButton",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -22, 0, 224),
-		Size = UDim2.fromOffset(176, 38),
+		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = CREAM,
 		Text = "TRAVEL [T]",
 		TextColor3 = CHARCOAL,
 		TextSize = 12,
-		ZIndex = 5,
+		LayoutOrder = 3,
+		ZIndex = 6,
 	})
 	addCorner(travelButton, 12)
 	addStroke(travelButton, SAND, 1)
 	travelButton.Activated:Connect(function()
+		setMenuOpen(false)
 		local ui = getRefs()
 		if modalOpen and ui.travelPanel.Visible then
 			UIController.closePanel()
@@ -2823,7 +2909,8 @@ local function buildHud(screenGui: ScreenGui): (
 	local serenity = Instance.new("Frame")
 	serenity.Name = "SerenityHud"
 	serenity.AnchorPoint = Vector2.new(1, 0)
-	serenity.Position = UDim2.new(1, -22, 0, 312)
+	-- Keep passive status visible; the action buttons live in the menu below.
+	serenity.Position = UDim2.new(1, -22, 0, 136)
 	serenity.Size = UDim2.fromOffset(176, 58)
 	serenity.BackgroundColor3 = CREAM
 	serenity.BackgroundTransparency = 0.02
@@ -2878,20 +2965,20 @@ local function buildHud(screenGui: ScreenGui): (
 		TextColor3 = MUTED,
 	})
 
-	local socialButton = makeButton(screenGui, {
+	local socialButton = makeButton(menuPanel, {
 		Name = "SocialButton",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -22, 0, 378),
-		Size = UDim2.fromOffset(176, 38),
+		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = CREAM,
 		Text = "SOCIAL [V]",
 		TextColor3 = CHARCOAL,
 		TextSize = 12,
-		ZIndex = 5,
+		LayoutOrder = 5,
+		ZIndex = 6,
 	})
 	addCorner(socialButton, 12)
 	addStroke(socialButton, SAND, 1)
 	socialButton.Activated:Connect(function()
+		setMenuOpen(false)
 		local ui = getRefs()
 		if modalOpen and ui.socialPanel.Visible then
 			UIController.closePanel()
@@ -2912,7 +2999,9 @@ local function buildHud(screenGui: ScreenGui): (
 		serenityValue,
 		serenityFill,
 		serenityHint,
-		socialButton
+		socialButton,
+		menuPanel,
+		menuBadge
 end
 
 local function buildToastContainer(screenGui: ScreenGui): Frame
@@ -2958,21 +3047,25 @@ local function buildUi(): UiRefs
 		serenityValue,
 		serenityFill,
 		serenityHint,
-		socialButton = buildHud(screenGui)
-	local workshopButton = makeButton(screenGui, {
+		socialButton,
+		menuPanel,
+		menuBadge = buildHud(screenGui)
+	local workshopButton = makeButton(menuPanel, {
 		Name = "WorkshopButton",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -22, 0, 268),
-		Size = UDim2.fromOffset(176, 38),
+		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = CREAM,
 		Text = "WORKSHOP [U]",
 		TextColor3 = CHARCOAL,
 		TextSize = 12,
-		ZIndex = 5,
+		LayoutOrder = 4,
+		ZIndex = 6,
 	})
 	addCorner(workshopButton, 12)
 	addStroke(workshopButton, SAND, 1)
 	workshopButton.Activated:Connect(function()
+		if hideHudMenu then
+			hideHudMenu()
+		end
 		local ui = getRefs()
 		if modalOpen and ui.workshopPanel.Visible then
 			UIController.closePanel()
@@ -3201,6 +3294,7 @@ local function buildUi(): UiRefs
 		merchantList = merchantList,
 		merchantSubtitle = merchantSubtitle,
 		socialButton = socialButton,
+		menuBadge = menuBadge,
 		socialPanel = socialPanel,
 		socialList = socialList,
 		weatherLabel = weatherLabel,
@@ -3637,6 +3731,9 @@ end
 
 function UIController.openPanel(kind: Types.PanelKind)
 	local ui = getRefs()
+	if hideHudMenu then
+		hideHudMenu()
+	end
 	modalOpen = true
 	currentPanel = kind
 	ui.modal.Visible = true
