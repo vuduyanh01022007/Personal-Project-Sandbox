@@ -254,7 +254,7 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 Four climbable satellite peaks ring the basin: **North Peak** (four tiers), **South Peak**, **East Peak**, and **Southeast Peak**. Every tier on every peak has stone stairs. Connecting **gravel paths** run from the entrance and farm sign to the main stairs, loop the basin, and branch to each satellite. Eight mountain forage nodes sit on the exposed grass rings.
 
-**Coastal Shore & Pier** — a smooth sand beach, `SeaWater`, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade. The water is tagged `FishingZone`.
+**Coastal Shore & Pier** — a smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade. The sea now continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon, so the beach never ends in a pool. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
 
 ### Rarity and loot
 
@@ -382,7 +382,7 @@ Two-player visits still need a live-server pass; local Studio testing is single-
 | Market plaza | `(36, 0, 96)` | 64×34 raised sand plaza, z ≈ 79–113 |
 | Shelter lanes | Base `(126, 0, 0)` | 84-stud spacing, 3-wide grid, 15 lanes |
 | Mountain range | Core `x ≈ -233…-109`, `z ≈ -30…66` | Main cliff plus four peaks, gravel paths, waterfall, eight nodes |
-| Coast & Pier | Around `(0, 0, -160)` | Beach, pier, `FishingZone`, five nodes |
+| Coast & Pier | Around `(0, 0, -160)` | Beach, pier, open sea, shore waves, five nodes |
 | Ferryman dock | `(18, 2.4, -226)` | End of the pier |
 | Block meadow | `±360` extent | Hills, detail cubes, boulders |
 | Baseplate | 768×768 | Grass plate centred on the world |

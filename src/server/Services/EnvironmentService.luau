@@ -55,7 +55,7 @@ local EXCLUSIONS: { Rect } = {
 	{ MinX = 12, MaxX = 48, MinZ = -10, MaxZ = 90 }, -- farm -> market trail
 	{ MinX = 50, MaxX = 98, MinZ = -10, MaxZ = 90 }, -- shelter -> market trail
 	{ MinX = -256, MaxX = -34, MinZ = -158, MaxZ = 160 }, -- Phase 3 mountain range
-	{ MinX = -120, MaxX = 120, MinZ = -245, MaxZ = -95 }, -- Phase 3 coast + pier
+	{ MinX = -500, MaxX = 500, MinZ = -400, MaxZ = -95 }, -- Phase 3 coast + open sea
 	{ MinX = 28, MaxX = 76, MinZ = -100, MaxZ = -56 }, -- Cliffside Terrace farm
 	{ MinX = -84, MaxX = -28, MinZ = -108, MaxZ = -64 }, -- Coastal Orchard farm
 }

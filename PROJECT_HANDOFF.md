@@ -32,7 +32,7 @@
   split-log bench, flower box, and corner bushes. Landscaping stays outside the
   build pad so the furniture grid is untouched.
 
-### Mountain expansion
+[opencode-trim: superseded write input omitted] (C:\Users\Admin\Documents\Personal-Project-Sandbox\PROJECT_HANDOFF.md, ~245 tokens)
 
 - Grew the reference cliff from an ~82×68-stud base to **124×96 studs** and
   raised the six-tier summit from 49 to **81 studs**, keeping the same stepped

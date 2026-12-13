@@ -100,11 +100,106 @@ local function groundYAt(x: number, z: number, excludeZones: boolean): number
 			params.FilterDescendantsInstances = { folder }
 		end
 	end
+	-- The coastline now runs out past the baseplate. Never raycast the open sea
+	-- or the result snaps to FallenPartsDestroyHeight.
 	local result = Workspace:Raycast(Vector3.new(x, 500, z), Vector3.new(0, -1000, 0), params)
 	if result then
 		return result.Position.Y
 	end
 	return 0
+end
+
+local function buildOceanFloor(folder: Folder, baseY: number)
+	-- A stepped shelf that keeps falling toward the horizon, so the sea never
+	-- shows an edge or a flat "table" in the distance.
+	local near = makePart(
+		folder,
+		"SeaBed",
+		Vector3.new(220, 0.1, 90),
+		CFrame.new(0, baseY - 0.7, -200),
+		Color3.fromRGB(34, 70, 80),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	near.CastShadow = false
+
+	-- The sea floor starts at the waterline and steps down. At this scale the
+	-- surface is opaque enough that a floor floating above the seabed reads as
+	-- a pale band, so every shelf is deeper than the pier pilings.
+	makePart(
+		folder,
+		"CoastSeaBed",
+		Vector3.new(1600, 0.1, 100),
+		CFrame.new(0, baseY - 1.0, -295),
+		Color3.fromRGB(37, 78, 86),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	).CastShadow = false
+
+	-- Deep water starts at the old pier end and runs out to the horizon.
+	makePart(
+		folder,
+		"DeepSeaBed",
+		Vector3.new(2400, 0.1, 1600),
+		CFrame.new(0, baseY - 3.4, -1045),
+		Color3.fromRGB(21, 47, 58),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	).CastShadow = false
+
+	-- Side shelves widen the visible water beyond the beach's 200-stud span.
+	for _, side in { -1, 1 } do
+		makePart(
+			folder,
+			"SeaBedShelf",
+			Vector3.new(370, 0.1, 90),
+			CFrame.new(side * 295, baseY - 1.0, -200),
+			Color3.fromRGB(30, 62, 72),
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		).CastShadow = false
+	end
+end
+
+-- The ocean surface is a stack of wide planes so it can continue far past the
+-- 768-stud baseplate without a visible seam. The client animates gentle swells
+-- on these named parts.
+local function buildSea(folder: Folder, baseY: number)
+	local waterColor = Color3.fromRGB(64, 140, 160)
+	local shelves = {
+		{ Name = "SeaWater", Size = Vector3.new(220, 0.3, 90), Center = Vector3.new(0, baseY + 0.3, -200) },
+		{ Name = "SeaWaterShelfWest", Size = Vector3.new(370, 0.3, 90), Center = Vector3.new(-295, baseY + 0.3, -200) },
+		{ Name = "SeaWaterShelfEast", Size = Vector3.new(370, 0.3, 90), Center = Vector3.new(295, baseY + 0.3, -200) },
+		-- The deep sheet starts right where the 768-stud plate ends, then runs
+		-- far past it, so there is no visible strip of void at the map edge.
+		{ Name = "SeaWaterShoulder", Size = Vector3.new(2200, 0.3, 650), Center = Vector3.new(0, baseY + 0.3, -570) },
+		{ Name = "SeaWaterDeep", Size = Vector3.new(2400, 0.3, 900), Center = Vector3.new(0, baseY + 0.3, -1345) },
+	}
+	for _, shelf in shelves do
+		local water = makePart(
+			folder,
+			shelf.Name,
+			shelf.Size,
+			CFrame.new(shelf.Center),
+			waterColor,
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			true
+		)
+		water.Transparency = 0.3
+		water.Reflectance = 0.03
+		water.CastShadow = false
+		CollectionService:AddTag(water, "FishingZone")
+	end
 end
 
 local function buildPine(parent: Instance, x: number, z: number, height: number, radius: number)
@@ -1638,45 +1733,91 @@ local function buildCoast(folder: Folder)
 		false,
 		false
 	)
-	makePart(
-		folder,
-		"SeaBed",
-		Vector3.new(220, 0.1, 90),
-		CFrame.new(0, baseY + 0.05, -200),
-		Color3.fromRGB(34, 70, 80),
-		Enum.Material.SmoothPlastic,
-		nil,
-		true,
-		true
-	)
+	buildOceanFloor(folder, baseY)
+	buildSea(folder, baseY)
 
-	local water = makePart(
-		folder,
-		"SeaWater",
-		Vector3.new(220, 0.3, 90),
-		CFrame.new(0, baseY + 0.3, -200),
-		Color3.fromRGB(64, 140, 160),
-		Enum.Material.SmoothPlastic,
-		nil,
-		false,
-		true
-	)
-	water.Transparency = 0.3
-	water.Reflectance = 0.03
-	water.CastShadow = false
-	CollectionService:AddTag(water, "FishingZone")
-
-	makePart(
+	-- The swash line is a named anchor so the client can animate the foam
+	-- rolling up the sand and retreating again.
+	local foam = makePart(
 		folder,
 		"ShoreFoam",
-		Vector3.new(180, 0.04, 2.2),
-		CFrame.new(0, baseY + 0.48, -163.4),
+		Vector3.new(180, 0.025, 2.2),
+		CFrame.new(0, baseY + 0.46, -163.0),
 		Color3.fromRGB(235, 246, 244),
 		Enum.Material.SmoothPlastic,
 		nil,
 		false,
 		false
-	).Transparency = 0.45
+	)
+	foam.Transparency = 0.55
+	foam:SetAttribute("WaveBaseZ", foam.Position.Z)
+	foam:SetAttribute("WaveBaseY", foam.Position.Y)
+	foam:SetAttribute("WaveBaseTransparency", foam.Transparency)
+
+	makePart(
+		folder,
+		"ShoreFoamInset",
+		Vector3.new(170, 0.03, 1.0),
+		CFrame.new(0, baseY + 0.5, -164.6),
+		Color3.fromRGB(245, 251, 248),
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	).Transparency = 0.76
+
+	-- Breakers that run in toward the swash line. The client drives their
+	-- motion; these are the spawn anchors.
+	local waveRng = Random.new(20261216)
+	local waveIndex = 0
+	for x = -84, 84, 12 do
+		waveIndex += 1
+		local breaker = makePart(
+			folder,
+			"ShoreWave",
+			Vector3.new(11.5, 0.22, 0.9),
+			CFrame.new(x + waveRng:NextNumber(-1.2, 1.2), baseY + 0.43, -171 - waveRng:NextNumber(0, 4)),
+			Color3.fromRGB(224, 242, 246),
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		)
+		breaker.Transparency = 0.76
+		breaker.CastShadow = false
+		breaker:SetAttribute("WavePhase", (waveIndex % 7) / 7)
+		breaker:SetAttribute("WaveSpeed", waveRng:NextNumber(0.85, 1.2))
+		breaker:SetAttribute("WaveTravel", waveRng:NextNumber(5, 9))
+	end
+
+	-- Distant whitecaps so the open water reads as moving sea instead of a
+	-- painted sheet. The client drifts and fades these.
+	local rippleIndex = 0
+	for pass = 1, 4 do
+		for x = -84, 84, 24 do
+			rippleIndex += 1
+			local ripple = makePart(
+				folder,
+				"SeaRipple",
+				Vector3.new(13.5, 0.04, 0.55),
+				CFrame.new(
+					x + waveRng:NextNumber(-4, 4),
+					baseY + 0.42,
+					-188 - pass * 26 - waveRng:NextNumber(0, 8)
+				),
+				Color3.fromRGB(198, 229, 234),
+				Enum.Material.SmoothPlastic,
+				nil,
+				false,
+				false
+			)
+			ripple.Transparency = 0.82
+			ripple.CastShadow = false
+			ripple:SetAttribute("RipplePhase", (rippleIndex % 11) / 11)
+			ripple:SetAttribute("RippleSpeed", waveRng:NextNumber(0.7, 1.15))
+			ripple:SetAttribute("RippleTravel", waveRng:NextNumber(10, 20))
+		end
+	end
 
 	makePart(
 		folder,
