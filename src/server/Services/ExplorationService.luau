@@ -669,13 +669,17 @@ type TierInfo = {
 	SouthZ: number,
 }
 
+-- The reference cliff grew outward and upward without changing its shape:
+-- a 124x96-stud base instead of 82x68, and 81 studs of stacked stone instead
+-- of 49. The east face stays near x=-109 so the existing approach, pond, and
+-- waterfall keep their place while the terraces and ledges gain room.
 local CLIFF_SPECS: { TierSpec } = {
-	{ X = -150, Z = 18, Width = 82, Depth = 68, Height = 9 },
-	{ X = -154, Z = 15, Width = 70, Depth = 58, Height = 8 },
-	{ X = -158, Z = 22, Width = 58, Depth = 48, Height = 9 },
-	{ X = -161, Z = 18, Width = 48, Depth = 40, Height = 8 },
-	{ X = -164, Z = 24, Width = 38, Depth = 32, Height = 8 },
-	{ X = -167, Z = 21, Width = 28, Depth = 24, Height = 7 },
+	{ X = -171, Z = 18, Width = 124, Depth = 96, Height = 15 },
+	{ X = -175, Z = 15, Width = 106, Depth = 82, Height = 14 },
+	{ X = -179, Z = 22, Width = 90, Depth = 68, Height = 14 },
+	{ X = -182, Z = 18, Width = 74, Depth = 56, Height = 13 },
+	{ X = -185, Z = 24, Width = 60, Depth = 44, Height = 13 },
+	{ X = -188, Z = 21, Width = 46, Depth = 34, Height = 12 },
 }
 
 local CLIFF_STONE = {
@@ -729,8 +733,10 @@ local function addCliffPanels(parent: Instance, tier: TierInfo, rng: Random)
 	local stairLane = tier.CenterZ - spec.Depth * 0.34
 	for side = 1, 4 do
 		local span = if side <= 2 then spec.Width else spec.Depth
-		local rows = 2
-		local columns = if side <= 2 then 5 else 4
+		-- Keep the chunky face-block size from the original cliff as the walls
+		-- grow taller and wider, instead of stretching a fixed 2x5 grid.
+		local rows = math.max(2, math.round(spec.Height / 4.4))
+		local columns = math.clamp(math.round(span / 14), 4, 10)
 		local cellWidth = span / columns
 		local cellHeight = spec.Height / rows
 		for row = 1, rows do
@@ -791,7 +797,9 @@ end
 local function addFaceBoulders(parent: Instance, tier: TierInfo, rng: Random)
 	local spec = tier.Spec
 	local stairLane = tier.CenterZ - spec.Depth * 0.34
-	for boulder = 1, 7 do
+	-- Keep boulder density roughly constant as the walls grow longer.
+	local boulderCount = math.max(7, math.round((spec.Width + spec.Depth) / 20))
+	for boulder = 1, boulderCount do
 		local side = rng:NextInteger(1, 4)
 		local size = rng:NextNumber(2.0, 4.8)
 		local along = rng:NextNumber(-0.42, 0.42)
@@ -848,7 +856,8 @@ end
 local function addMossDrape(parent: Instance, tier: TierInfo, rng: Random)
 	local spec = tier.Spec
 	local bandY = tier.Top - 0.2
-	for drape = 1, 6 do
+	local drapeCount = math.max(6, math.round((spec.Width + spec.Depth) / 28))
+	for drape = 1, drapeCount do
 		local side = rng:NextInteger(1, 4)
 		local span = if side <= 2 then spec.Width else spec.Depth
 		local along = rng:NextNumber(-span * 0.42, span * 0.42)
@@ -873,7 +882,8 @@ end
 
 local function addMossPatches(parent: Instance, tier: TierInfo, rng: Random)
 	local spec = tier.Spec
-	for patch = 1, 7 do
+	local patchCount = math.max(7, math.round((spec.Width + spec.Depth) / 24))
+	for patch = 1, patchCount do
 		local side = rng:NextInteger(1, 4)
 		local span = if side <= 2 then spec.Width else spec.Depth
 		local along = rng:NextNumber(-span * 0.4, span * 0.4)
@@ -896,7 +906,8 @@ end
 local function addRimBoulders(parent: Instance, tier: TierInfo, rng: Random)
 	local spec = tier.Spec
 	local stairLane = tier.CenterZ - spec.Depth * 0.34
-	for boulder = 1, 3 do
+	local rimCount = math.max(3, math.round((spec.Width + spec.Depth) / 44))
+	for boulder = 1, rimCount do
 		local angle = rng:NextNumber(0, math.pi * 2)
 		local x = tier.CenterX + math.cos(angle) * spec.Width * 0.42
 		local z = tier.CenterZ + math.sin(angle) * spec.Depth * 0.4
@@ -1016,7 +1027,8 @@ local function buildCliffTier(parent: Instance, spec: TierSpec, bottom: number, 
 	addMossDrape(parent, tier, rng)
 	addRimBoulders(parent, tier, rng)
 
-	for tuft = 1, 4 do
+	local tuftCount = math.max(4, math.round((spec.Width + spec.Depth) / 50))
+	for tuft = 1, tuftCount do
 		local tx = centerX + rng:NextNumber(-spec.Width * 0.4, spec.Width * 0.4)
 		local tz = centerZ + rng:NextNumber(-spec.Depth * 0.4, spec.Depth * 0.4)
 		if math.abs(tz - (centerZ - spec.Depth * 0.34)) > 5 or tx < centerX - spec.Width * 0.1 then
@@ -1028,7 +1040,10 @@ local function buildCliffTier(parent: Instance, spec: TierSpec, bottom: number, 
 end
 
 local function buildCliffStairs(parent: Instance, tier: TierInfo, lowerTop: number, lowerEastX: number)
-	local stepCount = 8
+	-- Taller tiers keep the same gentle rise per step instead of eight huge
+	-- strides. The horizontal run comes from the tier setback, so the steps
+	-- still fit between the two east faces.
+	local stepCount = math.clamp(math.round((tier.Top - lowerTop) / 1.25), 8, 14)
 	local stepHeight = (tier.Top - lowerTop) / stepCount
 	local run = math.max(lowerEastX - tier.EastX + 1.2, 6)
 	local stepDepth = run / stepCount
@@ -1232,13 +1247,18 @@ local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
 		Vector3.new(-76, 0, 18),
 		Vector3.new(-72, 0, -3),
 		Vector3.new(-104, 0, 70),
-		Vector3.new(-112, 0, -22),
-		Vector3.new(-196, 0, -22),
-		Vector3.new(-222, 0, 24),
+		Vector3.new(-100, 0, -34),
+		Vector3.new(-246, 0, -22),
+		Vector3.new(-248, 0, 24),
 		Vector3.new(-190, 0, 74),
 		Vector3.new(-122, 0, -42),
 		Vector3.new(-238, 0, -2),
 		Vector3.new(-64, 0, 40),
+		-- South and north skirts for the wider base.
+		Vector3.new(-160, 0, 74),
+		Vector3.new(-210, 0, 74),
+		Vector3.new(-160, 0, -40),
+		Vector3.new(-210, 0, -40),
 	}
 	for index, point in points do
 		local size = rng:NextNumber(2.5, 6.5)
@@ -1270,15 +1290,17 @@ local function plantReferenceTrees(parent: Instance, tiers: { TierInfo }, baseY:
 	end
 
 	-- Ground-level frame: oversized round broadleaf trees, palms, and pines.
-	ground(-214, 50, "broadleaf", 2.0)
-	ground(-206, -30, "broadleaf", 1.8)
+	-- Points that used to sit on the old, smaller base moved out to the wider
+	-- skirt so the taller first tier does not swallow them.
+	ground(-248, 50, "broadleaf", 2.0)
+	ground(-248, -30, "broadleaf", 1.8)
 	ground(-120, 82, "broadleaf", 1.6)
 	ground(-86, 84, "broadleaf", 1.35)
-	ground(-232, 8, "broadleaf", 1.7)
+	ground(-250, 8, "broadleaf", 1.7)
 	ground(-100, -42, "broadleaf", 1.45)
-	ground(-202, 36, "broadleaf", 1.7)
+	ground(-250, 36, "broadleaf", 1.7)
 	ground(-98, 24, "broadleaf", 1.35)
-	ground(-125, 66, "broadleaf", 1.5)
+	ground(-118, 76, "broadleaf", 1.5)
 	ground(-86, 58, "palm", 1.15)
 	ground(-78, -34, "palm", 1.0)
 	ground(-204, 76, "palm", 1.05)
@@ -1286,39 +1308,41 @@ local function plantReferenceTrees(parent: Instance, tiers: { TierInfo }, baseY:
 	ground(-118, -48, "palm", 0.95)
 	ground(-82, 36, "palm", 1.0)
 	ground(-150, 72, "palm", 1.0)
-	ground(-230, 66, "pine", 1.35)
+	ground(-246, 72, "pine", 1.35)
 	ground(-96, 88, "pine", 1.1)
 	ground(-246, 22, "palm", 0.9)
 
-	-- Ledge trees on the exposed rings of each tier.
-	ledge(1, -118, 44, "broadleaf", 1.55)
-	ledge(1, -186, 46, "pine", 1.05)
-	ledge(2, -180, -10, "pine", 1.0)
-	ledge(2, -124, 20, "broadleaf", 1.2)
-	ledge(3, -140, 42, "broadleaf", 1.15)
-	ledge(3, -133, 0, "pine", 0.95)
-	ledge(4, -180, -4, "pine", 0.9)
-	ledge(4, -145, 30, "broadleaf", 1.0)
-	ledge(5, -150, 38, "pine", 0.85)
-	ledge(5, -146, 32, "pine", 0.8)
-	ledge(6, -176, 14, "broadleaf", 1.0)
-	ledge(6, -160, 28, "pine", 0.7)
+	-- Ledge trees on the exposed rings of each tier. Each point sits on its
+	-- own tier and outside the next tier up, so nothing is buried by the
+	-- enlarged terraces.
+	ledge(1, -114, 58, "broadleaf", 1.55)
+	ledge(1, -124, 58, "pine", 1.05)
+	ledge(2, -130, 45, "pine", 1.0)
+	ledge(2, -210, -20, "broadleaf", 1.2)
+	ledge(3, -160, 52, "broadleaf", 1.15)
+	ledge(3, -222, 20, "pine", 0.95)
+	ledge(4, -150, -6, "pine", 0.9)
+	ledge(4, -210, -6, "broadleaf", 1.0)
+	ledge(5, -158, 10, "pine", 0.85)
+	ledge(5, -208, 42, "pine", 0.8)
+	ledge(6, -175, 30, "broadleaf", 1.0)
+	ledge(6, -200, 10, "pine", 0.7)
 
 	-- Ferns and berry bushes tucked into ledge corners and around the base.
 	ledge(1, -112, 50, "fern", 1.3)
-	ledge(2, -170, -10, "fern", 1.0)
+	ledge(2, -128, 36, "fern", 1.0)
 	ledge(3, -140, 44, "fern", 0.9)
-	ledge(4, -140, 34, "fern", 0.85)
-	ledge(5, -150, 30, "fern", 0.8)
-	ledge(6, -160, 12, "fern", 0.7)
+	ledge(4, -150, -8, "fern", 0.85)
+	ledge(5, -160, 40, "fern", 0.8)
+	ledge(6, -190, 8, "fern", 0.7)
 	ground(-98, 70, "bush", 1.1)
 	ground(-200, 70, "bush", 1.2)
-	ground(-220, -10, "bush", 1.0)
+	ground(-248, -10, "bush", 1.0)
 	ground(-70, 54, "bush", 1.0)
 	ground(-240, 62, "bush", 1.1)
 	ground(-84, -34, "bush", 0.9)
 	ground(-110, 90, "fern", 1.3)
-	ground(-226, -30, "fern", 1.2)
+	ground(-250, -30, "fern", 1.2)
 	ground(-62, 30, "fern", 1.1)
 end
 
@@ -1977,11 +2001,11 @@ function ExplorationService.init()
 	nodeFolder.Name = "ForageNodes"
 	nodeFolder.Parent = folder
 
-	createNode(nodeFolder, "mountain_1", "Mountain", -120, 45)
-	createNode(nodeFolder, "mountain_2", "Mountain", -175, -12)
-	createNode(nodeFolder, "mountain_3", "Mountain", -150, 44)
-	createNode(nodeFolder, "mountain_4", "Mountain", -170, 0)
-	createNode(nodeFolder, "mountain_5", "Mountain", -160, 38)
+	createNode(nodeFolder, "mountain_1", "Mountain", -116, 48)
+	createNode(nodeFolder, "mountain_2", "Mountain", -200, -22)
+	createNode(nodeFolder, "mountain_3", "Mountain", -150, 52)
+	createNode(nodeFolder, "mountain_4", "Mountain", -180, 42)
+	createNode(nodeFolder, "mountain_5", "Mountain", -190, 20)
 
 	createNode(nodeFolder, "coast_1", "Coast", -60, -125)
 	createNode(nodeFolder, "coast_2", "Coast", 55, -120)

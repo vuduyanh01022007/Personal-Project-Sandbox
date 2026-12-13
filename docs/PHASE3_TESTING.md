@@ -24,13 +24,14 @@ Press **Play (F5)**. The Output should include:
 
 ## 2. Check the new biomes
 
-- West of the farm, find the **MOUNTAIN CLIFF** signpost and the compact
+- West of the farm, find the **MOUNTAIN CLIFF** signpost and the expanded
   **terraced stone landmark** modelled after the reference: six stacked rock
-  ledges, Cobblestone faces with pale rims, deep grass tops, mossy bands,
-  oversized round broadleaf trees, palms, pines, and a stepped waterfall into a
-  round pond. There is no dirt trail — walk across the grass and climb the stone
-  staircase on the east face to each tier. Walk the five mountain forage nodes on
-  the exposed grass rings and check they are reachable.
+  ledges on a 124×96-stud base, Cobblestone faces with pale rims, deep grass
+  tops, mossy bands, oversized round broadleaf trees, palms, pines, and a stepped
+  waterfall into a round pond. The summit rises 81 studs above the meadow. There
+  is no dirt trail — walk across the grass and climb the stone staircase on the
+  east face to each tier. Walk the five mountain forage nodes on the exposed
+  grass rings and check they are reachable.
 - South of the farm, find the **COAST & PIER** signpost, smooth sand beach,
   smooth `SeaWater`, and wooden pier.
 - Both signs letter their physical timber boards (cream panel + dark text); there

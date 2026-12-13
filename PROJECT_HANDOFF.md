@@ -8,6 +8,16 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Mountain expansion
+
+- Grew the reference cliff from an ~82×68-stud base to **124×96 studs** and
+  raised the six-tier summit from 49 to **81 studs**, keeping the same stepped
+  silhouette, east-face stairs, waterfall, pond, and mossy grass ledges.
+- Face-block rows/columns, boulder counts, moss, rim rocks, and ledge tufts now
+  scale with tier size so the larger walls keep the original chunky density.
+- Ledge trees, ferns, base boulders, and all five mountain forage nodes moved to
+  the new exposed rings; the nodes sit on tiers 1, 2, 3, 4, and 6.
+
 ### Block terrain + naturalized map
 
 - `TerrainBuilder.luau` builds the meadow from randomly sized cubes: ~16-stud
@@ -38,7 +48,7 @@
 ### Phase 3 session changes
 
 - **Biomes:** `ExplorationService` generates `Workspace.ExplorationZones` with a compact terraced **Mountain Cliff** (6 stacked rock ledges, stepped waterfall, 5 nodes, giant broadleaf trees, palms, pines) and a **Coastal Shore & Pier** (beach, `SeaWater` tagged `FishingZone`, pier, 5 nodes).
-- **Mountain cliff:** modelled after the reference — ~82×68-stud base, six stacked tiers, Cobblestone faces with pale rims, deep grass tops/mossy bands, oversized round broadleaf trees, palms, pines, boulders, and a segmented waterfall into a round pond. Stone stairs reach every ledge. `Workspace.Terrain:Clear()` removes older terrain.
+- **Mountain cliff:** modelled after the reference — now a **124×96-stud base** with six stacked tiers rising **81 studs**, Cobblestone faces with pale rims, deep grass tops/mossy bands, oversized round broadleaf trees, palms, pines, boulders, and a segmented waterfall into a round pond. The east face, stairs, pond, and waterfall stay on the original approach. Stone stairs reach every ledge. `Workspace.Terrain:Clear()` removes older terrain.
 - **Items:** 12 discoverable items across Mountain/Coast forage and Fish, plus the starter **Bamboo Fishing Rod** (`tool_fishing_rod`). Rarities are Common/Uncommon/Rare/Mythic with weighted tables and optional `luckMultiplier`.
 - **Journal:** `JournalService` records `{ DiscoveredAt, Count }` per item, syncs to the client, and fires `DiscoveryUnlocked` for first finds. DataService v4 migrates legacy boolean journals and grants the rod to existing players.
 - **Fishing:** server-owned `Idle → WaitingForBite → Reeling` state machine with a 2.5–6s bite, plausible-timing checks, distance/anti-exploit monitoring, and a client timing minigame with a local bobber/line.
