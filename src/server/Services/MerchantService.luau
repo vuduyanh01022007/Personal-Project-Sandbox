@@ -97,16 +97,63 @@ local function spawnBoat()
 	makePart(model, "Mast", Vector3.new(0.5, 9, 0.5), CFrame.new(base + Vector3.new(0, 6, -5)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
 	makePart(model, "Sail", Vector3.new(0.3, 6, 9), CFrame.new(base + Vector3.new(0, 6.5, -1.5)), Color3.fromRGB(238, 228, 205), Enum.Material.Fabric)
 	makePart(model, "Lantern", Vector3.new(0.8, 1.2, 0.8), CFrame.new(base + Vector3.new(2.8, 3.2, -3.2)), Color3.fromRGB(255, 208, 128), Enum.Material.Neon)
-	makePart(model, "Rope", Vector3.new(0.2, 0.2, 8), CFrame.new(base + Vector3.new(5, 2.3, -8.5)), Color3.fromRGB(198, 174, 133), Enum.Material.Fabric)
+	makePart(model, "Rope", Vector3.new(0.2, 0.2, 8), CFrame.new(base + Vector3.new(4.2, 1.45, -8)), Color3.fromRGB(198, 174, 133), Enum.Material.Fabric)
 
 	-- Dock plank from the boat to the pier deck.
-	makePart(model, "Gangplank", Vector3.new(2.4, 0.3, 12), CFrame.new(base + Vector3.new(-9, 2.1, 4)) * CFrame.Angles(0, math.rad(12), 0), Color3.fromRGB(132, 99, 67), Enum.Material.WoodPlanks)
+	makePart(model, "Gangplank", Vector3.new(6, 0.3, 2.4), CFrame.new(base + Vector3.new(-5.5, 1.15, 1)), Color3.fromRGB(132, 99, 67), Enum.Material.WoodPlanks)
 
 	local npcPos = MerchantConfig.NpcPosition
 	local npc = makePart(model, "Ferryman", Vector3.new(2, 4, 1), CFrame.new(npcPos), Color3.fromRGB(64, 58, 54), Enum.Material.Fabric)
 	makePart(model, "FerrymanHead", Vector3.new(1.3, 1.3, 1.3), CFrame.new(npcPos + Vector3.new(0, 2.6, 0)), Color3.fromRGB(219, 186, 150), Enum.Material.SmoothPlastic)
 	makePart(model, "FerrymanHat", Vector3.new(2.2, 0.45, 2.2), CFrame.new(npcPos + Vector3.new(0, 3.35, 0)), Color3.fromRGB(74, 66, 52), Enum.Material.Fabric)
-	makePart(model, "BoatLanternPost", Vector3.new(0.4, 4, 0.4), CFrame.new(npcPos + Vector3.new(1.7, 2.4, 0)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
+	makePart(model, "BoatLanternPost", Vector3.new(0.4, 4, 0.4), CFrame.new(npcPos + Vector3.new(1.7, 0, 0)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
+
+	-- A pier-side sign makes the ferry findable from the beach approach. It
+	-- exists only while docked, so its absence means the boat is away.
+	local signBase = Vector3.new(4.3, 1.3, -186)
+	makePart(model, "FerrySignPost", Vector3.new(0.34, 4.8, 0.34), CFrame.new(signBase + Vector3.new(0, 2.4, 0)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
+	local board = makePart(
+		model,
+		"FerrySignBoard",
+		Vector3.new(5.4, 1.6, 0.28),
+		CFrame.new(signBase + Vector3.new(0, 5.2, 0)),
+		Color3.fromRGB(156, 119, 84),
+		Enum.Material.WoodPlanks
+	)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = "FerrySignText"
+		surface.Adornee = board
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(540, 160)
+		surface.Parent = board
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -24, 0, 92)
+		title.Position = UDim2.fromOffset(12, 8)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = "FERRYMAN"
+		title.TextColor3 = Color3.fromRGB(247, 241, 228)
+		title.TextSize = 60
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextYAlignment = Enum.TextYAlignment.Center
+		title.Parent = surface
+
+		local hint = Instance.new("TextLabel")
+		hint.Size = UDim2.new(1, -24, 0, 34)
+		hint.Position = UDim2.fromOffset(12, 104)
+		hint.BackgroundTransparency = 1
+		hint.Font = Enum.Font.GothamMedium
+		hint.Text = "TRADING AT THE PIER END"
+		hint.TextColor3 = Color3.fromRGB(226, 208, 172)
+		hint.TextSize = 22
+		hint.TextXAlignment = Enum.TextXAlignment.Center
+		hint.TextYAlignment = Enum.TextYAlignment.Center
+		hint.Parent = surface
+	end
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "TradeWithFerryman"

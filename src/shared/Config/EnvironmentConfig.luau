@@ -86,9 +86,9 @@ local EnvironmentConfig = {
 		},
 	},
 
-	TreeCount = 110,
-	BushCount = 60,
-	FlowerCount = 190,
+	TreeCount = 190,
+	BushCount = 105,
+	FlowerCount = 320,
 }
 
 return EnvironmentConfig

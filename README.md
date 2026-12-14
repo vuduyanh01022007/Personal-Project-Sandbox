@@ -138,7 +138,7 @@ Satchel: 3× Coastal Turnip Seeds, Tin Watering Can, Bamboo Rod, Woven Reed Bask
 Farm:    6 raised soil plots
 Shelter: Canvas Camp Tent · 16×16 build grid · 12 furniture slots
 Market:  Seed Shop, Selling Stand, Carpentry & Shelter, Workshop Bench
-Travel:  Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & Pier
+Travel:  Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & Pier, Ferry Landing
 ```
 
 ### How farming works
@@ -180,12 +180,12 @@ The market is a raised **64×34-stud** plaza centred at roughly `(36, 0, 96)`.
 
 | Stall | Position | Vendor | What it does |
 | --- | --- | --- | --- |
-| Seed Shop | `(12, 0, 96)` | Moss · Seed Keeper | Buy seeds and starts |
-| Selling Stand | `(36, 0, 96)` | Fern · Cove Seller | Sell crops, forage, fish, and rare finds |
-| Carpentry & Shelter | `(60, 0, 96)` | Bram · Carpenter | Buy furniture and upgrade the shelter |
-| Workshop Bench | `(48, 0, 108)` | — | Upgrade the three tool lines |
+| Seed Shop | `(-28, 0, 180)` | Moss · Seed Keeper | Buy seeds and starts |
+| Selling Stand | `(0, 0, 180)` | Fern · Cove Seller | Sell crops, forage, fish, and rare finds |
+| Carpentry & Shelter | `(28, 0, 180)` | Bram · Carpenter | Buy furniture and upgrade the shelter |
+| Workshop Bench | `(0, 0, 208)` | — | Upgrade the three tool lines |
 
-The stalls are spaced 24 studs apart, and the Workshop Bench sits behind the row so its prompt never overlaps the Selling Stand or carpentry counter. Vendor names live on the physical timber signboards; there are no duplicate floating nameplates. Each stall has a woven entry mat, scalloped awning valance, warm lantern, chalkboard specials sign, crates, and stocked counter.
+The stalls are spaced 28 studs apart, and the Workshop Bench sits on the north apron behind the row so its prompt never overlaps the Selling Stand or carpentry counter. Vendor names live on the physical timber signboards; there are no duplicate floating nameplates. Each stall has a woven entry mat, scalloped awning valance, warm lantern, chalkboard specials sign, crates, and stocked counter.
 
 ### Selling
 
@@ -206,7 +206,7 @@ Moss and Fern are loaded from public Roblox avatars with an R15 idle. Bram uses 
 
 ## Shelter & Build Mode
 
-Each player gets a personal shelter lane east of the farm. Lanes start at `x = 126`, use **84-stud spacing**, and wrap into a **3-wide grid** with up to **15 lanes** so every pad stays on the 768-stud baseplate.
+Each player gets a personal shelter lane east of the farm. Lanes start at `x = 250`, use **142-stud spacing**, and wrap into a **3x3 neighbourhood** with up to **9 lots** on the flat eastern meadow. A gravel-and-sand lane runs from the farm through a timber gate to the first yard.
 
 The yard outside each build pad has a timber **HOMESTEAD** gate, stepping stones, mailbox, split-log bench, flower box, and corner bushes. All of it sits outside the grid, so Build Mode still has the full pad.
 
@@ -281,7 +281,7 @@ Fishing is a server-owned state machine: `Idle → Casting → WaitingForBite �
 ### Journal and fast travel
 
 - **Discovery Journal (`J`)** — Mountain / Coast / Fish tabs, rarity pills, sell values, found counts, undiscovered hints, completion indicator, and a gold first-discovery banner.
-- **Fast Travel (`T`)** — Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, and Coast & Pier. The server owns arrival points and enforces a **3-second cooldown**.
+- **Fast Travel (`T`)** — Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & Pier, and Ferry Landing. The server owns arrival points and enforces a **3-second cooldown**.
 - `TravelCameraController` swings the camera behind the character after travel, visits, and respawns.
 
 ---
@@ -322,8 +322,8 @@ Claim a zone at its **Land Deed** signpost. Plots register immediately, persist 
 | Away | 120s |
 | Featured goods | 3 items at 1.5×–2.0× |
 | Rare stock | Moonlit Orchid Seed (5), Bamboo Wind Chime (1), Miniature Koi Pond (1) |
-| Dock | `(18, 2.4, -226)` |
-| Prompt radius | 16 studs |
+| Dock | `(13, 0.4, -194)`, beside the pier end |
+| Prompt radius | 18 studs (24 for server trade validation) |
 
 Each visit rolls one featured crop, one featured fish, and one featured forage/rare find. Two exclusives rotate from the rare pool. The modal shows a live departure countdown.
 
@@ -382,26 +382,26 @@ Two-player visits still need a live-server pass; local Studio testing is single-
 | --- | --- | --- |
 | Spawn | `(0, 0, 0)` | Wooden spawn pad on the flat homestead |
 | Starter farm | `x = ±12`, `z = -12 / 0 / 12` | Six raised planters |
-| Market plaza | `(36, 0, 96)` | 64×34 raised sand plaza, z ≈ 79–113 |
-| Shelter lanes | Base `(126, 0, 0)` | 84-stud spacing, 3-wide grid, 15 lanes |
-| Mountain range | Core `x ≈ -233…-109`, `z ≈ -30…66` | Main cliff plus four peaks, gravel paths, waterfall, eight nodes |
+| Market plaza | `(0, 0, 180)` | 96x46 raised sand plaza, z 157-203 |
+| Shelter lanes | Base `(250, 0, -142)` | 142-stud spacing, 3x4 neighbourhood, 12 lots |
+| Mountain range | Core `x -233 to -109`, `z -30 to 66` | Main cliff plus four peaks, gravel paths, waterfall, eight nodes |
 | Coast & Pier | Around `(0, 0, -160)` | Beach, pier, open sea, shore waves, five nodes |
-| Ferryman dock | `(18, 2.4, -226)` | End of the pier |
-| Block meadow | `±360` extent | Hills, detail cubes, boulders |
-| Baseplate | 768×768 | Grass plate centred on the world |
+| Ferryman dock | `(13, 0.4, -194)` | Beside the end of the pier |
+| Block meadow | 680-stud extent | Hills, detail cubes, boulders |
+| Baseplate | 1400x1400 | Grass plate centred on the world |
 
 ### Terrain
 
 The playable homestead, market, trails, mountain, and coast stay flat. Around them, the meadow is built from **randomly sized cubic blocks** at varied heights, widths, and depths:
 
-- 16-stud coarse cells with jittered footprints and a finer detail layer.
-- A **72-stud blend band** ramps flat zones into the hills.
+- 20-stud coarse cells with jittered footprints and a finer detail layer.
+- A **92-stud blend band** ramps flat zones into gentle slopes, and hills keep rising with distance from the settlement.
 - Smaller blocks and boulders carve the slopes.
 - Scenery snaps to the exact top of the block beneath it.
 - Terrain and scenery exclude every gameplay rectangle, including both expansion farms.
 - A deterministic `Random.new(20261212)` seed keeps the landscape stable between servers.
 
-The world edge sinks over an 80-stud band so the map rolls away instead of ending in a cliff. Terrain blocks use `CastShadow = false` and `CanQuery = false` to keep ~4,000 parts affordable.
+The world edge sinks over a 110-stud band so the map rolls away instead of ending in a cliff. Terrain blocks use `CastShadow = false` and `CanQuery = false` to keep the larger meadow affordable.
 
 ---
 
@@ -558,6 +558,7 @@ src/
       ExplorationConfig.luau       rarities, forage tables, respawns
       FishingConfig.luau           fish, rarity weights, minigame tuning
       TravelConfig.luau            fast-travel destinations and yaw
+      WorldLayout.luau             shared farm/market/shelter anchors and exclusions
       ToolsConfig.luau             three tool lines × three tiers
       LandConfig.luau              expansion zones, costs, plot layouts
       MerchantConfig.luau          Ferryman schedule, demand, rare stock

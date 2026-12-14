@@ -8,6 +8,23 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Expanded valley layout
+
+- Added `shared/Config/WorldLayout.luau` as the single source of truth for the
+  farm, market square, shelter neighbourhood, shared trail, terrain extent, and
+  scattered-scenery exclusions.
+- Baseplate is now **1400x1400** and block terrain reaches **680 studs**. The
+  farm, market, and shelter district stay perfectly flat; outside them the
+  meadow rises gently and keeps climbing with distance from the settlement.
+- Market square moved north to `(0, 0, 180)` on a 96x46 raised plaza with a
+  timber gate, avenue of hedges, benches, planters, and a north workshop apron.
+- Shelter lots moved to a flat **3x4 neighbourhood** at `x = 250`, `z = -142`,
+  with 142-stud spacing, a gate, a sand lane grid, orchard shade, and groves.
+  The farm-to-shelter trail now reaches the district.
+- Added a cherry/birch orchard east of the farm, a wider farm fence with gates,
+  and a market gate sign. The Ferryman boat now berths beside the pier end,
+  with a docked-only **FERRYMAN** sign and a new **Ferry Landing** travel point.
+
 ### Weather lighting
 
 - Trail, market, and pier lamps now follow `night OR rain`, not night alone.
@@ -31,8 +48,6 @@
 - Shelter: each yard gets a **HOMESTEAD** entry gate, stepping stones, mailbox,
   split-log bench, flower box, and corner bushes. Landscaping stays outside the
   build pad so the furniture grid is untouched.
-
-[opencode-trim: superseded write input omitted] (C:\Users\Admin\Documents\Personal-Project-Sandbox\PROJECT_HANDOFF.md, ~245 tokens)
 
 - Grew the reference cliff from an ~82×68-stud base to **124×96 studs** and
   raised the six-tier summit from 49 to **81 studs**, keeping the same stepped

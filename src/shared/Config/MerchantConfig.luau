@@ -9,15 +9,15 @@
 local MerchantConfig = {}
 
 MerchantConfig.DockSeconds = 300
-MerchantConfig.AwaySeconds = 120
-MerchantConfig.InitialDelaySeconds = 60
+MerchantConfig.AwaySeconds = 75
+MerchantConfig.InitialDelaySeconds = 15
 MerchantConfig.ToastOnArrival = true
 
--- End of the coastal pier. Keep the boat beside the deck so the prompt is
--- reachable without stepping into the water.
-MerchantConfig.BoatPosition = Vector3.new(18, 2.4, -226)
-MerchantConfig.NpcPosition = Vector3.new(3, 2.8, -205)
-MerchantConfig.PromptRadius = 16
+-- Alongside the end of the pier. The hull is eight studs wide, so x = 13
+-- leaves a small water gap instead of parking the boat far offshore.
+MerchantConfig.BoatPosition = Vector3.new(13, 0.4, -194)
+MerchantConfig.NpcPosition = Vector3.new(3.2, 3.3, -193)
+MerchantConfig.PromptRadius = 18
 
 MerchantConfig.FeaturedMultiplierMin = 1.5
 MerchantConfig.FeaturedMultiplierMax = 2.0

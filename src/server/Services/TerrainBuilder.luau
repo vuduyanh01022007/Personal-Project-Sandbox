@@ -7,15 +7,20 @@
 -- the flat zones rise gently into the hills, and small detail cubes soften the
 -- seams between them.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local WorldLayout = require(
+	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("WorldLayout")
+)
+
 local TerrainBuilder = {}
 
 type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 
-local EXTENT = 360
-local COARSE_CELL = 16
-local EDGE_SINK = 80
-local TRANSITION_BLEND = 72
-local MIN_VISIBLE_HEIGHT = 0.15
+local EXTENT = WorldLayout.TerrainExtent
+local COARSE_CELL = 20
+local EDGE_SINK = 110
+local TRANSITION_BLEND = 92
+local MIN_VISIBLE_HEIGHT = 0.12
 
 local GRASS_COLORS = {
 	Color3.fromRGB(99, 132, 79),
@@ -88,25 +93,25 @@ local function flatness(x: number, z: number, exclusions: { Rect }): number
 end
 
 local function rawHeight(x: number, z: number): number
-	-- Broad rolling hills, then a finer layer, then a far rim that frames the
-	-- cove like the tree-covered ridges in the reference.
-	local broad = math.noise(x / 155, z / 155, 0.37)
-	local medium = math.noise(x / 62, z / 62, 1.71)
-	local fine = math.noise(x / 27, z / 27, 4.13)
-	-- A small base lift keeps the blended meadow above the baseplate, so the
-	-- coarse layer stays continuous all the way out of a flat gameplay zone.
-	local height = 11.5 + broad * 10 + medium * 5 + fine * 2.5
-	local rim = math.max(math.abs(x), math.abs(z)) / EXTENT
-	-- Far ridges frame the cove, but stay low enough to read as scenery rather
-	-- than a wall behind the market.
-	height += math.max(0, rim - 0.68) * 70
-	return math.clamp(height, 0, 44)
+	-- Soft rolling meadow close to the settlement. The land lifts very gently
+	-- as it moves away from the flat farm, market, and shelter district, then
+	-- gains a little more shape toward the distant tree line. This keeps the
+	-- near fields walkable while the horizon still reads as a valley.
+	local broad = math.noise(x / 230, z / 230, 0.37)
+	local medium = math.noise(x / 105, z / 105, 1.71)
+	local fine = math.noise(x / 46, z / 46, 4.13)
+	local distance = math.sqrt(x * x + z * z)
+	local rise = smoothstep((distance - 150) / 380)
+	local height = 2.1 + broad * 3.8 + medium * 2.2 + fine * 1.2 + rise * 18
+	-- A soft rim frames the cove without turning into a wall.
+	height += math.max(0, distance - 440) / 130 * 12
+	return math.clamp(height, 0, 52)
 end
 
 -- Height used for both the block tops and every piece of scattered scenery.
 local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	local blend = flatness(x, z, exclusions)
-	local height = rawHeight(x, z) * blend + blend * 2.2
+	local height = rawHeight(x, z) * blend + blend * 0.9
 	-- Sink the outer band so the world edge rolls away instead of ending in a
 	-- square cliff. A wide band avoids a wall of giant steps at the rim.
 	local edge = smoothstep((EXTENT - math.max(math.abs(x), math.abs(z))) / EDGE_SINK)
@@ -235,10 +240,10 @@ local function makeBlock(
 end
 
 local function surfaceMaterial(height: number, rng: Random): (Color3, Enum.Material)
-	if height > 26 and rng:NextNumber() < 0.55 then
+	if height > 30 and rng:NextNumber() < 0.58 then
 		return pickColor(ROCK_COLORS, rng), Enum.Material.Rock
 	end
-	if height > 15 and rng:NextNumber() < 0.22 then
+	if height > 20 and rng:NextNumber() < 0.25 then
 		return pickColor(ROCK_COLORS, rng), Enum.Material.Slate
 	end
 	if height > 12 then
@@ -415,9 +420,10 @@ local function buildTransitionRim(parent: Instance, groundY: number, exclusions:
 				if not intersectsExclusion(exclusions, x, z, sizeX * 0.5, sizeZ * 0.5, 0.5) then
 					local height = heightAt(x, z, exclusions)
 					-- Deterministic ramp plus a tiny epsilon keeps overlapping
-					-- steps from sharing a coplanar top.
-					local ramp = (20 - nearest) / 20 * 6
-					local top = groundY + math.max(0.35, ramp, height * 0.5) + rng:NextNumber(0, 0.08)
+					-- steps from sharing a coplanar top. Keep the first step low
+					-- so leaving a gameplay area feels like a gentle slope.
+					local ramp = (20 - nearest) / 20 * 2.4
+					local top = groundY + math.max(0.28, ramp, height * 0.32) + rng:NextNumber(0, 0.08)
 					local depth = math.min(7 + height, 20)
 					local color = pickColor(if height > 8 then HIGHLAND_COLORS else GRASS_COLORS, rng)
 					local part = makeBlock(
@@ -451,10 +457,10 @@ end
 local function buildBoulders(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
 	local count = 0
 	local attempts = 0
-	while count < 46 and attempts < 600 do
+	while count < 90 and attempts < 1200 do
 		attempts += 1
-		local x = rng:NextNumber(-330, 330)
-		local z = rng:NextNumber(-330, 330)
+		local x = rng:NextNumber(-EXTENT + 30, EXTENT - 30)
+		local z = rng:NextNumber(-EXTENT + 30, EXTENT - 30)
 		local height = stackedTopAt(x, z)
 		if height and height > 2 and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
 			local size = rng:NextNumber(4.5, 10.5)

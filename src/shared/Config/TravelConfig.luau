@@ -17,7 +17,7 @@ local Destinations: { Destination } = {
 	{
 		Id = "homestead",
 		DisplayName = "Homestead",
-		Subtitle = "Farm plots, spawn, and the west trail",
+		Subtitle = "Farm plots, spawn, and the market avenue",
 		Icon = "H",
 		AccentColor = Color3.fromRGB(121, 150, 112),
 		Position = Vector3.new(0, 0, 20),
@@ -30,7 +30,7 @@ local Destinations: { Destination } = {
 		Subtitle = "Your yard, comfort furniture, and serenity rest",
 		Icon = "S",
 		AccentColor = Color3.fromRGB(121, 150, 112),
-		Position = Vector3.new(116, 0, 12),
+		Position = Vector3.new(222, 0, 0),
 		Yaw = 180,
 		Order = 2,
 	},
@@ -40,7 +40,7 @@ local Destinations: { Destination } = {
 		Subtitle = "Seed Shop, Selling Stand, and carpentry",
 		Icon = "M",
 		AccentColor = Color3.fromRGB(195, 158, 72),
-		Position = Vector3.new(36, 0, 84),
+		Position = Vector3.new(0, 0, 150),
 		Yaw = 180,
 		Order = 3,
 	},
@@ -63,6 +63,16 @@ local Destinations: { Destination } = {
 		Position = Vector3.new(0, 0, -160),
 		Yaw = 0,
 		Order = 5,
+	},
+	{
+		Id = "ferry",
+		DisplayName = "Ferry Landing",
+		Subtitle = "The Ferryman berths at the pier end when docked",
+		Icon = "F",
+		AccentColor = Color3.fromRGB(195, 158, 72),
+		Position = Vector3.new(0, 0, -188),
+		Yaw = 0,
+		Order = 6,
 	},
 }
 

@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
 local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
+local WorldLayout = require(Config:WaitForChild("WorldLayout"))
 local TreeModels = require(Shared:WaitForChild("Models"):WaitForChild("TreeModels"))
 local TerrainBuilder = require(script.Parent.TerrainBuilder)
 
@@ -16,10 +17,10 @@ local SCENERY_FOLDER = "SaltpineScenery"
 local TRAIL_FOLDER = "SaltpineTrails"
 local TERRAIN_FOLDER = "SaltpineTerrain"
 
--- Layout anchors. Keep these in sync with EconomyService/ShelterService.
-local FARM_EDGE_X = 24
-local SHELTER_TRAIL_END_X = 92
-local MARKET_CENTER = Vector3.new(36, 0, 96)
+-- Layout anchors shared with the market, shelter, and travel systems.
+local FARM_EDGE_X = WorldLayout.FarmEdgeX
+local SHELTER_TRAIL_END_X = WorldLayout.ShelterTrailEndX
+local MARKET_CENTER = WorldLayout.MarketCenter
 
 local BARK = Color3.fromRGB(101, 76, 54)
 local BARK_DARK = Color3.fromRGB(74, 55, 39)
@@ -44,21 +45,11 @@ local FLOWER_COLORS = {
 	Color3.fromRGB(236, 148, 112),
 }
 
--- Regions that must stay clear of scattered scenery.
-type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
+-- Regions that must stay clear of scattered scenery. The shared layout keeps
+-- these rectangles aligned with the flat farm, market square, and shelter grid.
+type Rect = WorldLayout.Rect
 
-local EXCLUSIONS: { Rect } = {
-	{ MinX = -36, MaxX = 36, MinZ = -36, MaxZ = 36 }, -- farm + spawn
-	{ MinX = 0, MaxX = 72, MinZ = 72, MaxZ = 120 }, -- market plaza + vendors
-	{ MinX = 66, MaxX = 380, MinZ = -80, MaxZ = 395 }, -- shelter lanes/buildings (3-wide grid)
-	{ MinX = 14, MaxX = 96, MinZ = -10, MaxZ = 10 }, -- farm -> shelter trail
-	{ MinX = 12, MaxX = 48, MinZ = -10, MaxZ = 90 }, -- farm -> market trail
-	{ MinX = 50, MaxX = 98, MinZ = -10, MaxZ = 90 }, -- shelter -> market trail
-	{ MinX = -256, MaxX = -34, MinZ = -158, MaxZ = 160 }, -- Phase 3 mountain range
-	{ MinX = -500, MaxX = 500, MinZ = -400, MaxZ = -95 }, -- Phase 3 coast + open sea
-	{ MinX = 28, MaxX = 76, MinZ = -100, MaxZ = -56 }, -- Cliffside Terrace farm
-	{ MinX = -84, MaxX = -28, MinZ = -108, MaxZ = -64 }, -- Coastal Orchard farm
-}
+local EXCLUSIONS: { Rect } = WorldLayout.getExclusions()
 
 local CURATED_FLOWER_BEDS: { Vector3 } = {
 	Vector3.new(-32, 0, 0),
@@ -273,11 +264,13 @@ local function buildForkPad(parent: Instance, position: Vector3, groundY: number
 end
 
 local function buildTrails(folder: Folder, groundY: number)
-	-- Market plaza: a raised sand plaza with a slate rim.
+	-- Market square: a wide raised sand plaza with a slate rim. The extra width
+	-- gives the three stalls breathing room and leaves the centre open for a
+	-- proper paved gathering space.
 	makePart(
 		folder,
 		"MarketPlaza",
-		Vector3.new(64, MARKET_PLAZA_HEIGHT, 34),
+		Vector3.new(WorldLayout.MarketWidth, MARKET_PLAZA_HEIGHT, WorldLayout.MarketDepth),
 		CFrame.new(MARKET_CENTER.X, groundY + MARKET_PLAZA_HEIGHT * 0.5, MARKET_CENTER.Z),
 		PATH,
 		Enum.Material.Sand,
@@ -285,24 +278,24 @@ local function buildTrails(folder: Folder, groundY: number)
 		true,
 		true
 	)
-	-- North and side kerbs only; the south edge stays open for the trails.
+	-- North and side kerbs only; the south edge stays open for the avenue.
 	makePart(
 		folder,
 		"MarketKerb",
-		Vector3.new(64.6, 0.6, 0.7),
-		CFrame.new(MARKET_CENTER + Vector3.new(0, groundY + 0.3, 17)),
+		Vector3.new(WorldLayout.MarketWidth + 0.6, 0.6, 0.7),
+		CFrame.new(MARKET_CENTER + Vector3.new(0, groundY + 0.3, WorldLayout.MarketDepth * 0.5)),
 		STONE,
 		Enum.Material.Slate,
 		nil,
 		true,
 		false
 	)
-	for _, offset in { Vector3.new(-32, groundY + 0.3, 0), Vector3.new(32, groundY + 0.3, 0) } do
+	for _, x in { -WorldLayout.MarketWidth * 0.5, WorldLayout.MarketWidth * 0.5 } do
 		makePart(
 			folder,
 			"MarketKerb",
-			Vector3.new(0.7, 0.6, 34),
-			CFrame.new(MARKET_CENTER + offset),
+			Vector3.new(0.7, 0.6, WorldLayout.MarketDepth),
+			CFrame.new(MARKET_CENTER + Vector3.new(x, groundY + 0.3, 0)),
 			STONE,
 			Enum.Material.Slate,
 			nil,
@@ -311,19 +304,59 @@ local function buildTrails(folder: Folder, groundY: number)
 		)
 	end
 
+	-- Add a stone apron at the south entrance so the avenue flows into the
+	-- plaza without a lip, and a lattice of paving strips inside the square.
+	makePart(
+		folder,
+		"MarketApron",
+		Vector3.new(18, MARKET_PLAZA_HEIGHT, 14),
+		CFrame.new(MARKET_CENTER.X, groundY + MARKET_PLAZA_HEIGHT * 0.5, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 7),
+		PATH,
+		Enum.Material.Sand,
+		nil,
+		true,
+		false
+	)
+	for _, offset in { Vector3.new(0, 0, -8), Vector3.new(0, 0, 8) } do
+		makePart(
+			folder,
+			"MarketPaving",
+			Vector3.new(WorldLayout.MarketWidth - 6, 0.06, 4),
+			CFrame.new(MARKET_CENTER + Vector3.new(0, groundY + MARKET_PLAZA_HEIGHT + 0.03, offset.Z)),
+			Color3.fromRGB(214, 196, 160),
+			Enum.Material.Cobblestone,
+			nil,
+			false,
+			false
+		)
+	end
+
 	-- Farm -> shelter (straight east lane).
 	buildTrailSegment(folder, Vector3.new(FARM_EDGE_X, 0, 0), Vector3.new(SHELTER_TRAIL_END_X, 0, 0), TRAIL_WIDTH, groundY, 0.6)
-	-- Farm -> market branches from a fork east of the farm plots. Starting at
-	-- the farm edge would run the lane through the south-east planter frame.
-	buildTrailSegment(folder, Vector3.new(24, 0, 0), Vector3.new(36.8, 0, 84), TRAIL_WIDTH, groundY, 0.6)
-	-- Shelter -> market is one straight run. A bent join left a long wedge of
-	-- grass on the outside of the turn, which read as a broken path.
-	buildTrailSegment(folder, Vector3.new(SHELTER_TRAIL_END_X, 0, 0), Vector3.new(57.2, 0, 84), TRAIL_WIDTH, groundY)
+	-- Farm -> market is a straight, tree-lined avenue north from the farm gate.
+	buildTrailSegment(
+		folder,
+		Vector3.new(0, 0, 24),
+		Vector3.new(0, 0, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 10),
+		TRAIL_WIDTH,
+		groundY,
+		0.6
+	)
 
-	-- Round caps at the fork and pad edge. Angled rectangular segments leave a
-	-- wedge of grass on the outside of a turn; these discs fill it.
+	-- Round caps at the junctions. Angled rectangular segments leave a wedge of
+	-- grass on the outside of a turn; these discs fill it.
+	-- The last leg crosses the flat shelter district to the first lane.
+	buildTrailSegment(
+		folder,
+		Vector3.new(SHELTER_TRAIL_END_X, 0, 0),
+		Vector3.new(WorldLayout.ShelterBaseX, 0, 0),
+		TRAIL_WIDTH,
+		groundY
+	)
+
 	buildTrailLanding(folder, Vector3.new(SHELTER_TRAIL_END_X, 0, 0), groundY)
-	buildForkPad(folder, Vector3.new(24, 0, 0), groundY)
+	buildForkPad(folder, Vector3.new(0, 0, 24), groundY)
+	buildForkPad(folder, Vector3.new(FARM_EDGE_X, 0, 0), groundY)
 end
 
 -- Hanging lamps --------------------------------------------------------
@@ -613,10 +646,11 @@ local function scatterScenery(folder: Folder, groundY: number, surfaceAt: (x: nu
 
 	local attempt = 0
 	local treesPlaced = 0
-	while treesPlaced < EnvironmentConfig.TreeCount and attempt < EnvironmentConfig.TreeCount * 40 do
+	local extent = WorldLayout.TerrainExtent - 20
+	while treesPlaced < EnvironmentConfig.TreeCount and attempt < EnvironmentConfig.TreeCount * 50 do
 		attempt += 1
-		local x = rng:NextNumber(-360, 360)
-		local z = rng:NextNumber(-360, 360)
+		local x = rng:NextNumber(-extent, extent)
+		local z = rng:NextNumber(-extent, extent)
 		if not isBlocked(x, z) then
 			local y = surfaceAt(x, z)
 			-- Keep tall trees off the steep highland rocks; bushes and boulders
@@ -643,10 +677,10 @@ local function scatterScenery(folder: Folder, groundY: number, surfaceAt: (x: nu
 
 	attempt = 0
 	local bushesPlaced = 0
-	while bushesPlaced < EnvironmentConfig.BushCount and attempt < EnvironmentConfig.BushCount * 40 do
+	while bushesPlaced < EnvironmentConfig.BushCount and attempt < EnvironmentConfig.BushCount * 50 do
 		attempt += 1
-		local x = rng:NextNumber(-355, 355)
-		local z = rng:NextNumber(-355, 355)
+		local x = rng:NextNumber(-extent, extent)
+		local z = rng:NextNumber(-extent, extent)
 		if not isBlocked(x, z) then
 			local y = surfaceAt(x, z)
 			if y - groundY <= 30 then
@@ -658,10 +692,10 @@ local function scatterScenery(folder: Folder, groundY: number, surfaceAt: (x: nu
 
 	attempt = 0
 	local flowersPlaced = 0
-	while flowersPlaced < EnvironmentConfig.FlowerCount and attempt < EnvironmentConfig.FlowerCount * 40 do
+	while flowersPlaced < EnvironmentConfig.FlowerCount and attempt < EnvironmentConfig.FlowerCount * 50 do
 		attempt += 1
-		local x = rng:NextNumber(-340, 340)
-		local z = rng:NextNumber(-340, 340)
+		local x = rng:NextNumber(-extent, extent)
+		local z = rng:NextNumber(-extent, extent)
 		if not isBlocked(x, z) then
 			local y = surfaceAt(x, z)
 			if y - groundY <= 18 then
@@ -902,10 +936,386 @@ local function buildFarmyard(parent: Instance, groundY: number)
 	end
 end
 
--- Lamps ----------------------------------------------------------------
--- AtmosphereService owns the clock and weather. EnvironmentService exposes one
--- switch so every registered lamp (scenery, exploration, and future services)
--- turns on for night and rain together.
+-- Settlement polish ---------------------------------------------------
+-- The flat gameplay areas carry the same timber, stone, and planting language
+-- as the procedural meadow, so the valley reads as one designed place.
+
+local function buildGateSign(
+	parent: Instance,
+	position: Vector3,
+	yaw: number,
+	width: number,
+	height: number,
+	title: string,
+	subtitle: string,
+	groundY: number
+)
+	local base = CFrame.new(position.X, groundY, position.Z) * CFrame.Angles(0, yaw, 0)
+	for _, x in { -width * 0.5, width * 0.5 } do
+		makePart(
+			parent,
+			"GatePost",
+			Vector3.new(0.7, height, 0.7),
+			base * CFrame.new(x, height * 0.5, 0),
+			BARK,
+			Enum.Material.Wood,
+			nil,
+			true,
+			true
+		)
+		makePart(
+			parent,
+			"GatePostCap",
+			Vector3.new(1.1, 0.28, 1.1),
+			base * CFrame.new(x, height + 0.1, 0),
+			BARK_DARK,
+			Enum.Material.Wood
+		)
+	end
+
+	makePart(
+		parent,
+		"GateBeam",
+		Vector3.new(width + 1.2, 0.55, 0.7),
+		base * CFrame.new(0, height - 0.4, 0),
+		BARK,
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		true
+	)
+	local board = makePart(
+		parent,
+		"GateBoard",
+		Vector3.new(width - 1.4, 2.5, 0.35),
+		base * CFrame.new(0, height - 2.0, 0),
+		WOOD,
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		true
+	)
+	local panel = makePart(
+		parent,
+		"GatePanel",
+		Vector3.new(width - 2.0, 2.05, 0.08),
+		base * CFrame.new(0, height - 2.0, -0.22),
+		CREAM,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "GateText"
+	surface.Adornee = panel
+	surface.Face = Enum.NormalId.Front
+	surface.LightInfluence = 0
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	surface.CanvasSize = Vector2.new(900, 230)
+	surface.Parent = panel
+
+	local trim = Instance.new("Frame")
+	trim.Size = UDim2.new(1, 0, 0, 10)
+	trim.BackgroundColor3 = SAGE
+	trim.BorderSizePixel = 0
+	trim.Parent = surface
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -44, 0, 120)
+	titleLabel.Position = UDim2.fromOffset(22, 22)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.Text = title
+	titleLabel.TextColor3 = CHARCOAL
+	titleLabel.TextSize = 72
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+	titleLabel.TextYAlignment = Enum.TextYAlignment.Center
+	titleLabel.Parent = surface
+
+	local subtitleLabel = Instance.new("TextLabel")
+	subtitleLabel.Size = UDim2.new(1, -44, 0, 54)
+	subtitleLabel.Position = UDim2.fromOffset(22, 146)
+	subtitleLabel.BackgroundTransparency = 1
+	subtitleLabel.Font = Enum.Font.GothamMedium
+	subtitleLabel.Text = subtitle
+	subtitleLabel.TextColor3 = Color3.fromRGB(84, 96, 74)
+	subtitleLabel.TextSize = 34
+	subtitleLabel.TextXAlignment = Enum.TextXAlignment.Center
+	subtitleLabel.TextYAlignment = Enum.TextYAlignment.Center
+	subtitleLabel.Parent = surface
+end
+
+local function buildFarmFence(parent: Instance, groundY: number, rng: Random)
+	local half = 52
+	local step = 7
+	local placedPosts: { [string]: boolean } = {}
+	local function addPost(point: Vector3)
+		local key = `{math.round(point.X)},{math.round(point.Z)}`
+		if placedPosts[key] then
+			return
+		end
+		placedPosts[key] = true
+		makePart(
+			parent,
+			"FarmFencePost",
+			Vector3.new(0.3, 2.2, 0.3),
+			CFrame.new(point.X, groundY + 1.1, point.Z),
+			BARK,
+			Enum.Material.Wood,
+			nil,
+			true,
+			false
+		)
+	end
+	local function rail(from: Vector3, to: Vector3)
+		local delta = to - from
+		local length = delta.Magnitude
+		if length < 0.5 then
+			return
+		end
+		local mid = from + delta * 0.5
+		local cframe = CFrame.lookAt(
+			Vector3.new(mid.X, groundY + 1.2, mid.Z),
+			Vector3.new(to.X, groundY + 1.2, to.Z)
+		)
+		for _, y in { 0, 0.85 } do
+			makePart(
+				parent,
+				"FarmFenceRail",
+				Vector3.new(0.18, 0.16, length),
+				cframe * CFrame.new(0, y, 0),
+				LIGHT_WOOD,
+				Enum.Material.WoodPlanks,
+				nil,
+				true,
+				false
+			)
+		end
+		local posts = math.max(2, math.floor(length / step) + 1)
+		for index = 0, posts do
+			addPost(from:Lerp(to, index / posts))
+		end
+	end
+
+	-- North and south run wide enough for the avenue gate at x = 0.
+	rail(Vector3.new(-half, 0, -half), Vector3.new(-5, 0, -half))
+	rail(Vector3.new(5, 0, -half), Vector3.new(half, 0, -half))
+	rail(Vector3.new(-half, 0, half), Vector3.new(-5, 0, half))
+	rail(Vector3.new(5, 0, half), Vector3.new(half, 0, half))
+	-- East and west sides, with the shelter lane gate on the east.
+	rail(Vector3.new(-half, 0, -half), Vector3.new(-half, 0, half))
+	rail(Vector3.new(half, 0, -half), Vector3.new(half, 0, -5))
+	rail(Vector3.new(half, 0, 5), Vector3.new(half, 0, half))
+
+	for _, corner in {
+		Vector3.new(-half, 0, -half),
+		Vector3.new(half, 0, -half),
+		Vector3.new(-half, 0, half),
+		Vector3.new(half, 0, half),
+	} do
+		buildFlowerCluster(parent, Vector3.new(corner.X, groundY, corner.Z), rng)
+	end
+end
+
+local function buildBench(parent: Instance, position: Vector3, yaw: number)
+	local base = CFrame.new(position.X, position.Y, position.Z) * CFrame.Angles(0, yaw, 0)
+	makePart(parent, "BenchSeat", Vector3.new(5.2, 0.25, 1.3), base * CFrame.new(0, 1.0, 0), LIGHT_WOOD, Enum.Material.WoodPlanks, nil, true, true)
+	makePart(parent, "BenchBack", Vector3.new(5.2, 1.3, 0.22), base * CFrame.new(0, 1.75, 0.55), WOOD, Enum.Material.WoodPlanks, nil, true, false)
+	for _, x in { -2.1, 2.1 } do
+		makePart(parent, "BenchLeg", Vector3.new(0.28, 1.0, 1.1), base * CFrame.new(x, 0.5, 0), BARK, Enum.Material.Wood, nil, true, false)
+	end
+end
+
+local function buildPlanter(parent: Instance, position: Vector3, rng: Random)
+	local base = CFrame.new(position.X, position.Y, position.Z)
+	makePart(parent, "PlanterBox", Vector3.new(5.2, 1.5, 5.2), base * CFrame.new(0, 0.75, 0), LIGHT_WOOD, Enum.Material.WoodPlanks, nil, true, true)
+	makePart(parent, "PlanterRim", Vector3.new(5.6, 0.22, 5.6), base * CFrame.new(0, 1.55, 0), WOOD, Enum.Material.Wood, nil, true, false)
+	makePart(parent, "PlanterSoil", Vector3.new(4.6, 0.1, 4.6), base * CFrame.new(0, 1.52, 0), Color3.fromRGB(86, 66, 48), Enum.Material.Ground, nil, false, false)
+	for index = 1, 3 do
+		buildFlowerCluster(parent, Vector3.new(position.X + (index - 2) * 1.2, position.Y + 1.5, position.Z + (index % 2) * 1.1), rng)
+	end
+end
+
+local function buildMarketSquare(parent: Instance, groundY: number, rng: Random)
+	local center = MARKET_CENTER
+	for _, x in { -42, 42 } do
+		for _, z in { -18, 18 } do
+			buildPlanter(parent, Vector3.new(center.X + x, groundY + MARKET_PLAZA_HEIGHT, center.Z + z), rng)
+		end
+	end
+	-- Benches frame the south approach instead of standing in front of a stall.
+	buildBench(parent, Vector3.new(center.X - 30, groundY + MARKET_PLAZA_HEIGHT, center.Z + 17), 0)
+	buildBench(parent, Vector3.new(center.X + 30, groundY + MARKET_PLAZA_HEIGHT, center.Z + 17), 0)
+end
+
+local function buildOrchard(
+	parent: Instance,
+	groundY: number,
+	surfaceAt: (x: number, z: number) -> number,
+	rng: Random
+)
+	-- A working orchard east of the farm fills the near meadow with blossom
+	-- and shade, and gives the flat farm a natural visual edge.
+	for row, z in { 44, 64, 84 } do
+		for column, x in { 88, 110, 132, 154 } do
+			local y = surfaceAt(x, z)
+			local slot = (row + column) % 4
+			local kind: TreeModels.TreeKind = if slot == 0
+				then "cherry"
+				elseif slot == 1 then "wide"
+				elseif slot == 2 then "birch"
+				else "cherry"
+			TreeModels.spawn(parent, Vector3.new(x, y, z), rng, kind)
+			if (row + column) % 2 == 0 then
+				buildFlowerCluster(parent, Vector3.new(x + 6, y, z + 6), rng)
+			end
+		end
+	end
+	buildBench(parent, Vector3.new(100, surfaceAt(100, 104), 104), 0)
+	buildBench(parent, Vector3.new(120, surfaceAt(120, 104), 104), 0)
+end
+
+local function buildAvenue(parent: Instance, groundY: number, rng: Random)
+	-- Low hedges and flower pockets line the farm-to-market avenue without
+	-- crowding the eight-stud walking lane.
+	for z = 34, 138, 16 do
+		for _, side in { -1, 1 } do
+			TreeModels.spawn(parent, Vector3.new(side * 12, groundY, z), rng, "bush")
+			if (z / 16) % 2 < 1 then
+				buildFlowerCluster(parent, Vector3.new(side * 16.5, groundY, z + 5), rng)
+			end
+		end
+	end
+end
+
+local function buildShelterEntry(parent: Instance, groundY: number, rng: Random)
+	local x = WorldLayout.ShelterTrailEndX + 4
+	buildGateSign(
+		parent,
+		Vector3.new(x, 0, 0),
+		math.rad(90),
+		20,
+		7.5,
+		"SHELTER LANE",
+		"YOUR COZY YARD",
+		groundY
+	)
+	for _, z in { -13, 13 } do
+		buildPlanter(parent, Vector3.new(x + 2, groundY, z), rng)
+	end
+end
+
+local function buildShelterLanes(parent: Instance, groundY: number)
+	-- A quiet grid of sand walks joins all twelve flat lots, using the gaps
+	-- between pads so nobody's yard is crossed.
+	local layout = WorldLayout
+	local left = layout.ShelterBaseX - 12
+	local right = layout.ShelterBaseX
+		+ (layout.ShelterColumns - 1) * layout.ShelterSpacing
+		+ 12
+	for row = 0, layout.ShelterRows - 1 do
+		local z = layout.ShelterStartZ + (row + 0.5) * layout.ShelterSpacing
+		if row < layout.ShelterRows - 1 then
+			makePart(
+				parent,
+				"ShelterLane",
+				Vector3.new(right - left, 0.1, 5),
+				CFrame.new((left + right) * 0.5, groundY + 0.06, z),
+				PATH,
+				Enum.Material.Sand,
+				nil,
+				false,
+				false
+			)
+		end
+	end
+	local top = layout.ShelterStartZ - layout.ShelterSpacing * 0.5
+	local bottom = layout.ShelterStartZ + (layout.ShelterRows - 1) * layout.ShelterSpacing
+	for column = 0, layout.ShelterColumns - 2 do
+		local x = layout.ShelterBaseX + (column + 0.5) * layout.ShelterSpacing
+		makePart(
+			parent,
+			"ShelterLane",
+			Vector3.new(5, 0.1, bottom - top),
+			CFrame.new(x, groundY + 0.06, (top + bottom) * 0.5),
+			PATH,
+			Enum.Material.Sand,
+			nil,
+			false,
+			false
+		)
+	end
+end
+
+local function buildShelterGroves(parent: Instance, groundY: number, rng: Random)
+	-- The neighbourhood stays flat and open, but it is not bare lawn. Mixed
+	-- groves sit at lot corners and along the outer edge, clear of yards.
+	local layout = WorldLayout
+	local placed: { [string]: boolean } = {}
+	local cornerOffsets = { -70, 70 }
+	local outerX = {
+		layout.ShelterBaseX - layout.ShelterSpacing * 0.5,
+		layout.ShelterBaseX
+			+ (layout.ShelterColumns - 1) * layout.ShelterSpacing
+			+ layout.ShelterSpacing * 0.5,
+	}
+	for row = 0, layout.ShelterRows - 1 do
+		local rowZ = layout.ShelterStartZ + row * layout.ShelterSpacing
+		for column = 0, layout.ShelterColumns - 1 do
+			local columnX = layout.ShelterBaseX + column * layout.ShelterSpacing
+			for _, dx in cornerOffsets do
+				for _, dz in cornerOffsets do
+					local x = columnX + dx
+					local z = rowZ + dz
+					local key = `{math.round(x / 6)},{math.round(z / 6)}`
+					if not placed[key] and not (x < 212 and math.abs(z) < 22) then
+						placed[key] = true
+						TreeModels.spawnMixed(parent, Vector3.new(x, groundY, z), rng, "meadow")
+						if rng:NextNumber() < 0.45 then
+							buildFlowerCluster(parent, Vector3.new(x + 4, groundY, z - 4), rng)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for _, x in outerX do
+		for z = layout.ShelterStartZ - 60, layout.ShelterStartZ + (layout.ShelterRows - 1) * layout.ShelterSpacing + 60, 26 do
+			local key = `{math.round(x / 6)},{math.round(z / 6)}`
+			if not placed[key] then
+				placed[key] = true
+				TreeModels.spawn(parent, Vector3.new(x, groundY, z), rng, "pine")
+			end
+		end
+	end
+end
+
+local function buildShelterGardens(parent: Instance, groundY: number, rng: Random)
+	-- Flower pockets fill the gaps between the build pads so the district
+	-- reads as a garden neighbourhood rather than a grid of empty lawns.
+	local layout = WorldLayout
+	for _, x in {
+		layout.ShelterBaseX + layout.ShelterSpacing * 0.5,
+		layout.ShelterBaseX + layout.ShelterSpacing * 1.5,
+	} do
+		for row = 0, layout.ShelterRows - 1 do
+			local z = layout.ShelterStartZ + row * layout.ShelterSpacing
+			buildFlowerCluster(parent, Vector3.new(x, groundY, z - 24), rng)
+			buildFlowerCluster(parent, Vector3.new(x, groundY, z + 24), rng)
+		end
+	end
+	for row = 0, layout.ShelterRows - 2 do
+		local z = layout.ShelterStartZ + (row + 0.5) * layout.ShelterSpacing
+		for column = 0, layout.ShelterColumns - 1 do
+			local x = layout.ShelterBaseX + column * layout.ShelterSpacing
+			buildFlowerCluster(parent, Vector3.new(x - 24, groundY, z), rng)
+			buildFlowerCluster(parent, Vector3.new(x + 24, groundY, z), rng)
+		end
+	end
+end
 
 function EnvironmentService.setLampsActive(isOn: boolean, intensity: number?)
 	local scale = math.clamp(intensity or 1, 0, 1)
@@ -946,6 +1356,24 @@ function EnvironmentService.init()
 
 	buildTrails(trailFolder, groundY)
 	buildFarmyard(scenery, groundY)
+	local decorRng = Random.new(20261224)
+	buildFarmFence(scenery, groundY, decorRng)
+	buildMarketSquare(scenery, groundY, decorRng)
+	buildGateSign(
+		scenery,
+		Vector3.new(MARKET_CENTER.X, 0, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 10),
+		0,
+		26,
+		8,
+		"SALT PINE MARKET",
+		"SEED SHOP / SELLING STAND / CARPENTRY",
+		groundY
+	)
+	buildAvenue(scenery, groundY, decorRng)
+	buildShelterEntry(scenery, groundY, decorRng)
+	buildShelterLanes(scenery, groundY)
+	buildShelterGroves(scenery, groundY, decorRng)
+	buildShelterGardens(scenery, groundY, decorRng)
 	local plaza = trailFolder:FindFirstChild("MarketPlaza")
 	if plaza and plaza:IsA("BasePart") then
 		print(
@@ -961,36 +1389,29 @@ function EnvironmentService.init()
 		scenery,
 		Vector3.new(FARM_EDGE_X, 0, 0),
 		Vector3.new(SHELTER_TRAIL_END_X, 0, 0),
-		{ 0.45, 0.8 },
+		{ 0.18, 0.42, 0.68, 0.9 },
 		6,
 		groundY
 	)
 	buildLampRow(
 		scenery,
-		Vector3.new(24, 0, 0),
-		Vector3.new(36.8, 0, 84),
-		{ 0.14, 0.48, 0.8 },
+		Vector3.new(0, 0, 24),
+		Vector3.new(0, 0, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 10),
+		{ 0.14, 0.38, 0.62, 0.86 },
 		7,
 		groundY
 	)
-	buildLampRow(
-		scenery,
-		Vector3.new(SHELTER_TRAIL_END_X, 0, 0),
-		Vector3.new(57.2, 0, 84),
-		{ 0.24, 0.58, 0.84 },
-		6,
-		groundY
-	)
 
-	-- Market plaza: three tall lamps aimed inward at the stalls.
-	buildHangingLamp(scenery, Vector3.new(12, 0.5, 82), Vector3.new(24, 0, 14), groundY)
-	buildHangingLamp(scenery, Vector3.new(60, 0.5, 82), Vector3.new(-24, 0, 14), groundY)
-	buildHangingLamp(scenery, Vector3.new(36, 0.5, 110), Vector3.new(0, 0, -14), groundY)
+	-- Market square: tall lamps aimed inward at the stalls.
+	buildHangingLamp(scenery, Vector3.new(-34, 0.5, 160), Vector3.new(18, 0, 10), groundY)
+	buildHangingLamp(scenery, Vector3.new(34, 0.5, 160), Vector3.new(-18, 0, 10), groundY)
+	buildHangingLamp(scenery, Vector3.new(0, 0, 200), Vector3.new(0, 0, -18), groundY)
 
 	local terrain = ensureFolder(TERRAIN_FOLDER)
 	clearFolder(terrain)
 	local _, surfaceAt = TerrainBuilder.build(terrain, groundY, EXCLUSIONS)
 
+	buildOrchard(scenery, groundY, surfaceAt, decorRng)
 	scatterScenery(scenery, groundY, surfaceAt)
 
 	local solidScenery = 0

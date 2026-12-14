@@ -12,6 +12,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
+local WorldLayout = require(Config:WaitForChild("WorldLayout"))
 local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
 
@@ -20,9 +21,9 @@ local InventoryService = require(script.Parent.InventoryService)
 
 local ToolService = {}
 
--- Set back from the three market stalls so the bench and its prompt never sit
--- inside the Selling Stand or the carpentry counter.
-local WORKSHOP_POSITION = Vector3.new(48, 0, 108)
+-- On the north apron of the market square, behind the stalls, so the bench and
+-- its prompt never sit inside a counter or a planter.
+local WORKSHOP_POSITION = WorldLayout.WorkshopPosition
 local workshopSpawned = false
 
 type Stats = {

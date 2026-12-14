@@ -14,6 +14,7 @@ local Models = Shared:WaitForChild("Models")
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 local VendorModels = require(Models:WaitForChild("VendorModels"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
+local WorldLayout = require(Config:WaitForChild("WorldLayout"))
 
 local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
@@ -40,9 +41,11 @@ local STAND_BUILD_VERSION = 4
 -- Interaction points for the server-side distance checks. The panels still
 -- open from the stands' ProximityPrompts; these stop a remote spoofer from
 -- buying or selling from across the map.
-local SEED_SHOP_POSITION = Vector3.new(12, 0, 96)
-local SELL_STAND_POSITION = Vector3.new(36, 0, 96)
-local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
+local stallX = WorldLayout.MarketStallX
+local stallZ = WorldLayout.MarketStallZ
+local SEED_SHOP_POSITION = Vector3.new(stallX[1], 0, stallZ)
+local SELL_STAND_POSITION = Vector3.new(stallX[2], 0, stallZ)
+local CARPENTRY_POSITION = Vector3.new(stallX[3], 0, stallZ)
 local STAND_INTERACT_RADIUS = 20
 
 type StandSpec = {
@@ -906,7 +909,7 @@ function EconomyService.init()
 
 	ensureStand({
 		Name = "SeedShopStand",
-		Position = Vector3.new(12, 0, 96),
+		Position = Vector3.new(stallX[1], 0, stallZ),
 		Title = "SEED SHOP",
 		Subtitle = "Seeds & Starts",
 		VendorName = "Moss",
@@ -917,7 +920,7 @@ function EconomyService.init()
 
 	ensureStand({
 		Name = "SellStand",
-		Position = Vector3.new(36, 0, 96),
+		Position = Vector3.new(stallX[2], 0, stallZ),
 		Title = "SELLING STAND",
 		Subtitle = "Fresh Harvests",
 		VendorName = "Fern",
@@ -934,8 +937,8 @@ function EconomyService.init()
 		AvatarUserId = SHOPKEEPER_AVATAR_USER_ID,
 		DisplayName = "Moss",
 		Role = "Seed Keeper",
-		Position = Vector3.new(12, 0, 99.8),
-		FaceTowards = Vector3.new(12, 0, 0),
+		Position = Vector3.new(stallX[1], 0, stallZ + 3.8),
+		FaceTowards = Vector3.new(stallX[1], 0, 0),
 		Accent = SAGE,
 	}
 	local sellerSpec: VendorSpec = {
@@ -943,8 +946,8 @@ function EconomyService.init()
 		AvatarUserId = SELLER_AVATAR_USER_ID,
 		DisplayName = "Fern",
 		Role = "Cove Seller",
-		Position = Vector3.new(36, 0, 99.8),
-		FaceTowards = Vector3.new(36, 0, 0),
+		Position = Vector3.new(stallX[2], 0, stallZ + 3.8),
+		FaceTowards = Vector3.new(stallX[2], 0, 0),
 		Accent = GOLD,
 	}
 

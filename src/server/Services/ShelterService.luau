@@ -13,6 +13,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local Models = Shared:WaitForChild("Models")
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local WorldLayout = require(Config:WaitForChild("WorldLayout"))
 local VendorModels = require(Models:WaitForChild("VendorModels"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local Utils = Shared:WaitForChild("Utils")
@@ -36,14 +37,15 @@ type ZoneRuntime = {
 	Items: { [string]: Model },
 }
 
-local BASE_X = 126
-local LANE_SPACING = 84
-local MAX_SHELTER_LANES = 15
-local ZONE_Z = 0
-local CARPENTRY_POSITION = Vector3.new(60, 0, 96)
+local MAX_SHELTER_LANES = WorldLayout.maxShelterLanes()
+local CARPENTRY_POSITION = Vector3.new(WorldLayout.MarketStallX[3], 0, WorldLayout.MarketStallZ)
 local CARPENTRY_VENDOR_USER_ID = 156
 local CARPENTRY_VENDOR_ROLE = "Carpenter"
-local CARPENTRY_VENDOR_POSITION = Vector3.new(60, 0, 99.8)
+local CARPENTRY_VENDOR_POSITION = Vector3.new(
+	WorldLayout.MarketStallX[3],
+	0,
+	WorldLayout.MarketStallZ + 3.8
+)
 
 local zonesByUserId: { [number]: ZoneRuntime } = {}
 local laneByUserId: { [number]: number } = {}
@@ -438,6 +440,8 @@ local function allocateLane(userId: number): number
 		used[lane] = true
 	end
 	local lane = 0
+	-- All twelve lots sharing one neighbourhood: fall back to lane 0 only if
+	-- the server is somehow full, and keep the build off another player's pad.
 	while used[lane] and lane < MAX_SHELTER_LANES - 1 do
 		lane += 1
 	end
@@ -463,15 +467,9 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 
 	local lane = allocateLane(player.UserId)
 	local tierDef = getTierDef(data.Shelter.Tier)
-	-- Wrap the lanes into a 3-wide grid so shelters stay on the baseplate
-	-- instead of marching east forever (lane 2 used to sit at x=300).
-	local column = lane % 3
-	local row = lane // 3
-	local position = Vector3.new(
-		BASE_X + column * LANE_SPACING,
-		0,
-		ZONE_Z + row * LANE_SPACING
-	)
+	-- Lanes wrap into a 3-wide neighbourhood of nine flat lots. The shared
+	-- layout keeps this grid, the terrain exclusion, and the trail in sync.
+	local position = WorldLayout.shelterLanePosition(lane)
 	local zoneModel, pad, furnitureFolder = ShelterBuilder.buildZone(tierDef, position, player.UserId)
 	zoneModel.Parent = folder
 
@@ -752,7 +750,7 @@ end
 local function ensureCarpentryVendor()
 	local existing = Workspace:FindFirstChild("CarpentryVendor")
 	if existing then
-		if existing:IsA("Model") and existing:GetAttribute("VendorVersion") == 3 then
+		if existing:IsA("Model") and existing:GetAttribute("VendorVersion") == 4 then
 			-- Older saved vendors may still have the stock Roblox nameplate on
 			-- top of our custom board. Keep the custom board as the only name.
 			local humanoid = existing:FindFirstChildOfClass("Humanoid")
@@ -820,7 +818,7 @@ local function ensureCarpentryVendor()
 
 		model.Name = "CarpentryVendor"
 		model:SetAttribute("VendorRole", CARPENTRY_VENDOR_ROLE)
-		model:SetAttribute("VendorVersion", 3)
+		model:SetAttribute("VendorVersion", 4)
 		-- Keep the physical CARPENTRY board as the only vendor label.
 		local staleNameplate = model:FindFirstChild("VendorNameplate", true)
 		if staleNameplate then
