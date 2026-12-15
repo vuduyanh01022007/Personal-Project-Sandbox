@@ -24,7 +24,7 @@ local JournalService = require(script.Parent.JournalService)
 local EnvironmentService = require(script.Parent.EnvironmentService)
 local OnboardingService = require(script.Parent.OnboardingService)
 local ZONE_FOLDER = "ExplorationZones"
-local ZONE_VERSION = 1
+local ZONE_VERSION = 2
 local FORAGE_DISTANCE = 16
 
 type NodeRuntime = {
@@ -293,11 +293,13 @@ local function buildSignpost(parent: Instance, x: number, z: number, title: stri
 	local gy = groundYAt(x, z, false)
 	local base = CFrame.new(x, gy, z) * CFrame.Angles(0, math.rad(yaw), 0)
 
+	-- Tall post so the board (centre 7.9, bottom 7.05 over the ground)
+	-- clears a player's head instead of hanging at forehead height.
 	makePart(
 		parent,
 		"SignPost",
-		Vector3.new(0.4, 4.2, 0.4),
-		base * CFrame.new(0, 2.1, 0),
+		Vector3.new(0.4, 9.4, 0.4),
+		base * CFrame.new(0, 4.7, 0),
 		Color3.fromRGB(122, 91, 62),
 		Enum.Material.Wood,
 		nil,
@@ -307,8 +309,8 @@ local function buildSignpost(parent: Instance, x: number, z: number, title: stri
 	makePart(
 		parent,
 		"SignBoard",
-		Vector3.new(4.4, 1.4, 0.3),
-		base * CFrame.new(0, 4.3, 0),
+		Vector3.new(5.2, 1.7, 0.3),
+		base * CFrame.new(0, 7.9, 0),
 		Color3.fromRGB(156, 119, 84),
 		Enum.Material.WoodPlanks,
 		nil,
@@ -316,42 +318,48 @@ local function buildSignpost(parent: Instance, x: number, z: number, title: stri
 		false
 	)
 
-	-- Cream lettering panel sunk into the timber board. The board's Front face
-	-- is -Z, so the panel sits just proud of the board on that side.
-	local panel = makePart(
-		parent,
-		"SignPanel",
-		Vector3.new(4.05, 1.06, 0.08),
-		base * CFrame.new(0, 4.3, -0.19),
-		Color3.fromRGB(247, 241, 228),
-		Enum.Material.SmoothPlastic,
-		nil,
-		false,
-		false
-	)
+	-- Cream lettering panels on both board faces. The board's Front face is
+	-- local -Z (the yaw direction, toward the approach), so the primary
+	-- panel sits just proud of that side; the back panel carries the same
+	-- text for the walk back out of the pass.
+	local function addSignFace(offsetZ: number, face: Enum.NormalId, panelName: string, guiName: string)
+		local panel = makePart(
+			parent,
+			panelName,
+			Vector3.new(4.8, 1.35, 0.08),
+			base * CFrame.new(0, 7.9, offsetZ),
+			Color3.fromRGB(247, 241, 228),
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		)
 
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "SignText"
-	surface.Adornee = panel
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(760, 200)
-	surface.Parent = panel
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = guiName
+		surface.Adornee = panel
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(840, 240)
+		surface.Parent = panel
 
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -64, 1, -28)
-	label.Position = UDim2.fromOffset(32, 14)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.Text = title
-	label.TextColor3 = Color3.fromRGB(58, 56, 50)
-	label.TextSize = 78
-	label.TextScaled = false
-	label.TextWrapped = false
-	label.TextXAlignment = Enum.TextXAlignment.Center
-	label.TextYAlignment = Enum.TextYAlignment.Center
-	label.Parent = surface
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -64, 1, -28)
+		label.Position = UDim2.fromOffset(32, 14)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBold
+		label.Text = title
+		label.TextColor3 = Color3.fromRGB(58, 56, 50)
+		label.TextSize = 92
+		label.TextScaled = false
+		label.TextWrapped = false
+		label.TextXAlignment = Enum.TextXAlignment.Center
+		label.TextYAlignment = Enum.TextYAlignment.Center
+		label.Parent = surface
+	end
+	addSignFace(-0.20, Enum.NormalId.Front, "SignPanel", "SignText")
+	addSignFace(0.20, Enum.NormalId.Back, "SignPanelBack", "SignTextBack")
 end
 
 local _ROCK_FORMATIONS = {
@@ -1695,8 +1703,11 @@ local function buildReferenceCliff(folder: Folder)
 	decoratePeak(folder, eastPeak, stoneRng)
 	decoratePeak(folder, southEastPeak, stoneRng)
 
-	buildSignpost(folder, -108, -34, "MOUNTAIN PASS", 90)
-	buildSignpost(folder, -158, -66, "SOUTH CRAG", 0)
+	-- MOUNTAIN PASS faces southeast (yaw -135) squarely toward the incoming
+	-- path from (-96,-15); SOUTH CRAG faces +Z (yaw 180) toward the
+	-- player coming down the (-160,-55) -> (-158,-70) spur toward it.
+	buildSignpost(folder, -108, -34, "MOUNTAIN PASS", -135)
+	buildSignpost(folder, -158, -66, "SOUTH CRAG", 180)
 
 	buildBaseScatter(folder, baseY, stoneRng)
 	plantReferenceTrees(folder, tiers, baseY, stoneRng)

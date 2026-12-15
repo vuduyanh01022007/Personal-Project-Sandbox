@@ -7,7 +7,7 @@ the items below are the interactive Studio and live-server pass.
 
 ## A. Settings, Admin Pass, and persistence
 
-- [ ] Open **Settings** from the HUD menu. Toggle **Music**, **Ambience & SFX**,
+- [ ] Open **Settings** from the Phone menu. Toggle **Music**, **Ambience & SFX**,
       **Weather Effects**, **Ocean Waves**, and **First Person**; each takes
       effect immediately and survives a rejoin.
 - [ ] Drag the **Music**, **Ambience**, and **SFX** sliders. Local volume follows
@@ -49,9 +49,9 @@ the items below are the interactive Studio and live-server pass.
 - [ ] While the Ferryman is docked, the amber HUD pill shows
       `Ferryman Docked • mm:ss  [Go]`; clicking it travels to the Ferry Landing.
       It hides when docked time expires and the countdown matches the modal.
-- [ ] Mature crops show a sage **Ready** badge on the Travel HUD button and a
-      matching `n Ready` pill beside **Homestead** in the Travel modal. Badges
-      clear when no plots are mature.
+- [ ] Mature crops show on the top-right **TRAVEL [T] · n Ready** HUD pill,
+      the Phone Travel app subtitle, and a matching `n Ready` pill beside
+      **Homestead** in the Travel modal. Badges clear when no plots are mature.
 - [ ] Stand within 10 studs of an occupied plot outside Build Mode/modal: the
       inspection card shows crop name, violet **Mutated 2.5×** pill when
       mutated, `Ready to Harvest!` or `Growing • MM:SS`, and watered/needs-water
@@ -93,24 +93,38 @@ the items below are the interactive Studio and live-server pass.
       Back.Out scale pop-in and up to ~24–30 nearby crops/wildflowers sway
       gently. Switching to Lite stops pop-ins/sway and restores any in-progress
       scale.
-- [ ] Modal open/close tween (`UIScale` 0.94→1.0 Quint.Out + backdrop fade) does
-      not double-scale or fight responsive resize; buttons have hover/press
+- [ ] Modal open/close motion (scale + slight vertical settle, backdrop fade,
+      Phone stronger 0.88/+22px Back Out open and 0.18s Quint In close) does
+      not double-scale or fight responsive resize; rapid open/close/app switches
+      do not strand a panel or leave input blocked; buttons have hover/press
       scale and click cues.
 
 ## F. Controls & Guide and onboarding
 
-- [ ] `H` or the **?** button opens **Controls & Guide** with all keybinds and
-      tips; on touch devices the prompts switch to touch instructions. `H`,
-      `Esc`, `X`, or clicking outside closes it.
-- [ ] The **Starter Checklist** shows `n/5` with the five steps and rewards
-      (25 / 30 / 40 / 40 / 65 Coins). Watering marks `first_sprouts`, selling at
-      the stand marks `market_visit`, placing furniture marks `make_it_home`,
-      foraging/fishing marks `explore_the_cove`, and reaching Serenity Tier 1+
-      marks `find_serenity`.
+- [ ] `H`, the **?** button, or the Phone Guide app opens **Controls & Guide**
+      with all keybinds and tips; on touch devices the prompts switch to touch
+      instructions. `H`, `Esc`, `X`, or clicking outside closes it.
+- [ ] The **Achievements** app (Phone → Achievements; never shown automatically
+      as a HUD card) shows the Starter Checklist `n/5` with the five steps and
+      rewards (25 / 30 / 40 / 40 / 65 Coins). Watering marks `first_sprouts`,
+      selling at the stand marks `market_visit`, placing furniture marks
+      `make_it_home`, foraging/fishing marks `explore_the_cove`, and reaching
+      Serenity Tier 1+ marks `find_serenity`.
 - [ ] **Claim** awards coins exactly once, updates state via `OnboardingSync`,
       and cannot be claimed before completion or twice (including after rejoin).
-- [ ] Dismissing hides the card and persists; collapse/expand works; the card
-      does not overlap the menu dropdown.
+- [ ] **Dismiss starter goals** persists the Dismissed state and changes the
+      chip label; the checklist stays viewable only when the Achievements app
+      is explicitly opened again, and never covers the HUD.
+- [ ] **Phone menu:** MENU opens a centered portrait scrollable Phone; all ten
+      apps open the right panels/actions; MENU stays labelled `MENU`; Esc/X,
+      backdrop, and the panel X close smoothly; app switches crossfade; rapid
+      tapping does not leave a panel or backdrop stuck.
+- [ ] **Phone Build action:** tapping Build closes the Phone completely, enters
+      Build Mode once (build bar, DONE [B], satchel hidden), never opens
+      Achievements, and does not let the same touch/tap place/exit furniture or
+      kick the player out of Build Mode. MENU afterwards reopens the Phone.
+- [ ] **Phone Camera action:** closes the Phone, toggles first/third person
+      once, and leaves no lingering modal input block.
 
 ## G. Held-harvest cosmetic fix
 
@@ -158,3 +172,34 @@ and API access on):
 - [ ] Corrupt/malformed new fields (bad volume numbers, unknown graphics
       value, unknown locked item/onboarding step ids) sanitize to safe defaults
       without resetting the profile.
+
+## J. Post-Phase 6 polish pass (recording fixes)
+
+- [ ] **Terrain:** walk the hills around the valley from several angles; the
+      ground reads as one continuous tiled surface with no layered slabs,
+      overlapping rims, or z-fighting. Flat districts (farm, market, lanes,
+      shelter pads, mountain, coast) remain flush and walkable.
+- [ ] **Farm vs Homestead travel:** the Travel list shows **Farm** and
+      **Homestead** (no separate Shelter destination). Farm lands at the shared
+      farmyard; Homestead lands on the open path just outside your own gate,
+      facing through the gate at the yard and shelter, clear of gate posts,
+      entry stones, bench, flower box, mailbox, and lantern. Visiting a
+      neighbour's homestead and returning home use the same outside-gate
+      approach and fade.
+- [ ] **Teleport fades:** fast travel, visits, host-leave returns, and respawns
+      play the deep-pine full-screen fade: fade out (~0.22s) with the
+      `Traveling to <place>...` label, brief hold, fade in (~0.32s), then the
+      screen hides and never blocks clicks. Rapid/repeated travel requests do
+      not leave the screen dark or stuck; camera still faces `ArrivalYaw`.
+- [ ] **Signboards:** walk up to every sign — SHELTER LANE, SALT PINE MARKET,
+      yard HOMESTEAD gates, SALT PINE FARM, CARPENTRY, all market stalls, both
+      expansion deeds, all four exploration signposts, and the Ferryman sign.
+      Every board clears a standing avatar's head (gates/high boards well
+      above), text is legible from the approach path, gates/signposts/deeds/
+      stalls read from both sides, and no board clips its posts/beam or pier.
+- [ ] **Bought shop lights:** place/light a Cozy Campfire and a Warm Paper
+      Lantern at night; both cast clearly visible warm pools over the yard
+      (campfire brighter and wider than lantern). Snuffing turns the light and
+      flame off; relighting and rejoining keep the saved lit state.
+- [ ] **Shop light performance:** several lit campfires/lanterns in one yard
+      stay smooth, especially on Graphics Quality Lite.

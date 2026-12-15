@@ -546,48 +546,58 @@ local function addYardDecor(model: Model, position: Vector3, groundY: number, ha
 		)
 	end
 
+	-- Gate held high so the board (centre 7.55, bottom 6.8 over the ground)
+	-- clears a tall avatar passing underneath, with the Front face (-Z)
+	-- toward the southern arrival approach; the Back face repeats the text
+	-- for leaving the yard, since players pass through both ways. The beam
+	-- (bottom 8.46) clears the board's top (8.3) instead of crossing it.
 	local gateZ = frontZ - 5.2
 	for _, x in { -3.6, 3.6 } do
 		makePart(
 			model,
 			"GatePost",
-			Vector3.new(0.4, 4.6, 0.4),
-			CFrame.new(position.X + x, groundY + 2.3, gateZ),
+			Vector3.new(0.4, 9.0, 0.4),
+			CFrame.new(position.X + x, groundY + 4.5, gateZ),
 			WOOD,
 			Enum.Material.WoodPlanks,
 			true
 		)
 	end
-	makePart(model, "GateBeam", Vector3.new(8.0, 0.38, 0.38), CFrame.new(position.X, groundY + 4.55, gateZ), DARK_WOOD, Enum.Material.WoodPlanks, true)
+	makePart(model, "GateBeam", Vector3.new(8.0, 0.38, 0.38), CFrame.new(position.X, groundY + 8.65, gateZ), DARK_WOOD, Enum.Material.WoodPlanks, true)
 
 	local board = makePart(
 		model,
 		"HomesteadBoard",
-		Vector3.new(5.2, 1.0, 0.22),
-		CFrame.new(position.X, groundY + 4.05, gateZ - 0.1),
+		Vector3.new(6.8, 1.5, 0.22),
+		CFrame.new(position.X, groundY + 7.55, gateZ - 0.1),
 		CREAM,
 		Enum.Material.SmoothPlastic,
 		false
 	)
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "HomesteadText"
-	surface.Adornee = board
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(520, 100)
-	surface.Parent = board
+	for _, faceInfo in {
+		{ Face = Enum.NormalId.Front, Name = "HomesteadText" },
+		{ Face = Enum.NormalId.Back, Name = "HomesteadTextBack" },
+	} do
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = faceInfo.Name
+		surface.Adornee = board
+		surface.Face = faceInfo.Face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(680, 150)
+		surface.Parent = board
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.fromScale(1, 1)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.Text = "HOMESTEAD"
-	title.TextColor3 = CHARCOAL
-	title.TextSize = 52
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.TextYAlignment = Enum.TextYAlignment.Center
-	title.Parent = surface
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.fromScale(1, 1)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = "HOMESTEAD"
+		title.TextColor3 = CHARCOAL
+		title.TextSize = 52
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextYAlignment = Enum.TextYAlignment.Center
+		title.Parent = surface
+	end
 
 	addYardBush(model, position.X - halfX - 3.0, position.Z - halfZ - 3.0, groundY, 1.0)
 	addYardBush(model, position.X + halfX + 3.0, position.Z - halfZ - 3.0, groundY, 0.9)
@@ -762,7 +772,7 @@ local function addCarpentryDecor(model: Model, base: Vector3)
 	-- Chalkboard on the left, matching the market stalls.
 	local board = makePart(model, "CarpentryBoard", Vector3.new(2.4, 1.6, 0.18), CFrame.new(base + Vector3.new(-5.6, 2.1, -2.2)), Color3.fromRGB(64, 72, 62), Enum.Material.SmoothPlastic, false)
 	for _, x in { -0.8, 0.8 } do
-		makePart(model, "CarpentryBoardLeg", Vector3.new(0.16, 2.1, 0.16), CFrame.new(base + Vector3.new(-5.6 + x, 1.05, -2.28)), LIGHT_WOOD, Enum.Material.Wood, true)
+		makePart(model, "CarpentryBoardLeg", Vector3.new(0.16, 2.1, 0.16), CFrame.new(base + Vector3.new(-5.6 + x, 1.05, -2.12)), LIGHT_WOOD, Enum.Material.Wood, true)
 	end
 
 	local surface = Instance.new("SurfaceGui")
@@ -825,8 +835,8 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 		makePart(
 			model,
 			"Post",
-			Vector3.new(0.35, 5.6, 0.35),
-			CFrame.new(base + Vector3.new(x, 2.8, 1.1)),
+			Vector3.new(0.35, 9.4, 0.35),
+			CFrame.new(base + Vector3.new(x, 4.7, 1.1)),
 			LIGHT_WOOD,
 			Enum.Material.Wood
 		)
@@ -842,61 +852,69 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 		)
 	end
 
+	-- Sign board meets both posts and sits high (centre 8.4, bottom 7.45)
+	-- above the awning and heads, Front (-Z) toward the market/farm
+	-- approach, with a back panel repeating the text behind the stall.
 	makePart(
 		model,
 		"SignBoard",
-		Vector3.new(6.7, 1.55, 0.4),
-		CFrame.new(base + Vector3.new(0, 6.8, 1.1)),
+		Vector3.new(8.4, 1.9, 0.4),
+		CFrame.new(base + Vector3.new(0, 8.4, 1.1)),
 		DARK_WOOD,
 		Enum.Material.WoodPlanks
 	)
-	local panel = makePart(
-		model,
-		"SignPanel",
-		Vector3.new(6.15, 1.1, 0.08),
-		CFrame.new(base + Vector3.new(0, 6.8, 0.86)),
-		CREAM,
-		Enum.Material.SmoothPlastic
-	)
 
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "SignText"
-	surface.Adornee = panel
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(800, 143)
-	surface.Parent = panel
+	local function addCarpentryFace(offsetZ: number, face: Enum.NormalId, panelName: string, guiName: string)
+		local panel = makePart(
+			model,
+			panelName,
+			Vector3.new(7.8, 1.45, 0.08),
+			CFrame.new(base + Vector3.new(0, 8.4, offsetZ)),
+			CREAM,
+			Enum.Material.SmoothPlastic
+		)
 
-	local trim = Instance.new("Frame")
-	trim.Size = UDim2.new(1, 0, 0, 8)
-	trim.BackgroundColor3 = SAGE
-	trim.BorderSizePixel = 0
-	trim.Parent = surface
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = guiName
+		surface.Adornee = panel
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(860, 160)
+		surface.Parent = panel
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -40, 0, 68)
-	title.Position = UDim2.fromOffset(20, 18)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.Text = "CARPENTRY"
-	title.TextColor3 = CHARCOAL
-	title.TextSize = 62
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.TextYAlignment = Enum.TextYAlignment.Center
-	title.Parent = surface
+		local trim = Instance.new("Frame")
+		trim.Size = UDim2.new(1, 0, 0, 8)
+		trim.BackgroundColor3 = SAGE
+		trim.BorderSizePixel = 0
+		trim.Parent = surface
 
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, -40, 0, 32)
-	subtitle.Position = UDim2.fromOffset(20, 94)
-	subtitle.BackgroundTransparency = 1
-	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = "Bram · Carpenter"
-	subtitle.TextColor3 = SAGE
-	subtitle.TextSize = 25
-	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.TextYAlignment = Enum.TextYAlignment.Center
-	subtitle.Parent = surface
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -40, 0, 68)
+		title.Position = UDim2.fromOffset(20, 18)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = "CARPENTRY"
+		title.TextColor3 = CHARCOAL
+		title.TextSize = 62
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextYAlignment = Enum.TextYAlignment.Center
+		title.Parent = surface
+
+		local subtitle = Instance.new("TextLabel")
+		subtitle.Size = UDim2.new(1, -40, 0, 32)
+		subtitle.Position = UDim2.fromOffset(20, 116)
+		subtitle.BackgroundTransparency = 1
+		subtitle.Font = Enum.Font.GothamMedium
+		subtitle.Text = "Bram · Carpenter"
+		subtitle.TextColor3 = SAGE
+		subtitle.TextSize = 25
+		subtitle.TextXAlignment = Enum.TextXAlignment.Center
+		subtitle.TextYAlignment = Enum.TextYAlignment.Center
+		subtitle.Parent = surface
+	end
+	addCarpentryFace(0.85, Enum.NormalId.Front, "SignPanel", "SignText")
+	addCarpentryFace(1.35, Enum.NormalId.Back, "SignPanelBack", "SignTextBack")
 
 	addCarpentryDecor(model, base)
 
@@ -912,7 +930,7 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	prompt.Parent = counter
 
 	model.PrimaryPart = counter
-	model:SetAttribute("CarpentryVersion", 4)
+	model:SetAttribute("CarpentryVersion", 6)
 	-- The stand is built facing -Z, toward the farm/trails and the market
 	-- approach. Do not rotate it: the market is south of the carpentry stall.
 	model.Parent = Workspace

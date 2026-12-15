@@ -40,7 +40,7 @@ local SELLER_AVATAR_USER_ID = 16
 
 -- Bumped when the generated stand geometry/signage changes, so saved stands
 -- from an older build are rebuilt on server start.
-local STAND_BUILD_VERSION = 4
+local STAND_BUILD_VERSION = 6
 
 -- Interaction points for the server-side distance checks. The panels still
 -- open from the stands' ProximityPrompts; these stop a remote spoofer from
@@ -182,71 +182,79 @@ local function makePart(
 end
 
 -- Physical timber signboard above the stall, with painted lettering on its
--- front face. No floating BillboardGui nameplate.
+-- front face. No floating BillboardGui nameplate. The board is wide enough
+-- to meet both stall posts and held high (centre 8.4, bottom 7.45 over the
+-- stall base) so it clears heads and sits above the awning. Its Front face
+-- is -Z toward the market entrance approach; a back panel repeats the text
+-- for the way around/behind the stall.
 local function addSignBoard(model: Model, base: Vector3, spec: StandSpec)
 	makePart(
 		"SignBoard",
-		Vector3.new(6.7, 1.55, 0.4),
-		base + Vector3.new(0, 7.0, 1.1),
+		Vector3.new(8.4, 1.9, 0.4),
+		base + Vector3.new(0, 8.4, 1.1),
 		WOOD,
 		Enum.Material.WoodPlanks,
 		model,
 		true
 	)
 
-	local panel = makePart(
-		"SignPanel",
-		Vector3.new(6.15, 1.1, 0.08),
-		base + Vector3.new(0, 7.0, 0.86),
-		CREAM,
-		Enum.Material.SmoothPlastic,
-		model,
-		false
-	)
+	local function addSignFace(offsetZ: number, face: Enum.NormalId, panelName: string, guiName: string)
+		local panel = makePart(
+			panelName,
+			Vector3.new(7.8, 1.45, 0.08),
+			base + Vector3.new(0, 8.4, offsetZ),
+			CREAM,
+			Enum.Material.SmoothPlastic,
+			model,
+			false
+		)
 
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "SignText"
-	surface.Adornee = panel
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(800, 143)
-	surface.Parent = panel
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = guiName
+		surface.Adornee = panel
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(860, 160)
+		surface.Parent = panel
 
-	local trim = Instance.new("Frame")
-	trim.Name = "AccentTrim"
-	trim.Size = UDim2.new(1, 0, 0, 8)
-	trim.BackgroundColor3 = spec.Accent
-	trim.BorderSizePixel = 0
-	trim.Parent = surface
+		local trim = Instance.new("Frame")
+		trim.Name = "AccentTrim"
+		trim.Size = UDim2.new(1, 0, 0, 8)
+		trim.BackgroundColor3 = spec.Accent
+		trim.BorderSizePixel = 0
+		trim.Parent = surface
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -40, 0, 68)
-	title.Position = UDim2.fromOffset(20, 18)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.Text = spec.Title
-	title.TextColor3 = CHARCOAL
-	title.TextSize = 62
-	title.TextScaled = false
-	title.TextWrapped = false
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.TextYAlignment = Enum.TextYAlignment.Center
-	title.Parent = surface
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -40, 0, 68)
+		title.Position = UDim2.fromOffset(20, 18)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = spec.Title
+		title.TextColor3 = CHARCOAL
+		title.TextSize = 62
+		title.TextScaled = false
+		title.TextWrapped = false
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextYAlignment = Enum.TextYAlignment.Center
+		title.Parent = surface
 
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, -40, 0, 32)
-	subtitle.Position = UDim2.fromOffset(20, 94)
-	subtitle.BackgroundTransparency = 1
-	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = `{spec.VendorName}  ·  {spec.Subtitle}`
-	subtitle.TextColor3 = spec.Accent
-	subtitle.TextSize = 25
-	subtitle.TextScaled = false
-	subtitle.TextWrapped = false
-	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.TextYAlignment = Enum.TextYAlignment.Center
-	subtitle.Parent = surface
+		local subtitle = Instance.new("TextLabel")
+		subtitle.Size = UDim2.new(1, -40, 0, 32)
+		subtitle.Position = UDim2.fromOffset(20, 116)
+		subtitle.BackgroundTransparency = 1
+		subtitle.Font = Enum.Font.GothamMedium
+		subtitle.Text = `{spec.VendorName}  ·  {spec.Subtitle}`
+		subtitle.TextColor3 = spec.Accent
+		subtitle.TextSize = 25
+		subtitle.TextScaled = false
+		subtitle.TextWrapped = false
+		subtitle.TextXAlignment = Enum.TextXAlignment.Center
+		subtitle.TextYAlignment = Enum.TextYAlignment.Center
+		subtitle.Parent = surface
+	end
+	addSignFace(0.85, Enum.NormalId.Front, "SignPanel", "SignText")
+	addSignFace(1.35, Enum.NormalId.Back, "SignPanelBack", "SignTextBack")
 end
 
 local function attachPrompt(part: BasePart, spec: StandSpec)
@@ -326,7 +334,7 @@ local function addChalkboard(model: Model, base: Vector3, spec: StandSpec)
 		makePart(
 			"StallBoardLeg",
 			Vector3.new(0.16, 2.1, 0.16),
-			base + Vector3.new(-5.6 + x, 1.55, -2.28),
+			base + Vector3.new(-5.6 + x, 1.55, -2.12),
 			LIGHT_WOOD,
 			Enum.Material.Wood,
 			model,
@@ -508,8 +516,8 @@ local function buildStand(spec: StandSpec): Model
 	for _, x in { -3.8, 3.8 } do
 		makePart(
 			"Post",
-			Vector3.new(0.35, 6.0, 0.35),
-			base + Vector3.new(x, 3.0, 1.1),
+			Vector3.new(0.35, 9.4, 0.35),
+			base + Vector3.new(x, 4.7, 1.1),
 			LIGHT_WOOD,
 			Enum.Material.Wood,
 			model

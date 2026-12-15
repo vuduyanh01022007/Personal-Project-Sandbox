@@ -110,24 +110,34 @@ local function spawnBoat()
 
 	-- A pier-side sign makes the ferry findable from the beach approach. It
 	-- exists only while docked, so its absence means the boat is away.
-	local signBase = Vector3.new(4.3, 1.3, -186)
-	makePart(model, "FerrySignPost", Vector3.new(0.34, 4.8, 0.34), CFrame.new(signBase + Vector3.new(0, 2.4, 0)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
+	local signBase = Vector3.new(3.0, 1.3, -186)
+	-- Tall post so the board (centre 8.2 over signBase, bottom 7.25 over the
+	-- pier deck) clears heads on the pier instead of hanging at forehead
+	-- height. The board is thicker than the post (0.42 vs 0.34) so the post
+	-- stays buried behind it, and at x=3.0 with width 5.8 it spans
+	-- 0.1..5.9, inside the ±6 pier instead of overhanging the edge. It
+	-- carries its text on Front and Back faces, so it reads from the beach
+	-- approach and from the pier alike.
+	makePart(model, "FerrySignPost", Vector3.new(0.34, 9.2, 0.34), CFrame.new(signBase + Vector3.new(0, 4.6, 0)), Color3.fromRGB(88, 62, 42), Enum.Material.Wood)
 	local board = makePart(
 		model,
 		"FerrySignBoard",
-		Vector3.new(5.4, 1.6, 0.28),
-		CFrame.new(signBase + Vector3.new(0, 5.2, 0)),
+		Vector3.new(5.8, 1.9, 0.42),
+		CFrame.new(signBase + Vector3.new(0, 8.2, 0)),
 		Color3.fromRGB(156, 119, 84),
 		Enum.Material.WoodPlanks
 	)
-	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+	for _, faceInfo in {
+		{ Face = Enum.NormalId.Front, Name = "FerrySignText" },
+		{ Face = Enum.NormalId.Back, Name = "FerrySignTextBack" },
+	} do
 		local surface = Instance.new("SurfaceGui")
-		surface.Name = "FerrySignText"
+		surface.Name = faceInfo.Name
 		surface.Adornee = board
-		surface.Face = face
+		surface.Face = faceInfo.Face
 		surface.LightInfluence = 0
 		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-		surface.CanvasSize = Vector2.new(540, 160)
+		surface.CanvasSize = Vector2.new(600, 196)
 		surface.Parent = board
 
 		local title = Instance.new("TextLabel")
@@ -144,7 +154,7 @@ local function spawnBoat()
 
 		local hint = Instance.new("TextLabel")
 		hint.Size = UDim2.new(1, -24, 0, 34)
-		hint.Position = UDim2.fromOffset(12, 104)
+		hint.Position = UDim2.fromOffset(12, 130)
 		hint.BackgroundTransparency = 1
 		hint.Font = Enum.Font.GothamMedium
 		hint.Text = "TRADING AT THE PIER END"

@@ -175,8 +175,20 @@ function ShelterService.getRestBounds(player: Player): (Vector3?, number, number
 	return pad.Position, pad.Size.X * 0.5 + 6, pad.Size.Z * 0.5 + 6
 end
 
--- Fast-travel arrival for a player's own shelter. Kept inside the south edge of
--- the pad so the character lands on the yard, not on the build grid or the hut.
+-- Homestead arrival: just outside the gate on the entry path, never inside
+-- the build pad or its furniture grid. The gate sits 5.2 studs south of the
+-- pad's front edge and the centred entry stones step south from there
+-- (centres 6.5 / 9.6 / 12.7 studs out, the last spanning to 13.85), so
+-- landing 16 studs out puts the player on open ground a couple of studs
+-- south of the last stone, facing through the gate at the yard and shelter.
+-- This offset is clear of the gate posts, stones, bench, flower box,
+-- mailbox, and yard lantern, all of which sit off the centreline or closer
+-- to the pad than this.
+local HOMESTEAD_ARRIVAL_OUTSIDE_FRONT = 16
+
+-- Fast-travel arrival for a player's own homestead. The Y is the pad's
+-- underside, which is the ground level the pad was built on: the landing
+-- spot is off-pad grass at that height, not the raised pad top.
 function ShelterService.getTravelPoint(player: Player): Vector3?
 	local runtime = zonesByUserId[player.UserId]
 	if not runtime then
@@ -185,18 +197,20 @@ function ShelterService.getTravelPoint(player: Player): Vector3?
 	local pad = runtime.Pad
 	return Vector3.new(
 		pad.Position.X,
-		pad.Position.Y + pad.Size.Y * 0.5,
-		pad.Position.Z - pad.Size.Z * 0.5 + 8
+		pad.Position.Y - pad.Size.Y * 0.5,
+		pad.Position.Z - pad.Size.Z * 0.5 - HOMESTEAD_ARRIVAL_OUTSIDE_FRONT
 	)
 end
 
+-- Same arrival spot for a visiting guest, dropped in 3.2 studs above the
+-- off-pad ground and turned to face through the gate at the yard/shelter.
 function ShelterService.getVisitCFrame(player: Player): CFrame?
 	local runtime = zonesByUserId[player.UserId]
 	if not runtime then
 		return nil
 	end
 	local pad = runtime.Pad
-	local offset = CFrame.new(0, pad.Size.Y * 0.5 + 3.2, -pad.Size.Z * 0.5 + 8)
+	local offset = CFrame.new(0, 3.2 - pad.Size.Y * 0.5, -pad.Size.Z * 0.5 - HOMESTEAD_ARRIVAL_OUTSIDE_FRONT)
 		* CFrame.Angles(0, math.rad(180), 0)
 	return pad.CFrame * offset
 end
@@ -984,7 +998,7 @@ end
 local function ensureCarpentryStand()
 	local existing = Workspace:FindFirstChild("CarpentryStand")
 	local model: Model? = nil
-	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 4 then
+	if existing and existing:IsA("Model") and existing:GetAttribute("CarpentryVersion") == 6 then
 		local counter = existing:FindFirstChild("Counter")
 		if counter and counter:IsA("BasePart") then
 			local flatPos = Vector3.new(counter.Position.X, 0, counter.Position.Z)

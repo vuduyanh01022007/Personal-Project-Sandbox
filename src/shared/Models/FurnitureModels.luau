@@ -95,16 +95,18 @@ local function buildCampfire(model: Model, base: CFrame, _def: Types.FurnitureDe
 	local fire = Instance.new("Fire")
 	fire.Name = "Flame"
 	fire.Enabled = false
-	fire.Size = 4
-	fire.Heat = 8
+	fire.Size = 5.2
+	fire.Heat = 11
 	fire.Color = Color3.fromRGB(255, 146, 63)
 	fire.Parent = fireCore
 
+	-- Bought campfires should throw a real warm pool of light over the pad
+	-- at night (comparable to the built-in yard lamps), toggled by lit state.
 	local light = Instance.new("PointLight")
 	light.Name = "Glow"
 	light.Enabled = false
-	light.Brightness = 1.7
-	light.Range = 9
+	light.Brightness = 5.0
+	light.Range = 24
 	light.Color = Color3.fromRGB(255, 155, 76)
 	light.Shadows = false
 	light.Parent = fireCore
@@ -171,11 +173,13 @@ local function buildLantern(model: Model, base: CFrame, def: Types.FurnitureDef)
 		end
 	end
 
+	-- Paper lanterns cast a clear warm pool at night when lit, matching the
+	-- yard lamps' reach rather than a faint token glow.
 	local light = Instance.new("PointLight")
 	light.Name = "Glow"
 	light.Enabled = false
-	light.Brightness = 1.2
-	light.Range = 7
+	light.Brightness = 3.6
+	light.Range = 18
 	light.Color = GLASS
 	light.Shadows = false
 	light.Parent = glass

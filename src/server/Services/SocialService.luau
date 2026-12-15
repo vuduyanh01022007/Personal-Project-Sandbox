@@ -28,6 +28,9 @@ local visitsByGuest: { [Player]: Player } = {}
 local guestsByHost: { [number]: { [Player]: boolean } } = {}
 local lastVisitAt: { [Player]: number } = {}
 local lastSignAt: { [Player]: number } = {}
+-- Latest-wins guard for fade-covered teleports: only the newest delayed
+-- pivot for a player may run; older ones were superseded before they fired.
+local teleportTokens: { [Player]: number } = {}
 local initialised = false
 
 -- Friend lookups cost a web call, so cache each pair for a minute and only ask
@@ -96,21 +99,45 @@ local function teleport(player: Player, cframe: CFrame)
 	if not character or not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	character:PivotTo(cframe)
-	-- Social teleports all arrive on a shelter pad facing the building. The pad
-	-- offset places the player on the south side, so yaw 180 looks north at the
-	-- shelter and the guestbook.
-	player:SetAttribute("ArrivalYaw", 180)
-	task.delay(2, function()
-		if player.Parent and player:GetAttribute("ArrivalYaw") == 180 then
-			player:SetAttribute("ArrivalYaw", nil)
+	-- Fade out, wait behind the opaque screen, then pivot and fade back in.
+	-- Visit/home state in the callers updates immediately as before; only
+	-- the visible jump is delayed by 0.20s, covered by the client's 0.22s
+	-- fade-out. A newer teleport for the same player supersedes this one,
+	-- and an aborted pivot still fires "In" so the screen never stays dark.
+	local token = (teleportTokens[player] or 0) + 1
+	teleportTokens[player] = token
+	Net.fireClient(player, Net.Events.TravelTransition, "Out", "Homestead")
+	task.delay(0.2, function()
+		if teleportTokens[player] ~= token then
+			return
 		end
+		if not player.Parent then
+			return
+		end
+		local currentCharacter = player.Character
+		local currentHumanoid = if currentCharacter then currentCharacter:FindFirstChildOfClass("Humanoid") else nil
+		if currentCharacter ~= character or not currentHumanoid or currentHumanoid.Health <= 0 then
+			Net.fireClient(player, Net.Events.TravelTransition, "In")
+			return
+		end
+
+		character:PivotTo(cframe)
+		-- Social teleports all arrive just outside the homestead gate, on
+		-- the entry path south of the pad. Yaw 180 faces through the gate at
+		-- the yard, the shelter, and the guestbook stand inside the pad.
+		player:SetAttribute("ArrivalYaw", 180)
+		task.delay(2, function()
+			if player.Parent and player:GetAttribute("ArrivalYaw") == 180 then
+				player:SetAttribute("ArrivalYaw", nil)
+			end
+		end)
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+		Net.fireClient(player, Net.Events.TravelTransition, "In")
 	end)
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root and root:IsA("BasePart") then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-	end
 end
 
 local function homeCFrame(player: Player): CFrame
@@ -118,9 +145,13 @@ local function homeCFrame(player: Player): CFrame
 	if own then
 		return own
 	end
+	-- Own zone not ready yet: fall back to the homestead destination's
+	-- shelter-district approach spot, facing the same way a homestead
+	-- arrival faces, instead of landing inside someone else's lot.
 	local homestead = TravelConfig.get("homestead")
-	local position = if homestead then homestead.Position else Vector3.new(0, 0, 20)
+	local position = if homestead then homestead.Position else Vector3.new(222, 0, 0)
 	return CFrame.new(position + Vector3.new(0, TravelConfig.ArrivalHeight, 0))
+		* CFrame.Angles(0, math.rad(180), 0)
 end
 
 local function guestName(hostUserId: number): (number?, string?)
@@ -551,6 +582,7 @@ end
 local function onPlayerRemoving(player: Player)
 	lastVisitAt[player] = nil
 	lastSignAt[player] = nil
+	teleportTokens[player] = nil
 	friendCache[player.UserId] = nil
 
 	if visitsByGuest[player] then

@@ -720,13 +720,16 @@ local function buildFarmSign(parent: Instance, position: Vector3, groundY: numbe
 	local model = Instance.new("Model")
 	model.Name = "FarmSign"
 
+	-- Board held high so its bottom (centre 8.05 minus half of 2.4 = 6.85
+	-- studs up) clears even a tall avatar's head and accessories, and faces
+	-- west toward spawn/farmyard (the lookAt target), where players arrive.
 	local board = makePart(
 		model,
 		"FarmSignBoard",
-		Vector3.new(5.8, 2.2, 0.35),
+		Vector3.new(6.4, 2.4, 0.35),
 		CFrame.lookAt(
-			Vector3.new(position.X, groundY + 3.4, position.Z),
-			Vector3.new(0, groundY + 3.4, position.Z)
+			Vector3.new(position.X, groundY + 8.05, position.Z),
+			Vector3.new(0, groundY + 8.05, position.Z)
 		),
 		WOOD,
 		Enum.Material.WoodPlanks,
@@ -735,63 +738,69 @@ local function buildFarmSign(parent: Instance, position: Vector3, groundY: numbe
 		true
 	)
 
-	local panel = makePart(
-		model,
-		"FarmSignPanel",
-		Vector3.new(5.3, 1.8, 0.08),
-		board.CFrame * CFrame.new(0, 0, -0.22),
-		CREAM,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false,
-		false
-	)
+	-- Cream panel on the board's Front (-Z, toward the farmyard approach)
+	-- plus a matching back panel so the sign also reads on the way back.
+	local function addFarmSignFace(offsetZ: number, face: Enum.NormalId, panelName: string, guiName: string)
+		local panel = makePart(
+			model,
+			panelName,
+			Vector3.new(5.9, 2.0, 0.08),
+			board.CFrame * CFrame.new(0, 0, offsetZ),
+			CREAM,
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		)
 
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "FarmSignText"
-	surface.Adornee = panel
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(760, 290)
-	surface.Parent = panel
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = guiName
+		surface.Adornee = panel
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(880, 300)
+		surface.Parent = panel
 
-	local trim = Instance.new("Frame")
-	trim.Size = UDim2.new(1, 0, 0, 10)
-	trim.BackgroundColor3 = SAGE
-	trim.BorderSizePixel = 0
-	trim.Parent = surface
+		local trim = Instance.new("Frame")
+		trim.Size = UDim2.new(1, 0, 0, 10)
+		trim.BackgroundColor3 = SAGE
+		trim.BorderSizePixel = 0
+		trim.Parent = surface
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -44, 0, 150)
-	title.Position = UDim2.fromOffset(22, 30)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.Text = "SALT PINE FARM"
-	title.TextColor3 = CHARCOAL
-	title.TextSize = 66
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.TextYAlignment = Enum.TextYAlignment.Center
-	title.Parent = surface
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -44, 0, 150)
+		title.Position = UDim2.fromOffset(22, 30)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = "SALT PINE FARM"
+		title.TextColor3 = CHARCOAL
+		title.TextSize = 66
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextYAlignment = Enum.TextYAlignment.Center
+		title.Parent = surface
 
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, -44, 0, 64)
-	subtitle.Position = UDim2.fromOffset(22, 178)
-	subtitle.BackgroundTransparency = 1
-	subtitle.Font = Enum.Font.GothamMedium
-	subtitle.Text = "SIX STARTER BEDS"
-	subtitle.TextColor3 = Color3.fromRGB(84, 96, 74)
-	subtitle.TextSize = 42
-	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.TextYAlignment = Enum.TextYAlignment.Center
-	subtitle.Parent = surface
+		local subtitle = Instance.new("TextLabel")
+		subtitle.Size = UDim2.new(1, -44, 0, 64)
+		subtitle.Position = UDim2.fromOffset(22, 188)
+		subtitle.BackgroundTransparency = 1
+		subtitle.Font = Enum.Font.GothamMedium
+		subtitle.Text = "SIX STARTER BEDS"
+		subtitle.TextColor3 = Color3.fromRGB(84, 96, 74)
+		subtitle.TextSize = 42
+		subtitle.TextXAlignment = Enum.TextXAlignment.Center
+		subtitle.TextYAlignment = Enum.TextYAlignment.Center
+		subtitle.Parent = surface
+	end
+	addFarmSignFace(-0.22, Enum.NormalId.Front, "FarmSignPanel", "FarmSignText")
+	addFarmSignFace(0.22, Enum.NormalId.Back, "FarmSignPanelBack", "FarmSignTextBack")
 
 	for _, x in { -2.5, 2.5 } do
 		makePart(
 			model,
 			"FarmSignPost",
-			Vector3.new(0.4, 5.2, 0.4),
-			board.CFrame * CFrame.new(x, -1.6, 0.28),
+			Vector3.new(0.4, 9.6, 0.4),
+			board.CFrame * CFrame.new(x, -3.25, 0.28),
 			BARK,
 			Enum.Material.Wood,
 			nil,
@@ -984,67 +993,85 @@ local function buildGateSign(
 		true,
 		true
 	)
-	local _board = makePart(
+	-- Board hangs high under the beam: with the taller posts passed in, its
+	-- bottom (centre height-2.2 minus half of 2.7) sits around 7 studs over
+	-- the path, well clear of a player's head. Panels sit on both faces of
+	-- the board (Front on local -Z toward the entrance approach at this
+	-- yaw, Back mirrored by SurfaceGui itself) so the gate also reads from
+	-- inside/leaving, since players pass through both ways.
+	local boardHeight = 2.7
+	local boardCenterY = height - 2.2
+	makePart(
 		parent,
 		"GateBoard",
-		Vector3.new(width - 1.4, 2.5, 0.35),
-		base * CFrame.new(0, height - 2.0, 0),
+		Vector3.new(width - 1.4, boardHeight, 0.35),
+		base * CFrame.new(0, boardCenterY, 0),
 		WOOD,
 		Enum.Material.WoodPlanks,
 		nil,
 		true,
 		true
 	)
-	local panel = makePart(
-		parent,
-		"GatePanel",
-		Vector3.new(width - 2.0, 2.05, 0.08),
-		base * CFrame.new(0, height - 2.0, -0.22),
-		CREAM,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false,
-		false
-	)
 
-	local surface = Instance.new("SurfaceGui")
-	surface.Name = "GateText"
-	surface.Adornee = panel
-	surface.Face = Enum.NormalId.Front
-	surface.LightInfluence = 0
-	surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	surface.CanvasSize = Vector2.new(900, 230)
-	surface.Parent = panel
+	local panelWidth = width - 2.0
+	local panelHeight = 2.3
+	-- Canvas aspect follows the panel aspect so lettering is not stretched
+	-- sideways on these wide boards; label sizes stay in canvas pixels.
+	local canvasWidth = math.max(900, math.floor(panelWidth / panelHeight * 230 + 0.5))
+	local function addGateFace(offsetZ: number, face: Enum.NormalId, panelName: string, guiName: string)
+		local panel = makePart(
+			parent,
+			panelName,
+			Vector3.new(panelWidth, panelHeight, 0.08),
+			base * CFrame.new(0, boardCenterY, offsetZ),
+			CREAM,
+			Enum.Material.SmoothPlastic,
+			nil,
+			false,
+			false
+		)
 
-	local trim = Instance.new("Frame")
-	trim.Size = UDim2.new(1, 0, 0, 10)
-	trim.BackgroundColor3 = SAGE
-	trim.BorderSizePixel = 0
-	trim.Parent = surface
+		local surface = Instance.new("SurfaceGui")
+		surface.Name = guiName
+		surface.Adornee = panel
+		surface.Face = face
+		surface.LightInfluence = 0
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(canvasWidth, 230)
+		surface.Parent = panel
 
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -44, 0, 120)
-	titleLabel.Position = UDim2.fromOffset(22, 22)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.Text = title
-	titleLabel.TextColor3 = CHARCOAL
-	titleLabel.TextSize = 72
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Center
-	titleLabel.TextYAlignment = Enum.TextYAlignment.Center
-	titleLabel.Parent = surface
+		local trim = Instance.new("Frame")
+		trim.Size = UDim2.new(1, 0, 0, 10)
+		trim.BackgroundColor3 = SAGE
+		trim.BorderSizePixel = 0
+		trim.Parent = surface
 
-	local subtitleLabel = Instance.new("TextLabel")
-	subtitleLabel.Size = UDim2.new(1, -44, 0, 54)
-	subtitleLabel.Position = UDim2.fromOffset(22, 146)
-	subtitleLabel.BackgroundTransparency = 1
-	subtitleLabel.Font = Enum.Font.GothamMedium
-	subtitleLabel.Text = subtitle
-	subtitleLabel.TextColor3 = Color3.fromRGB(84, 96, 74)
-	subtitleLabel.TextSize = 34
-	subtitleLabel.TextXAlignment = Enum.TextXAlignment.Center
-	subtitleLabel.TextYAlignment = Enum.TextYAlignment.Center
-	subtitleLabel.Parent = surface
+		local titleLabel = Instance.new("TextLabel")
+		titleLabel.Size = UDim2.new(1, -44, 0, 120)
+		titleLabel.Position = UDim2.fromOffset(22, 22)
+		titleLabel.BackgroundTransparency = 1
+		titleLabel.Font = Enum.Font.GothamBold
+		titleLabel.Text = title
+		titleLabel.TextColor3 = CHARCOAL
+		titleLabel.TextSize = 72
+		titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+		titleLabel.TextYAlignment = Enum.TextYAlignment.Center
+		titleLabel.Parent = surface
+
+		local subtitleLabel = Instance.new("TextLabel")
+		subtitleLabel.Size = UDim2.new(1, -44, 0, 54)
+		subtitleLabel.Position = UDim2.fromOffset(22, 152)
+		subtitleLabel.BackgroundTransparency = 1
+		subtitleLabel.Font = Enum.Font.GothamMedium
+		subtitleLabel.Text = subtitle
+		subtitleLabel.TextColor3 = Color3.fromRGB(84, 96, 74)
+		subtitleLabel.TextSize = 34
+		subtitleLabel.TextXAlignment = Enum.TextXAlignment.Center
+		subtitleLabel.TextYAlignment = Enum.TextYAlignment.Center
+		subtitleLabel.Parent = surface
+	end
+	addGateFace(-0.22, Enum.NormalId.Front, "GatePanel", "GateText")
+	addGateFace(0.22, Enum.NormalId.Back, "GatePanelBack", "GateTextBack")
 end
 
 local function buildFarmFence(parent: Instance, groundY: number, rng: Random)
@@ -1197,7 +1224,7 @@ local function buildShelterEntry(parent: Instance, groundY: number, rng: Random)
 		Vector3.new(x, 0, 0),
 		math.rad(90),
 		20,
-		7.5,
+		10.5,
 		"SHELTER LANE",
 		"YOUR COZY YARD",
 		groundY
@@ -1364,7 +1391,7 @@ function EnvironmentService.init()
 		Vector3.new(MARKET_CENTER.X, 0, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 10),
 		0,
 		26,
-		8,
+		11,
 		"SALT PINE MARKET",
 		"SEED SHOP / SELLING STAND / CARPENTRY",
 		groundY

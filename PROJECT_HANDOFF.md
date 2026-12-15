@@ -3,9 +3,9 @@
 **Repository:** Saltpine Cove  
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`  
 **Branch:** `main`  
-**Latest pushed code commit:** `413f7b4` (plus the Phase 6 working tree described below)  
+**Latest pushed code commit:** post-Phase 6 polish pass on `main` (Phase 6 base `341ca3b`; see `git log`)
 **Clean test build:** `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`  
-**Status:** Phases 1–6 are implemented; parse, typecheck, and build are clean. Remaining work is the interactive Studio visual pass and the two-player live-server pass listed in `docs/PHASE6_TESTING.md`.
+**Status:** Phases 1–6 plus the recording-fix polish pass are implemented; parse, typecheck, and build are clean. Remaining work is the interactive Studio visual pass and the two-player live-server pass listed in `docs/PHASE6_TESTING.md`.
 
 ---
 
@@ -14,7 +14,7 @@
 ### Settings and Admin Pass
 
 - **SettingsController** (client) stores the persisted settings mix: `MusicEnabled`, `SoundEnabled`, `WeatherEffectsEnabled`, `OceanWavesEnabled`, `FirstPerson`, `MusicVolume` (0.7), `AmbienceVolume` (0.75), `SfxVolume` (0.85), `GraphicsQuality` (`High` / `Lite`), `ProtectUpgradeMaterials` (true), `AudioMuted` (false). Local listeners fire immediately; server writes go through `Net.Events.UpdateSetting(key, value)` and slider writes are lightly throttled.
-- **Settings panel** in the HUD menu keeps the five boolean toggles, adds Music/Ambience/SFX sliders, a `Cozy High | Lite` segmented control, `Protect Upgrade Materials`, and the Admin Pass entry. Settings persist through `DataService.UpdateSetting`, which allowlists keys and validates/clamps values.
+- **Settings panel** in the Phone menu keeps the five boolean toggles, adds Music/Ambience/SFX sliders, a `Cozy High | Lite` segmented control, `Protect Upgrade Materials`, and the Admin Pass entry. Settings persist through `DataService.UpdateSetting`, which allowlists keys and validates/clamps values.
 - **AdminService** is server-only and session-only. Passcode is stored only in server code and never sent to clients or UI. Unlock grants 1,000,000,000 Coins, a 2-second top-up loop at the 900,000,000 floor, and `WalkSpeed = 18`; wrong attempts are rate-limited (5 per 30s). `AdminStateSync` and the `AdminMode` attribute drive UI status. State is not persisted, so it must be re-entered each session.
 
 ### Selling safety: locks and upgrade-material protection
@@ -27,7 +27,7 @@
 ### World awareness and interaction previews
 
 - **Ferryman Docked HUD pill:** amber pill under the weather chip showing `Ferryman Docked • mm:ss [Go]`; clicking fires `TeleportRequest "ferry"`. Driven by merchant state (`Docked`, `DepartAt` epoch → countdown).
-- **Ready crops:** mature count (`Stage == "Mature"`) shows a sage badge on the Travel HUD button and a ready pill beside Homestead in the Travel modal.
+- **Ready crops:** mature count (`Stage == "Mature"`) shows on the top-right **TRAVEL [T]** HUD pill, the Phone Travel app subtitle, and a ready pill beside Homestead in the Travel modal.
 - **Proximity Plot Inspection Card:** reusable billboard above the nearest occupied FarmPlot within 10 studs (outside Build Mode/modal): crop name, violet `Mutated 2.5×` pill, `Ready to Harvest!` or `Growing • MM:SS`, watered/needs-water state; refreshed while visible and faded out of range.
 - **Artisan Brass Can AoE ring:** while a Tier 3 WateringCan is selected near plots (outside Build Mode/modal), a flat translucent sage-blue cylinder (radius 13 from `ToolsConfig`) previews the watering area on the nearest plot.
 
@@ -45,7 +45,7 @@
 - **Satchel filters:** `All / Seeds / Crops / Finds / Tools` pills above the satchel; `Finds` covers Forage, Fish, RareFind; `1`–`9` map to visible filtered slots; selected item stays selected while still owned even if filtered out.
 - **Continuous planting:** selecting a seed keeps it equipped after planting while the stack count remains > 0; selection clears/switches only at zero/removal.
 - **Controls & Guide** (`H` or `?`): two-column keybind and tips modal; touch-aware prompts.
-- **Starter Checklist:** `OnboardingConfig.luau` defines 5 steps — `first_sprouts` (25), `market_visit` (30), `make_it_home` (40), `explore_the_cove` (40), `find_serenity` (65). Server gameplay services mark steps via `OnboardingService.markStep`; client shows the checklist, fires `OnboardingClaim(stepId)` for explicit rewards and `OnboardingDismiss()` for persistent dismissal. `OnboardingSync` / snapshot carries `{ Steps, Claimed, Dismissed }`.
+- **Starter Checklist / Achievements:** `OnboardingConfig.luau` defines 5 steps — `first_sprouts` (25), `market_visit` (30), `make_it_home` (40), `explore_the_cove` (40), `find_serenity` (65). Server gameplay services mark steps via `OnboardingService.markStep`; the checklist lives inside the Phone **Achievements** app (never a persistent HUD card, only shown when that app is tapped), fires `OnboardingClaim(stepId)` for explicit rewards and `OnboardingDismiss()` for dismissal. `OnboardingSync` / snapshot carries `{ Steps, Claimed, Dismissed }`.
 
 ### Held-harvest fix
 
@@ -66,6 +66,17 @@
 - **Expanded beach:** main `Beach` 380×0.6×68 at `(40, baseY+0.3, -129)` plus west notch `BeachWest` 80×0.6×33 at `(-190, baseY+0.3, -146.5)` keeps `z = -163` sea edge and pier/Ferryman alignment while avoiding South Crag; wider wet sand/foam/breakers/ripples, 18 promenade lamps, 24 palms, scrub/shells/driftwood/boulders, mats/parasols/lanterns. `ExplorationService` fires `ForagePick` and marks `explore_the_cove`.
 - **Night readability:** `AtmosphereConfig` Night preset Ambient `84,94,120`, OutdoorAmbient `116,132,162`, Brightness `1.85`, FogEnd `1000`; extra registered lamps at farm/avenue/east lane/shelter-market/orchard, per-yard lanterns, expansion-farm lanterns, and one warm interior hanging lantern in tent/cabin/cottage (tent ridge, cabin/cottage ceiling beam; non-colliding decor, PointLight brightness 2.8, range 22–24, registered with `EnvironmentService.registerLamp`).
 - **Terrain smoothing:** `TerrainBuilder` uses `TRANSITION_BLEND = 160`, `EDGE_SINK = 150`, lower-frequency/lower-amplitude noise, neighbour-averaged coarse sampling, gentler ragged/rock thresholds. Measured adjacent-cell mean step 2.43→1.40, p90 8.43→4.36.
+
+### Post-Phase 6 polish pass (recording fixes)
+
+- **Terrain overlap fix:** `TerrainBuilder` now emits a single non-overlapping tiled heightfield (20-stud cells, subdividing to 10/5 only at flat exclusion edges) instead of layered bed/block/detail/rim slabs. Tiles abut exactly, `surfaceAt` resolves from per-size top maps, and boulders sit flat-bottomed as yaw-only props. Build contract `build(parent, groundY, exclusions)` preserved; verified 2,848 tiles with zero overlaps and zero exclusion crossings.
+- **Farm vs Homestead travel:** visible destinations are Farm `(0,0,20)` and Homestead (resolved per player to their own lot via `ShelterService.getTravelPoint`), plus Market, Mountain, Coast, Ferry. Legacy `"shelter"` aliases to `"homestead"`. Homestead arrival lands on the entry path 16 studs outside the front gate (`pad.Z - halfZ - 16`) facing the gate/yard/shelter; `getVisitCFrame` matches. `TravelService` and `SocialService.teleport` cover the pivot with the travel fade and use latest-wins tokens.
+- **Smooth teleport transitions:** new `Net.Events.TravelTransition` ("Out"/"In") drives client `TravelTransitionController` (deep-pine full-screen fade, `Out` 0.22s Quint, `In` 0.12s hold + 0.32s Quad, cream destination label and sage ring accent). Server delays pivots 0.20s behind the fade; client falls back to a 0.32s reveal on >35-stud jumps or respawns, with token/tween cancellation and 0.6s/0.8s suppression/debounce windows.
+- **Raised, approach-facing signboards:** all readable boards raised and enlarged, panels clear avatar height, and pass-through gates/signposts/deeds/farm sign/stands carry matching text on both faces (SurfaceGui `Front`/`Back`, not mirrored). Heights: Shelter Lane gate panel bottom 7.15, Market gate 7.95, Homestead gate board 6.8 (beam raised to 8.65 for clearance), Farm sign 6.85, signposts ~7.25, stalls/carpentry 7.45, deeds 6.85, ferry 7.25 over deck. `MOUNTAIN PASS` yaw corrected to -135 (faces incoming path), `SOUTH CRAG` 180; other signposts verified. Market/carpentry posts extended to 9.4, panel z-gaps nudged, chalkboard legs moved behind the board, ferry sign centered inside the pier with a thicker board and distinct back GUI. Versions bumped: `STAND_BUILD_VERSION` 6, `CarpentryVersion` 6 (builder + ShelterService reuse check), `ZONE_VERSION` 2.
+- **Brighter bought lights:** Cozy Campfire `Glow` PointLight Brightness 1.7→5.0, Range 9→24 (Fire Size 5.2, Heat 11); Warm Paper Lantern `Glow` Brightness 1.2→3.6, Range 18. Lit-state persistence unchanged; models rebuild from ItemId so existing placements brighten automatically and build ghosts still disable lights/fire.
+- **Phone-style menu:** the old top-right dropdown and persistent Starter Checklist card are gone. `MENU` toggles a centered 440×600 cream Phone modal with a speaker notch, 2-column scrollable app grid (Build, Journal, Travel, Workshop, Social, Land Deeds, Achievements, Settings, Camera, Controls & Guide), and unread/claimable dots. The compact top-right `TRAVEL [T]` pill (with `· n Ready`) replaces the old Travel dropdown button. Achievements is a normal modal containing the five starter rows, claim buttons, reward pool, and **Dismiss starter goals** chip.
+- **Menu/phone motion:** Phone opens from scale 0.88 and +22px with Back Out (0.26s), other panels 0.94/+14px (0.22s); close shrinks to 0.92 and +12px over 0.18s before hiding, backdrop fades 0.22s/0.18s, app switches crossfade, and tokens cancel stale tweens/scale completions. Responsive scaling is preserved without a second UIScale.
+- **Build action fix:** tapping Phone Build sets a 0.25s `instantActionGuardUntil` so `UIController.isModalOpen()` blocks BuildController's world touch/tap from capturing the same input, closes the Phone first, calls the build toggle exactly once, keeps Build Mode active (build bar/DONE), keeps MENU labelled `MENU`, and never opens Achievements. Camera uses the same guard.
 
 ---
 
@@ -264,7 +275,7 @@ Order matters: `JournalService` registers its data-loaded sync before snapshot; 
 
 ### Client bootstrap order (`src/client/init.client.luau`)
 
-`SettingsController.start()` → `SoundController.start()` → UI/FX wiring and `FeedbackController.start()` → gameplay controllers (Interaction, Build, Fishing, Music, Atmosphere, TravelCamera, ShoreWaves, Perspective). `MusicController` and `AtmosphereController` obtain lazily created SoundGroups from `SoundController`, so they work even if started independently.
+`SettingsController.start()` → `SoundController.start()` → UI/FX wiring and `FeedbackController.start()` → gameplay controllers (Interaction, Build, Fishing, Music, Atmosphere, TravelCamera, TravelTransition, ShoreWaves, Perspective). `MusicController` and `AtmosphereController` obtain lazily created SoundGroups from `SoundController`, so they work even if started independently.
 
 ---
 
@@ -276,7 +287,7 @@ Order matters: `JournalService` registers its data-loaded sync before snapshot; 
 
 - `DataSync`, `CoinsChanged`, `InventoryChanged`, `PlotUpdated`, `ShelterStateSync`, `Toast`, `OpenPanel`
 - `JournalSync`, `JournalDiscovery`, `ToolsSync`, `ZonesSync`, `MerchantStateSync`, `FishingState`, `AtmosphereState`, `SerenitySync`, `SocialSync`, `GuestbookSync`, `SettingsSync` (as existing)
-- **New:** `LockedItemsSync` (`{ [itemId]: boolean }`), `WorldFeedback` (`{ Position, Kind, Label, ColorHex? }`), `OnboardingSync` (`{ Steps, Claimed, Dismissed }`), `AdminStateSync` (`{ Admin: boolean }`)
+- **New:** `LockedItemsSync` (`{ [itemId]: boolean }`), `WorldFeedback` (`{ Position, Kind, Label, ColorHex? }`), `OnboardingSync` (`{ Steps, Claimed, Dismissed }`), `AdminStateSync` (`{ Admin: boolean }`), `TravelTransition` (`"Out"`, destinationName? / `"In"`)
 
 ### Client → server
 
@@ -364,7 +375,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 - Three tiers: Canvas Camp Tent 16×16 / 12 cap; Pine Mountain Cabin 24×24 / 28 cap (250c); Sea-View Coastal Cottage 28×28 / 48 cap (750c). Visual scale 2.05×, furniture scale 1.35×, `GridMath.GRID_SIZE = 3`, pad cells centered `-N/2 .. N/2-1`.
 - Furniture: Cozy Campfire (2×2, 60c, 15 comfort), Warm Paper Lantern (1×1, 35c, 8), Cedar Lounge Chair (1×1, 45c, 10, seat), Low Tea Table (2×1, 55c, 10), Woven Floor Rug (2×2, 40c, 12), Herb Drying Rack (2×1, 75c, 14), Ferryman-only Bamboo Wind Chime (1×1, 140c, 18) and Miniature Koi Pond (2×2, 260c, 28).
-- Shared `FurnitureModels` for ghost/placement; server placement/pickup/upgrade; comfort HUD; Carpentry & Shelter modal; lit-state persistence; `Workspace.ShelterZone` holds `Shelter_<UserId>` zones rebuilt from data.
+- Shared `FurnitureModels` for ghost/placement; server placement/pickup/upgrade; comfort HUD; Carpentry & Shelter modal; lit-state persistence; `Workspace.ShelterZone` holds `Shelter_<UserId>` zones rebuilt from data. Bought campfires and paper lanterns cast bright warm pools (campfire 5.0/24, lantern 3.6/18) toggled by lit state.
 - Phase 6 adds move mode, comfort delta pill, and interior/yard lanterns.
 
 ### Mountain, coast, fishing, journal, travel (Phase 3)
@@ -372,7 +383,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 - Central Mountain Cliff 124×96 base, 81-stud summit, six tiers, waterfall/pond, plus North/South/East/Southeast satellite peaks, gravel loop paths, stairs, and 8 mountain forage nodes. 5 coast forage nodes. 12 journal discoveries (8 forage/rare + 4 fish), rarities Common/Uncommon/Rare/Mythic with weights 55/28/13/4.
 - 460-stud sand beach with seaward west notch, pier, promenade lamps/palms, layered ocean shelf; animated shore waves on client; `FishingZone` water tag.
 - Fishing state machine `Idle → Casting → WaitingForBite → Reeling`; bite 2.5–6s; crosshair raycast requires first hit `FishingZone`; timing bar minigame; tool luck effects.
-- Journal (`J`) tabs and discovery banner; Fast Travel (`T`) with server-owned positions/yaw and 3s cooldown; `TravelCameraController` aligns camera on arrivals/visits/respawns.
+- Journal (`J`) tabs and discovery banner; Fast Travel (`T`) with server-owned positions/yaw and 3s cooldown; `TravelCameraController` aligns camera on arrivals/visits/respawns; `TravelTransitionController` adds the cozy full-screen travel fade with respawn/jump fallback. Destinations are Farm, Homestead (own gate approach), Market Plaza, Mountain Cliff, Coast & Pier, and Ferry Landing; `"shelter"` remains a server alias for `"homestead"`.
 
 ### Tools, land, Ferryman (Phase 4)
 
@@ -399,7 +410,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 5. **Shelter behind the pad** so the full build grid stays usable; shelter scale 2.05× for avatar doorway clearance.
 6. **Raised timber planters** avoid z-fighting and support ground raycasting.
 7. **SpecialMesh spheres** for leaves/roots because Roblox Ball parts render at min-axis diameter.
-8. **Fixed-size SurfaceGui signs** on physical timber boards; version attributes rebuild stale generated models at runtime.
+8. **Fixed-size SurfaceGui signs** on physical timber boards, raised clear of avatar height, facing their approach paths (double-sided on pass-through gates/signposts/deeds/farm/stands); version attributes rebuild stale generated models at runtime.
 9. **Server Tools for held items** so other players see them; cosmetic only; harvested crops use a hip-welded model for the Phase 6 fix.
 10. **DataService in-place migration**; sanitize instead of reset; in-memory fallback without clobbering DataStore data.
 11. **Runtime-object cleanup** on init/rebuild to avoid duplicates from saved Studio Play sessions.
@@ -431,6 +442,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 - **Dark night shelter interiors** fixed with interior hanging lanterns in all tiers plus brighter Night preset and extra registered lamps.
 - **Rough terrain transitions** smoothed (step 2.43→1.40 mean, p90 8.43→4.36).
 - **Expanded beach vs South Crag** preserved via west seaward notch around the crag trail.
+- **Post-Phase 6 recording pass:** replaced overlapping terrain layers with a clean non-overlapping tiled heightfield; split Farm and Homestead travel with own-gate arrival; added full-screen travel fade and respawn/jump fallback; raised/reoriented/double-sided every signboard and gate board (audit-verified facing, fixed Homestead beam clip, deed/farm clearance, stall posts, ferry thickness/centering); brightened bought campfires (5.0/24) and paper lanterns (3.6/18); phone-style menu/Achievements app details below.
 
 ### Open
 
@@ -449,10 +461,10 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 | Tend plot / forage node / stands | E near target |
 | Cast / reel fishing | E or click near water; Space/click timing bar |
 | Select hotbar item | click, 1–9, satchel filter pills |
-| Open HUD menu | MENU button |
-| Journal / Travel / Social / Workshop / First person / Mute | J / T / V / U / P / M |
-| Controls & Guide | H or ? button |
-| Toggle Build Mode | B or Build button |
+| Open Phone menu | MENU button |
+| Journal / Travel / Social / Workshop / First person / Mute | J / T / V / U / P / M (or Phone apps) |
+| Controls & Guide | H, ? button, or Phone Guide app |
+| Toggle Build Mode | B, Phone Build app, or DONE [B] in build bar |
 | Place furniture | left-click / tap |
 | Rotate ghost | R, ROTATE button, gamepad R1 |
 | Move mode | G, MOVE button, gamepad move binding |
@@ -481,7 +493,7 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 - Ferryman docked pill click/countdown, Travel ready badges, plot inspection card (mutated/ready/growing/watered), Brass Can AoE ring.
 - Build move mode (hover highlight, ghost lift, rotate, atomic move, cancel/restore, UID/lit preserved), comfort delta pill, visit-end/build-zone exit cleanup.
 - SFX mix/pitch/ducking, popups/particles caps, High pop-ins/sway, Lite reductions, modal/button tweens.
-- Satchel filters + continuous planting; Controls & Guide keyboard/touch; Starter Checklist mark/claim/dismiss/persistence/no menu overlap.
+- Satchel filters + continuous planting; Controls & Guide keyboard/touch; Phone menu open/apps/scroll/transitions; Build app closes Phone, fires once, keeps Build Mode active, never reopens Achievements; Achievements app mark/claim/dismiss/persistence; TRAVEL [T] ready pill.
 - Held-harvest hip placement and cleanup.
 - Night interior lanterns/light spill and roof/window look; extra lamps; expanded beach/west notch vs South Crag; terrain smoothing feel; Shelter Lane sign/chat overlap.
 - Schema v6→v7 migration (real old profile or simulated save) and malformed-field sanitation.
@@ -496,7 +508,9 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 - Settings slider throttling must flush the latest value on release/leave so fast drags persist.
 - `GraphicsQuality` Lite changes only visuals; ensure rain/mist half-rate changes restore cleanly on High.
 - Onboarding reward claims are server-validated; if future services add `markStep`, require `OnboardingService` carefully to avoid cycles.
-- UI layout on small/touch screens: onboarding card must not overlap open menu dropdown; Settings panel must scroll with new sections; satchel filter row must not clip slots.
+- UI layout on small/touch screens: Phone panel and its app grid must scale/scroll cleanly; Settings panel must scroll with new sections; satchel filter row must not clip slots; travel fade must never remain opaque or block input after a rapid sequence.
+- Build Mode entry from Phone Build relies on the 0.25s input guard; confirm touch taps do not immediately place/exit furniture on the same tap.
+- Dismissing starter goals now only flips the persisted Dismissed flag/chip text; the Achievements panel remains viewable when explicitly opened.
 
 ---
 
@@ -505,8 +519,9 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 1. Rebuild clean with `.\scripts\test-latest.ps1` and run the **Phase 6 & two-player checklist** (`docs/PHASE6_TESTING.md`).
 2. In Studio, check the held-harvest hip cosmetic across avatar sizes and adjust the weld offset if needed.
 3. Run a live 2-player pass for visit, guestbook, host leave/disconnect, Build Mode teardown, and independent persistence.
-4. Eyeball night shelter interiors/roof lighting, extra lamps, expanded beach notch, and terrain smoothing.
-5. Fix any runtime/visual findings, rerun parse/typecheck/build, then commit/push `main` excluding local artifacts and unrequested deliverables.
+4. Eyeball night shelter interiors/roof lighting, extra lamps, expanded beach notch, terrain tiling, Travel fades, and every raised sign from both approaches.
+5. Eyeball Phone menu layout/scroll/app switches, Build app handoff, Achievements claims/dismiss, and brighter shop campfire/lantern pools at night.
+6. Fix any runtime/visual findings, rerun parse/typecheck/build, then commit/push `main` excluding local artifacts and unrequested deliverables.
 
 ---
 
@@ -514,7 +529,7 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 
 - Server: `AdminService`, `OnboardingService`, `DataService` (schema v7/UpdateSetting), `EconomyService` (`isUpgradeMaterial`, lock/protect, feedback), `ShelterService` (`MoveFurniture`, visitor guards), `ShelterBuilder` (yard + interior lanterns), `EquipService` (held-harvest cosmetic), `SocialService` (host-leave cleanup), `init.server.luau`.
 - Shared: `Types.luau`, `Net.luau`, `OnboardingConfig.luau`, `SoundConfig.luau`, `AtmosphereConfig.luau`, `WorldLayout.luau`, `ToolsConfig.luau`, `LandConfig.luau`, `ShelterConfig.luau`.
-- Client: `SettingsController`, `SoundController`, `FeedbackController`, `UIController`, `InteractionController`, `BuildController`, `AtmosphereController`, `MusicController`, `init.client.luau`.
+- Client: `SettingsController`, `SoundController`, `FeedbackController`, `UIController` (Phone menu + Achievements), `TravelTransitionController`, `InteractionController`, `BuildController`, `AtmosphereController`, `MusicController`, `init.client.luau`.
 - Useful APIs: `DataService.getData/waitForData/onPlayerDataLoaded/forEachLoadedPlayer/UpdateSetting`; `InventoryService.add/remove/count/has/sync`; `EconomyService.spendCoins/addCoins/getCoins/canSpend/getMinimumCoins/isUpgradeMaterial/fireWorldFeedback`; `OnboardingService.markStep/getState/sync/setEconomyService`; `ShelterService.getState/MoveFurniture` via remote; `UIController.getShelterState/getBuildSelectedItemId/isBuildMode/setBuildMode/setBuildToggleHandler/openPanel/closePanel/setBuildComfortPreview/setBuildMoveActive/setBuildMoveHandler/getPlot/getToolTier`; `SoundController.start/play/getGroup`; `SettingsController.get/set/onChanged/apply`; `Net.on/fireClient/fireServer/handleFunction`.
 
 ---
@@ -558,7 +573,8 @@ Full detail with per-feature checks is in [`docs/PHASE6_TESTING.md`](docs/PHASE6
 - [ ] Ferryman docked pill, Travel ready badges, plot card (mutation/timer/watered), Brass Can AoE ring.
 - [ ] Build Move mode (`G`/touch/gamepad): highlight, lift, rotate, atomic move, cancel/restore, comfort preview pill, clean exit.
 - [ ] Sound mixer/pitch/ducking, missing-SoundId silence, popups/particles caps, High-only pop-ins/sway, Lite reductions, modal/button tweens.
-- [ ] Satchel filters/hotkeys, continuous planting, Controls & Guide (`H`/`?`, touch-aware), Starter Checklist mark/claim/dismiss/persist.
+- [ ] Satchel filters/hotkeys, continuous planting, Controls & Guide (`H`/`?`, touch-aware), Phone menu apps/scroll/transitions, Build app handoff, Achievements mark/claim/dismiss/persist, TRAVEL [T] ready pill.
+- [ ] Terrain tiling looks seamless; Farm vs Homestead travel and outside-gate arrival; full-screen travel fades + respawn fallback; all signboards raised/facing correctly; brighter shop campfire and paper lantern glow.
 - [ ] Held-harvest hip cosmetic visible on select and fully cleaned on switch/deselect/death/respawn/leave.
 - [ ] Schema v6→v7 migration preserves data and sanitizes malformed new fields.
 - [ ] **Two-player live server:** visit/privacy/block, guestbook, host leave/disconnect mid-visit (toast, teleport home, modal/draft clear, Build Mode exit, fishing cancel), independent concurrent farming/selling/building, no guest edits to host shelter, independent persistence.

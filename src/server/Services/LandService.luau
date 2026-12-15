@@ -61,36 +61,43 @@ local function makePart(
 end
 
 local function makeLabelBoard(parent: Instance, cframe: CFrame, title: string, subtitle: string)
-	local board = makePart(parent, "DeedBoard", Vector3.new(5.4, 2.4, 0.35), cframe, Color3.fromRGB(236, 226, 204), Enum.Material.WoodPlanks)
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "DeedText"
-	gui.Face = Enum.NormalId.Front
-	gui.CanvasSize = Vector2.new(540, 240)
-	-- Keep the deed readable in terrace shade and at night.
-	gui.LightInfluence = 0
-	gui.Parent = board
+	local board = makePart(parent, "DeedBoard", Vector3.new(6.2, 2.6, 0.35), cframe, Color3.fromRGB(236, 226, 204), Enum.Material.WoodPlanks)
+	-- Text on both faces: Front (-Z rotated by the deed yaw) faces the farm
+	-- approach, and the Back face repeats it for players leaving the plot.
+	for _, faceInfo in {
+		{ Face = Enum.NormalId.Front, Name = "DeedText" },
+		{ Face = Enum.NormalId.Back, Name = "DeedTextBack" },
+	} do
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = faceInfo.Name
+		gui.Face = faceInfo.Face
+		gui.CanvasSize = Vector2.new(570, 240)
+		-- Keep the deed readable in terrace shade and at night.
+		gui.LightInfluence = 0
+		gui.Parent = board
 
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -24, 0, 132)
-	titleLabel.Position = UDim2.fromOffset(12, 18)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.TextScaled = true
-	titleLabel.TextWrapped = true
-	titleLabel.TextColor3 = Color3.fromRGB(58, 56, 50)
-	titleLabel.Text = title
-	titleLabel.Parent = gui
+		local titleLabel = Instance.new("TextLabel")
+		titleLabel.Size = UDim2.new(1, -24, 0, 132)
+		titleLabel.Position = UDim2.fromOffset(12, 18)
+		titleLabel.BackgroundTransparency = 1
+		titleLabel.Font = Enum.Font.GothamBold
+		titleLabel.TextScaled = true
+		titleLabel.TextWrapped = true
+		titleLabel.TextColor3 = Color3.fromRGB(58, 56, 50)
+		titleLabel.Text = title
+		titleLabel.Parent = gui
 
-	local subtitleLabel = Instance.new("TextLabel")
-	subtitleLabel.Size = UDim2.new(1, -24, 0, 62)
-	subtitleLabel.Position = UDim2.fromOffset(12, 154)
-	subtitleLabel.BackgroundTransparency = 1
-	subtitleLabel.Font = Enum.Font.GothamMedium
-	subtitleLabel.TextScaled = true
-	subtitleLabel.TextWrapped = true
-	subtitleLabel.TextColor3 = Color3.fromRGB(84, 94, 74)
-	subtitleLabel.Text = subtitle
-	subtitleLabel.Parent = gui
+		local subtitleLabel = Instance.new("TextLabel")
+		subtitleLabel.Size = UDim2.new(1, -24, 0, 62)
+		subtitleLabel.Position = UDim2.fromOffset(12, 154)
+		subtitleLabel.BackgroundTransparency = 1
+		subtitleLabel.Font = Enum.Font.GothamMedium
+		subtitleLabel.TextScaled = true
+		subtitleLabel.TextWrapped = true
+		subtitleLabel.TextColor3 = Color3.fromRGB(84, 94, 74)
+		subtitleLabel.Text = subtitle
+		subtitleLabel.Parent = gui
+	end
 	return board
 end
 
@@ -320,15 +327,21 @@ local function buildDeedSign(zone: Types.LandZoneDef, parent: Instance)
 	local base = zone.SignPosition
 	local yaw = CFrame.Angles(0, math.rad(zone.SignYaw), 0)
 	local facing = yaw.LookVector
+	-- Tall post and high board: centre 8.15 with a 2.6-tall board puts its
+	-- bottom at 6.85 over the sign base, clear of heads, and the 0.45
+	-- facing offset (post half 0.25 + board half 0.175 = 0.425) clears the
+	-- post face instead of embedding the board in it. The prompt stays on
+	-- the board at its existing 12-stud reach, well within range from the
+	-- ground where players read it.
 	makePart(
 		parent,
 		"LandDeedPost",
-		Vector3.new(0.5, 4.0, 0.5),
-		CFrame.new(base + Vector3.new(0, 2.0, 0)),
+		Vector3.new(0.5, 9.4, 0.5),
+		CFrame.new(base + Vector3.new(0, 4.7, 0)),
 		WOOD_DARK,
 		Enum.Material.Wood
 	)
-	local boardCFrame = CFrame.new(base + Vector3.new(0, 4.6, 0) + facing * 0.35) * yaw
+	local boardCFrame = CFrame.new(base + Vector3.new(0, 8.15, 0) + facing * 0.45) * yaw
 	local board = makeLabelBoard(
 		parent,
 		boardCFrame,

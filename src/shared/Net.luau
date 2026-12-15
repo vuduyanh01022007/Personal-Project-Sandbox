@@ -38,6 +38,7 @@ local EVENTS: { [string]: string } = {
 	LockedItemsSync = "LockedItemsSync",
 	WorldFeedback = "WorldFeedback",
 	OnboardingSync = "OnboardingSync",
+	TravelTransition = "TravelTransition",
 
 	-- Client -> server
 	EquipItem = "EquipItem",

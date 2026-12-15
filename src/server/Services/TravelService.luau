@@ -16,6 +16,9 @@ local SocialService = require(script.Parent.SocialService)
 local ShelterService = require(script.Parent.ShelterService)
 
 local cooldowns: { [Player]: number } = {}
+-- Latest-wins guard for the delayed fade-covered pivot: a newer accepted
+-- travel supersedes any pivot still waiting behind the transition fade.
+local travelTokens: { [Player]: number } = {}
 local initialised = false
 
 local TravelService = {}
@@ -67,10 +70,11 @@ local function travelTo(player: Player, destinationId: any)
 	-- A cast would keep waiting after the player jumps; pack it up first.
 	FishingService.cancelForPlayer(player, "You packed up your line and set off.")
 
-	-- "Shelter" must resolve to the traveller's own lane, not a fixed spot
-	-- that belongs to whoever claimed lane 0 on this server.
+	-- "homestead" (and the legacy "shelter" alias, which TravelConfig.get
+	-- resolves to it) must resolve to the traveller's own lot, not the fixed
+	-- shelter-district fallback that belongs to whoever claimed lane 0 here.
 	local arrivalPosition = destination.Position
-	if destination.Id == "shelter" then
+	if destination.Id == "homestead" then
 		local ownPoint = ShelterService.getTravelPoint(player)
 		if ownPoint then
 			arrivalPosition = ownPoint
@@ -80,26 +84,54 @@ local function travelTo(player: Player, destinationId: any)
 	local x = arrivalPosition.X
 	local z = arrivalPosition.Z
 	local y = groundYAt(x, z) + TravelConfig.ArrivalHeight
-	local arrivalYaw = if destination.Id == "shelter" then 180 else destination.Yaw
+	-- Homestead arrivals land just outside their own gate and face through it
+	-- at the yard and shelter (yaw 180, matching the destination's Yaw).
+	local arrivalYaw = if destination.Id == "homestead" then 180 else destination.Yaw
 	local arrival = CFrame.new(Vector3.new(x, y, z)) * CFrame.Angles(0, math.rad(arrivalYaw), 0)
-	character:PivotTo(arrival)
 
-	-- The client camera uses this to face the arrival point instead of keeping
-	-- the yaw it had before the jump.
-	player:SetAttribute("ArrivalYaw", arrivalYaw)
-	task.delay(2, function()
-		if player.Parent and player:GetAttribute("ArrivalYaw") == arrivalYaw then
-			player:SetAttribute("ArrivalYaw", nil)
+	-- Fade the client out first, then pivot behind the opaque screen and
+	-- fade back in, so the jump itself is never seen. The cooldown above is
+	-- already consumed, so this returns at once and the pivot lands 0.20s
+	-- later, covered by the client's 0.22s fade-out. The token keeps only
+	-- the newest accepted travel; an aborted pivot still fires "In" so the
+	-- client is never left staring at a fully opaque screen.
+	local token = (travelTokens[player] or 0) + 1
+	travelTokens[player] = token
+	Net.fireClient(player, Net.Events.TravelTransition, "Out", destination.DisplayName)
+	task.delay(0.2, function()
+		if travelTokens[player] ~= token then
+			return
 		end
+		if not player.Parent then
+			return
+		end
+		local currentCharacter = player.Character
+		local currentHumanoid = if currentCharacter then currentCharacter:FindFirstChildOfClass("Humanoid") else nil
+		if currentCharacter ~= character or not currentHumanoid or currentHumanoid.Health <= 0 then
+			Net.fireClient(player, Net.Events.TravelTransition, "In")
+			return
+		end
+
+		character:PivotTo(arrival)
+
+		-- The client camera uses this to face the arrival point instead of
+		-- keeping the yaw it had before the jump.
+		player:SetAttribute("ArrivalYaw", arrivalYaw)
+		task.delay(2, function()
+			if player.Parent and player:GetAttribute("ArrivalYaw") == arrivalYaw then
+				player:SetAttribute("ArrivalYaw", nil)
+			end
+		end)
+
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+
+		Net.fireClient(player, Net.Events.TravelTransition, "In")
+		Net.fireClient(player, Net.Events.Toast, `Travelled to {destination.DisplayName}.`, "success")
 	end)
-
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root and root:IsA("BasePart") then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-	end
-
-	Net.fireClient(player, Net.Events.Toast, `Travelled to {destination.DisplayName}.`, "success")
 end
 
 function TravelService.init()
@@ -114,6 +146,7 @@ function TravelService.init()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		cooldowns[player] = nil
+		travelTokens[player] = nil
 	end)
 
 	print("[SaltpineCove][Travel] fast travel ready")

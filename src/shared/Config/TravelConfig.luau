@@ -1,6 +1,12 @@
 --!strict
 -- Fast-travel destinations. The client uses the display fields; the server uses
 -- Position/Yaw to place the character and never accepts client coordinates.
+--
+-- "farm" is the shared farm/spawn in the settlement centre. "homestead" is the
+-- traveller's OWN shelter lot: its Position here is only a fallback in the
+-- shelter district for when the player's own zone is not ready, and the
+-- server resolves the real arrival per player (see TravelService). Old
+-- clients that still send "shelter" keep working through Aliases below.
 
 export type Destination = {
 	Id: string,
@@ -15,20 +21,20 @@ export type Destination = {
 
 local Destinations: { Destination } = {
 	{
-		Id = "homestead",
-		DisplayName = "Homestead",
-		Subtitle = "Farm plots, spawn, and the market avenue",
-		Icon = "H",
-		AccentColor = Color3.fromRGB(121, 150, 112),
+		Id = "farm",
+		DisplayName = "Farm",
+		Subtitle = "Crop plots, spawn, and the farmyard",
+		Icon = "F",
+		AccentColor = Color3.fromRGB(99, 132, 79),
 		Position = Vector3.new(0, 0, 20),
 		Yaw = 0,
 		Order = 1,
 	},
 	{
-		Id = "shelter",
-		DisplayName = "Shelter & Guestbook",
-		Subtitle = "Your yard, comfort furniture, and serenity rest",
-		Icon = "S",
+		Id = "homestead",
+		DisplayName = "Homestead",
+		Subtitle = "Your shelter, yard, and guestbook",
+		Icon = "H",
 		AccentColor = Color3.fromRGB(121, 150, 112),
 		Position = Vector3.new(222, 0, 0),
 		Yaw = 180,
@@ -76,14 +82,20 @@ local Destinations: { Destination } = {
 	},
 }
 
+local Aliases: { [string]: string } = {
+	shelter = "homestead",
+}
+
 local TravelConfig = {
 	CooldownSeconds = 3,
 	ArrivalHeight = 3.2,
 	Destinations = Destinations,
+	Aliases = Aliases,
 
 	get = function(id: string): Destination?
+		local resolvedId = Aliases[id] or id
 		for _, destination in Destinations do
-			if destination.Id == id then
+			if destination.Id == resolvedId then
 				return destination
 			end
 		end

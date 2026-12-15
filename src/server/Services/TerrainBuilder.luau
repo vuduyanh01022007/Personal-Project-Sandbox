@@ -1,13 +1,23 @@
 --!strict
--- Procedural block landscape.
+-- Procedural block landscape: a single, non-overlapping tiled heightfield.
 --
--- The playable homestead, market, trails, mountain, and coast stay flat. Around
--- them the meadow is built from randomly sized blocky hills so the map reads as
--- layered terrain instead of one flat baseplate. A distance-based falloff makes
--- the flat zones rise gently into the hills, and small detail cubes soften the
--- seams between them. Cell heights are low-pass averaged with neighbouring
--- cells and per-block offsets are small, so adjacent chunks step gently while
--- the blocky character remains.
+-- The playable homestead, market, trails, mountain, and coast stay flat.
+-- Around them the meadow is one layer of exact, abutting tiles: the world is
+-- partitioned by a 20-stud grid, each emitted tile fills one whole cell (or,
+-- only where a cell borders a gameplay exclusion, one aligned sub-tile of
+-- that cell), and no two tiles ever occupy the same XZ area. There is no bed
+-- under a ragged block, no jittered block through its neighbour, no detail
+-- cube on top of a coarse block, and no overlapping rim step, so adjacent
+-- tops can meet at an edge but can never interpenetrate or z-fight. Cells
+-- wholly inside a gameplay exclusion emit nothing and the flat ground there
+-- shows through; cells that merely touch an exclusion are subdivided
+-- 20 -> 10 -> 5 studs towards the border and the smallest tiles that still
+-- intersect the exclusion are skipped, so a hill never buries a trail or a
+-- flat district either. Boulder props sit wholly above their tile top (a
+-- small epsilon clear, contained inside one tile) and are not terrain layer
+-- geometry. Tile tops are the same low-pass smoothed height field the old
+-- coarse blocks sampled, so the hills keep their gentle layered look while
+-- every step between neighbouring tiles stays small.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local WorldLayout = require(
@@ -20,12 +30,20 @@ type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 
 local EXTENT = WorldLayout.TerrainExtent
 local COARSE_CELL = 20
+local MIN_SUBTILE = 5
+-- Tiles extend this far below their top so the block reaches down through
+-- the baseplate instead of ending in mid-air at a neighbour's step.
+local TILE_DEPTH_BELOW_TOP = 14
+-- Smallest top above the flat baseplate. A tile whose smoothed height is
+-- lower than this (only right at an exclusion border or the world rim,
+-- where the field sinks to zero) is raised to this height instead of being
+-- skipped or left coplanar with the baseplate top face.
+local MIN_VISIBLE_HEIGHT = 0.15
 -- Wider sink/blend bands: peak slope in those bands scales with 1/band width,
 -- so widening them directly lowers cell-to-cell steps at flat-zone edges and
 -- at the map rim without flattening the mainland itself.
 local EDGE_SINK = 150
 local TRANSITION_BLEND = 160
-local MIN_VISIBLE_HEIGHT = 0.12
 
 local GRASS_COLORS = {
 	Color3.fromRGB(99, 132, 79),
@@ -82,6 +100,42 @@ local function intersectsExclusion(
 	return false
 end
 
+-- True when the tile rect [minX, maxX] x [minZ, maxZ] lies wholly inside one
+-- gameplay exclusion. Such tiles emit nothing: the flat area already has its
+-- own ground there.
+local function rectWhollyInsideExclusion(
+	exclusions: { Rect },
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number
+): boolean
+	for _, rect in exclusions do
+		if minX >= rect.MinX and maxX <= rect.MaxX and minZ >= rect.MinZ and maxZ <= rect.MaxZ then
+			return true
+		end
+	end
+	return false
+end
+
+-- True when the tile rect overlaps an exclusion with positive area. Touching
+-- along a shared edge does not count, which is what lets neighbouring tiles
+-- (and tiles next to an exclusion) abut exactly.
+local function rectIntersectsExclusion(
+	exclusions: { Rect },
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number
+): boolean
+	for _, rect in exclusions do
+		if maxX > rect.MinX and minX < rect.MaxX and maxZ > rect.MinZ and minZ < rect.MaxZ then
+			return true
+		end
+	end
+	return false
+end
+
 -- Distance to the nearest gameplay rectangle, with a slow wobble so the edge
 -- of the hills is an organic curve rather than a ruler-straight wall.
 local function edgeDistance(x: number, z: number, exclusions: { Rect }): number
@@ -118,7 +172,8 @@ local function rawHeight(x: number, z: number): number
 	return math.clamp(height, 0, 44)
 end
 
--- Height used for both the block tops and every piece of scattered scenery.
+-- Smooth height field used for every tile top and, through the recorded tile
+-- tops below, for all scattered scenery.
 local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	local blend = flatness(x, z, exclusions)
 	local height = rawHeight(x, z) * blend + blend * 0.9
@@ -128,86 +183,70 @@ local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	return height * edge
 end
 
--- Actual block tops recorded per coarse cell. Scenery snaps to these instead
--- of re-sampling the smooth height field, which drifted from the cubes.
-local cellTops: { [string]: number } = {}
-type TopRect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number, Top: number }
-local topRects: { TopRect } = {}
-
-local function cellKey(x: number, z: number): string
-	local cx = math.floor(x / COARSE_CELL)
-	local cz = math.floor(z / COARSE_CELL)
-	return `{cx},{cz}`
+-- Smoothed tile height at a tile centre, plus a slope proxy for colouring.
+-- The kernel is exactly what the old coarse blocks sampled (footprint mean
+-- blended with its minimum, averaged with the four neighbouring coarse
+-- centres) generalised to any centre, so a subdivided 10- or 5-stud tile
+-- uses the same fixed 20-stud smoothing radius as a full cell and the two
+-- agree where they meet at an exclusion border. Returns (height, slope),
+-- slope being the largest centre-to-footprint-edge height change.
+local function smoothedHeightAt(x: number, z: number, exclusions: { Rect }): (number, number)
+	local centreHeight = heightAt(x, z, exclusions)
+	local westHeight = heightAt(x - COARSE_CELL * 0.5, z, exclusions)
+	local eastHeight = heightAt(x + COARSE_CELL * 0.5, z, exclusions)
+	local northHeight = heightAt(x, z - COARSE_CELL * 0.5, exclusions)
+	local southHeight = heightAt(x, z + COARSE_CELL * 0.5, exclusions)
+	local footprintMin = math.min(centreHeight, westHeight, eastHeight, northHeight, southHeight)
+	local footprintMean = (centreHeight + westHeight + eastHeight + northHeight + southHeight) / 5
+	local footprintHeight = footprintMean * 0.65 + footprintMin * 0.35
+	local neighbourMean = (
+		centreHeight
+		+ heightAt(x - COARSE_CELL, z, exclusions)
+		+ heightAt(x + COARSE_CELL, z, exclusions)
+		+ heightAt(x, z - COARSE_CELL, exclusions)
+		+ heightAt(x, z + COARSE_CELL, exclusions)
+	) / 5
+	local slope = math.max(
+		math.abs(westHeight - centreHeight),
+		math.abs(eastHeight - centreHeight),
+		math.abs(northHeight - centreHeight),
+		math.abs(southHeight - centreHeight)
+	)
+	return (footprintHeight + neighbourMean) * 0.5, slope
 end
 
-local function _cellTopAt(x: number, z: number): number?
-	return cellTops[cellKey(x, z)]
-end
+-- Recorded tile tops, kept per tile size. Tiles form a partition, so a point
+-- is covered by at most one tile: surfaceAt probes the 20-stud map for its
+-- parent cell, then the 10-stud map, then the 5-stud map, and the first hit
+-- is the exact top under the point (no scan, no neighbour guessing). A miss
+-- in all three means the point is in a skipped exclusion sliver or outside
+-- the extent, where the flat ground at groundY is the surface.
+local tileTops20: { [number]: number } = {}
+local tileTops10: { [number]: number } = {}
+local tileTops5: { [number]: number } = {}
 
-local function stackedFrom(map: { [string]: number }, x: number, z: number): number?
-	local cx = math.floor(x / COARSE_CELL)
-	local cz = math.floor(z / COARSE_CELL)
-	local best: number? = nil
-	for ox = -1, 1 do
-		for oz = -1, 1 do
-			local top = map[`{cx + ox},{cz + oz}`]
-			if top and (best == nil or top > best) then
-				best = top
-			end
-		end
-	end
-	return best
-end
-
--- Highest top among the cell and its neighbours. A ragged block can overlap
--- into the next cell, so the 3x3 window is what a point actually rests on.
-local function stackedTopAt(x: number, z: number): number?
-	return stackedFrom(cellTops, x, z)
-end
-
--- Exact highest block top under a point. Scenery uses this so its base matches
--- the cube it stands on rather than an approximate grid cell.
-local function topAtPoint(x: number, z: number): number?
-	local best: number? = nil
-	for _, rect in topRects do
-		if x >= rect.MinX and x <= rect.MaxX and z >= rect.MinZ and z <= rect.MaxZ then
-			if best == nil or rect.Top > best then
-				best = rect.Top
-			end
-		end
-	end
-	return best
-end
-
-local function recordTop(
-	into: { [string]: number },
-	minX: number,
-	maxX: number,
-	minZ: number,
-	maxZ: number,
-	top: number
-)
-	local fromX = math.floor(minX / COARSE_CELL)
-	local toX = math.floor((maxX - 0.001) / COARSE_CELL)
-	local fromZ = math.floor(minZ / COARSE_CELL)
-	local toZ = math.floor((maxZ - 0.001) / COARSE_CELL)
-	for cx = fromX, toX do
-		for cz = fromZ, toZ do
-			local key = `{cx},{cz}`
-			local existing = into[key]
-			if existing == nil or top > existing then
-				into[key] = top
-			end
-		end
+local function recordTileTop(size: number, minX: number, minZ: number, topY: number)
+	if size == COARSE_CELL then
+		local cx = math.floor(minX / COARSE_CELL)
+		local cz = math.floor(minZ / COARSE_CELL)
+		tileTops20[(cx + 64) * 128 + (cz + 64)] = topY
+	elseif size == COARSE_CELL * 0.5 then
+		local cx = math.floor(minX / (COARSE_CELL * 0.5))
+		local cz = math.floor(minZ / (COARSE_CELL * 0.5))
+		tileTops10[(cx + 128) * 256 + (cz + 128)] = topY
+	else
+		local cx = math.floor(minX / MIN_SUBTILE)
+		local cz = math.floor(minZ / MIN_SUBTILE)
+		tileTops5[(cx + 256) * 512 + (cz + 256)] = topY
 	end
 end
-
-
 
 local function pickColor(colors: { Color3 }, rng: Random): Color3
 	return colors[rng:NextInteger(1, #colors)]
 end
 
+-- Builds a single anchored block. Recording tops is the caller's job (boulder
+-- props intentionally do not record themselves as terrain).
 local function makeBlock(
 	parent: Instance,
 	name: string,
@@ -231,13 +270,6 @@ local function makeBlock(
 	part.CastShadow = true
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
-	table.insert(topRects, {
-		MinX = part.CFrame.X - part.Size.X * 0.5,
-		MaxX = part.CFrame.X + part.Size.X * 0.5,
-		MinZ = part.CFrame.Z - part.Size.Z * 0.5,
-		MaxZ = part.CFrame.Z + part.Size.Z * 0.5,
-		Top = part.CFrame.Y + part.Size.Y * 0.5,
-	})
 	-- Slight per-block tint variation keeps large faces from looking flat.
 	local tint = rng:NextNumber(-0.025, 0.025)
 	part.Color = Color3.new(
@@ -262,248 +294,131 @@ local function surfaceMaterial(height: number, rng: Random): (Color3, Enum.Mater
 	return pickColor(GRASS_COLORS, rng), Enum.Material.Grass
 end
 
-local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
-	local count = 0
-	local halfExtent = EXTENT
-
-	for gx = -halfExtent, halfExtent - 1, COARSE_CELL do
-		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
-			local centerX = gx + COARSE_CELL * 0.5
-			local centerZ = gz + COARSE_CELL * 0.5
-			-- Sample the footprint too; using the centre alone leaves a tall
-			-- cube face hanging over the flat zones. Blend the footprint mean
-			-- with its minimum (the mean lowers chunk-to-chunk variance while
-			-- keeping part of the minimum guards the downhill/flat-zone edge),
-			-- then low-pass against neighbouring cell centres so adjacent
-			-- chunk tops stay close where the fine field wiggles.
-			local centreHeight = heightAt(centerX, centerZ, exclusions)
-			local westHeight = heightAt(centerX - COARSE_CELL * 0.5, centerZ, exclusions)
-			local eastHeight = heightAt(centerX + COARSE_CELL * 0.5, centerZ, exclusions)
-			local northHeight = heightAt(centerX, centerZ - COARSE_CELL * 0.5, exclusions)
-			local southHeight = heightAt(centerX, centerZ + COARSE_CELL * 0.5, exclusions)
-			local footprintMin = math.min(centreHeight, westHeight, eastHeight, northHeight, southHeight)
-			local footprintMean = (centreHeight + westHeight + eastHeight + northHeight + southHeight) / 5
-			local footprintHeight = footprintMean * 0.65 + footprintMin * 0.35
-			local neighbourMean = (
-				centreHeight
-				+ heightAt(centerX - COARSE_CELL, centerZ, exclusions)
-				+ heightAt(centerX + COARSE_CELL, centerZ, exclusions)
-				+ heightAt(centerX, centerZ - COARSE_CELL, exclusions)
-				+ heightAt(centerX, centerZ + COARSE_CELL, exclusions)
-			) / 5
-			local height = (footprintHeight + neighbourMean) * 0.5
-			if height >= MIN_VISIBLE_HEIGHT then
-				-- A continuous 16-stud bed closes the ragged tops so gaps can
-				-- never expose the baseplate as a shaft.
-				if not intersectsExclusion(exclusions, centerX, centerZ, COARSE_CELL * 0.5 + 0.3, COARSE_CELL * 0.5 + 0.3, 0.5) then
-					local bedTop = groundY + height
-					local bedDepth = height + 14
-					makeBlock(
-						parent,
-						"TerrainBed",
-						Vector3.new(COARSE_CELL + 0.6, bedDepth, COARSE_CELL + 0.6),
-						CFrame.new(centerX, bedTop - bedDepth * 0.5, centerZ),
-						pickColor(HIGHLAND_COLORS, rng),
-						Enum.Material.Grass,
-						rng
-					)
-					recordTop(
-						cellTops,
-						centerX - COARSE_CELL * 0.5,
-						centerX + COARSE_CELL * 0.5,
-						centerZ - COARSE_CELL * 0.5,
-						centerZ + COARSE_CELL * 0.5,
-						height
-					)
-					count += 1
-				end
-
-				-- Modest jitter/size variation so tops do not read as identical
-				-- terraces, kept small enough that neighbouring chunks do not
-				-- step by several studs from randomness alone.
-				local jitterX = rng:NextNumber(-1.5, 1.5)
-				local jitterZ = rng:NextNumber(-1.5, 1.5)
-				local width = rng:NextNumber(19, 24)
-				local depth = rng:NextNumber(19, 24)
-				local raggedHeight = math.max(MIN_VISIBLE_HEIGHT, height + rng:NextNumber(-0.45, 0.65))
-				local x = centerX + jitterX
-				local z = centerZ + jitterZ
-				if not intersectsExclusion(exclusions, x, z, width * 0.5, depth * 0.5, 3) then
-					local slope = math.max(
-						math.abs(heightAt(x + 8, z, exclusions) - height),
-						math.abs(heightAt(x - 8, z, exclusions) - height),
-						math.abs(heightAt(x, z + 8, exclusions) - height),
-						math.abs(heightAt(x, z - 8, exclusions) - height)
-					)
-					local color, material = surfaceMaterial(raggedHeight, rng)
-					if slope > 3.4 and rng:NextNumber() < 0.6 then
-						color = pickColor(if rng:NextNumber() < 0.25 then EARTH_COLORS else ROCK_COLORS, rng)
-						material = if rng:NextNumber() < 0.5 then Enum.Material.Rock else Enum.Material.Slate
-					elseif slope > 1.5 then
-						-- Steep grass reads darker, like the shadowed slopes in the
-						-- reference, without turning the whole meadow rocky.
-						color = pickColor(HIGHLAND_COLORS, rng)
-					end
-					local baseDepth = raggedHeight + 14
-					local topY = groundY + raggedHeight
-					local size = Vector3.new(width, baseDepth, depth)
-					local cframe = CFrame.new(x, topY - baseDepth * 0.5, z)
-					makeBlock(parent, "TerrainBlock", size, cframe, color, material, rng)
-					recordTop(
-						cellTops,
-						x - width * 0.5,
-						x + width * 0.5,
-						z - depth * 0.5,
-						z + depth * 0.5,
-						raggedHeight
-					)
-					count += 1
-				end
-			end
+-- Emits the tile covering [minX, minX+size] x [minZ, minZ+size], subdividing
+-- towards an exclusion border as needed. Returns the number of tiles emitted
+-- (0 or 1, or the sum over quadrants when subdivided). Because subdivision
+-- splits its parent into four exact quadrants and top-level cells partition
+-- the extent, every emitted tile is disjoint in XZ from every other.
+local function buildTile(
+	parent: Instance,
+	minX: number,
+	minZ: number,
+	size: number,
+	groundY: number,
+	exclusions: { Rect },
+	rng: Random
+): number
+	local maxX = minX + size
+	local maxZ = minZ + size
+	if rectWhollyInsideExclusion(exclusions, minX, maxX, minZ, maxZ) then
+		return 0
+	end
+	if rectIntersectsExclusion(exclusions, minX, maxX, minZ, maxZ) then
+		if size <= MIN_SUBTILE then
+			-- Smallest tile still crossing the border: skip it rather than
+			-- raise a slab over flat gameplay ground. Its outside sliver is
+			-- where the height field is already sinking to the flat, so
+			-- flat ground showing there reads as the apron of the area.
+			return 0
 		end
+		local half = size * 0.5
+		return buildTile(parent, minX, minZ, half, groundY, exclusions, rng)
+			+ buildTile(parent, minX + half, minZ, half, groundY, exclusions, rng)
+			+ buildTile(parent, minX, minZ + half, half, groundY, exclusions, rng)
+			+ buildTile(parent, minX + half, minZ + half, half, groundY, exclusions, rng)
 	end
 
-	return count
-end
-
-local function buildDetails(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
-	local count = 0
-	local halfExtent = EXTENT
-
-	for gx = -halfExtent, halfExtent - 1, COARSE_CELL do
-		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
-			local centerX = gx + COARSE_CELL * 0.5
-			local centerZ = gz + COARSE_CELL * 0.5
-			local height = heightAt(centerX, centerZ, exclusions)
-			if height >= MIN_VISIBLE_HEIGHT then
-				local rolls = rng:NextInteger(2, 4)
-				for _ = 1, rolls do
-					-- More detail near the transition, where the eye reads the seam.
-					local nearFlat = flatness(centerX, centerZ, exclusions) < 0.85
-					if nearFlat or rng:NextNumber() < 0.35 then
-						local sizeX = rng:NextNumber(4.5, 11)
-						local sizeZ = rng:NextNumber(4.5, 11)
-						local offsetX = centerX + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
-						local offsetZ = centerZ + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
-						local lift = rng:NextNumber(0.15, 0.75)
-						-- Layer on the recorded cube top, not the smooth field, so
-						-- details are visible instead of buried inside the coarse
-						-- block above them.
-						local baseHeight = stackedTopAt(offsetX, offsetZ)
-						local color, material
-						if baseHeight and baseHeight > 12 and rng:NextNumber() < 0.3 then
-							color = pickColor(ROCK_COLORS, rng)
-							material = Enum.Material.Rock
-						else
-							color = pickColor(if baseHeight and baseHeight > 10 then HIGHLAND_COLORS else GRASS_COLORS, rng)
-							material = Enum.Material.Grass
-						end
-						if
-							baseHeight
-							and not intersectsExclusion(exclusions, offsetX, offsetZ, sizeX * 0.5, sizeZ * 0.5, 1.5)
-						then
-							local topY = groundY + baseHeight + lift
-							local baseDepth = math.min(baseHeight + lift + 8, 44)
-							local part = makeBlock(
-								parent,
-								"TerrainDetail",
-								Vector3.new(sizeX, baseDepth, sizeZ),
-								CFrame.new(offsetX, topY - baseDepth * 0.5, offsetZ),
-								color,
-								material,
-								rng
-							)
-							part.CastShadow = false
-							part.CanQuery = false
-							count += 1
-						end
-					end
-				end
-			end
-		end
+	local centerX = minX + size * 0.5
+	local centerZ = minZ + size * 0.5
+	local smoothedHeight, slope = smoothedHeightAt(centerX, centerZ, exclusions)
+	local height = math.max(smoothedHeight, MIN_VISIBLE_HEIGHT)
+	local color, material = surfaceMaterial(height, rng)
+	if slope > 3.4 and rng:NextNumber() < 0.6 then
+		color = pickColor(if rng:NextNumber() < 0.25 then EARTH_COLORS else ROCK_COLORS, rng)
+		material = if rng:NextNumber() < 0.5 then Enum.Material.Rock else Enum.Material.Slate
+	elseif slope > 1.5 then
+		-- Steep grass reads darker, like the shadowed slopes in the
+		-- reference, without turning the whole meadow rocky.
+		color = pickColor(HIGHLAND_COLORS, rng)
 	end
-
-	return count
+	local depth = height + TILE_DEPTH_BELOW_TOP
+	local topY = groundY + height
+	makeBlock(
+		parent,
+		"TerrainTile",
+		Vector3.new(size, depth, size),
+		CFrame.new(centerX, topY - depth * 0.5, centerZ),
+		color,
+		material,
+		rng
+	)
+	recordTileTop(size, minX, minZ, topY)
+	return 1
 end
 
--- Low, small blocks along the edge of every flat gameplay area. Coarse cells
--- that touch an exclusion are skipped, which would otherwise leave a visible
--- wall between the meadow and the first hills. This band steps the ground up
--- gradually instead.
-local function buildTransitionRim(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+local function buildTiles(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
 	local count = 0
-	local step = 8
-	for gx = -EXTENT, EXTENT - step, step do
-		for gz = -EXTENT, EXTENT - step, step do
-			local x = gx + step * 0.5
-			local z = gz + step * 0.5
-			local nearest = edgeDistance(x, z, exclusions)
-			if nearest > 0.5 and nearest <= 20 then
-				local sizeX = rng:NextNumber(9, 12)
-				local sizeZ = rng:NextNumber(9, 12)
-				if not intersectsExclusion(exclusions, x, z, sizeX * 0.5, sizeZ * 0.5, 0.5) then
-					local height = heightAt(x, z, exclusions)
-					-- Monotonic ramp plus a tiny epsilon keeps overlapping steps
-					-- from sharing a coplanar top. The first step stays low
-					-- (~0.22) and rises outward to ~0.77 at 20 studs, meeting
-					-- the coarse blocks, so leaving a gameplay area feels like
-					-- a gentle slope instead of a lip then a dip. (The previous
-					-- ramp ran the other way: ~2.4 at the edge falling outward.)
-					local ramp = smoothstep(nearest / 20) * 0.55
-					local top = groundY + math.max(0.22 + ramp, height * 0.9) + rng:NextNumber(0, 0.05)
-					local depth = math.min(7 + height, 20)
-					local color = pickColor(if height > 8 then HIGHLAND_COLORS else GRASS_COLORS, rng)
-					local part = makeBlock(
-						parent,
-						"TerrainStep",
-						Vector3.new(sizeX, depth, sizeZ),
-						CFrame.new(x, top - depth * 0.5, z),
-						color,
-						Enum.Material.Grass,
-						rng
-					)
-					part.CastShadow = false
-					recordTop(
-						cellTops,
-						x - sizeX * 0.5,
-						x + sizeX * 0.5,
-						z - sizeZ * 0.5,
-						z + sizeZ * 0.5,
-						top - groundY
-					)
-					count += 1
-				end
-			end
+	for gx = -EXTENT, EXTENT - COARSE_CELL, COARSE_CELL do
+		for gz = -EXTENT, EXTENT - COARSE_CELL, COARSE_CELL do
+			count += buildTile(parent, gx, gz, COARSE_CELL, groundY, exclusions, rng)
 		end
 	end
 	return count
 end
 
 -- A handful of chunky boulders break up the hills the way the reference
--- screenshots do. They sit outside gameplay zones and never block a trail.
-local function buildBoulders(parent: Instance, groundY: number, exclusions: { Rect }, rng: Random): number
+-- screenshots do. They are props sitting on a tile, not a terrain layer: each
+-- one is yaw-only (so its flat bottom stays parallel to the tile top), lifted
+-- a hair clear of the tile it sits on, kept wholly inside a single tile top,
+-- and kept apart from the other boulders, so no volumes interpenetrate.
+local function buildBoulders(
+	parent: Instance,
+	groundY: number,
+	exclusions: { Rect },
+	rng: Random,
+	surfaceAt: (x: number, z: number) -> number
+): number
 	local count = 0
 	local attempts = 0
-	while count < 90 and attempts < 1200 do
+	local placed: { { X: number, Z: number, Radius: number } } = {}
+	while count < 90 and attempts < 6000 do
 		attempts += 1
 		local x = rng:NextNumber(-EXTENT + 30, EXTENT - 30)
 		local z = rng:NextNumber(-EXTENT + 30, EXTENT - 30)
-		local height = stackedTopAt(x, z)
-		if height and height > 2 and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
-			local size = rng:NextNumber(4.5, 10.5)
-			local sizeY = size * rng:NextNumber(0.6, 1.25)
-			local color = pickColor(ROCK_COLORS, rng)
+		local size = rng:NextNumber(4.5, 10.5)
+		local sizeY = size * rng:NextNumber(0.6, 1.25)
+		local topY = surfaceAt(x, z)
+		-- The footprint (yaw-rotated, so bounded by a circle of this radius)
+		-- must lie inside one tile: the cardinal probes at that radius have
+		-- to report the same top as the centre.
+		local radius = size * 0.8
+		local onOneTile = surfaceAt(x + radius, z) == topY
+			and surfaceAt(x - radius, z) == topY
+			and surfaceAt(x, z + radius) == topY
+			and surfaceAt(x, z - radius) == topY
+		local separated = true
+		for _, other in placed do
+			local dx = other.X - x
+			local dz = other.Z - z
+			local minDistance = other.Radius + radius + 2
+			if dx * dx + dz * dz < minDistance * minDistance then
+				separated = false
+				break
+			end
+		end
+		if topY - groundY > 2 and onOneTile and separated and not intersectsExclusion(exclusions, x, z, 7, 7, 4) then
 			local yaw = rng:NextNumber(0, math.pi * 2)
 			local part = makeBlock(
 				parent,
 				"Boulder",
 				Vector3.new(size, sizeY, size * rng:NextNumber(0.75, 1.3)),
-				CFrame.new(x, groundY + height + sizeY * 0.24, z) * CFrame.Angles(0, yaw, rng:NextNumber(-0.08, 0.08)),
-				color,
+				CFrame.new(x, topY + sizeY * 0.5 + 0.05, z) * CFrame.Angles(0, yaw, 0),
+				pickColor(ROCK_COLORS, rng),
 				Enum.Material.Rock,
 				rng
 			)
 			part.CastShadow = false
+			table.insert(placed, { X = x, Z = z, Radius = radius })
 			count += 1
 		end
 	end
@@ -512,23 +427,44 @@ end
 
 function TerrainBuilder.build(parent: Instance, groundY: number, exclusions: { Rect }): (number, (x: number, z: number) -> number)
 	local rng = Random.new(20261212)
-	cellTops = {}
-	topRects = {}
-	local coarse = buildCoarse(parent, groundY, exclusions, rng)
-	local steps = buildTransitionRim(parent, groundY, exclusions, rng)
-	local details = buildDetails(parent, groundY, exclusions, rng)
-	local boulders = buildBoulders(parent, groundY, exclusions, rng)
+	tileTops20 = {}
+	tileTops10 = {}
+	tileTops5 = {}
+	local tiles = buildTiles(parent, groundY, exclusions, rng)
 
-	-- Scenery snaps to the recorded cube top in its cell, so trees stand on the
-	-- blocks rather than floating over or sinking into the height field.
+	-- Scenery snaps to the recorded tile top under the point, which is the
+	-- highest (and only) terrain block there, so trees stand exactly on the
+	-- tile they were placed over. Points with no tile (inside an exclusion or
+	-- outside the extent) rest on the flat ground at groundY.
 	local function surfaceAt(x: number, z: number): number
-		return topAtPoint(x, z) or groundY
+		if x < -EXTENT or x > EXTENT or z < -EXTENT or z > EXTENT then
+			return groundY
+		end
+		-- The far rim belongs to the last tile row/column on its inclusive
+		-- edge; nudge those exact-boundary points into it.
+		local qx = if x == EXTENT then EXTENT - 0.001 else x
+		local qz = if z == EXTENT then EXTENT - 0.001 else z
+		local cx20 = math.floor(qx / COARSE_CELL)
+		local cz20 = math.floor(qz / COARSE_CELL)
+		local top20 = tileTops20[(cx20 + 64) * 128 + (cz20 + 64)]
+		if top20 ~= nil then
+			return top20
+		end
+		local cx10 = math.floor(qx / (COARSE_CELL * 0.5))
+		local cz10 = math.floor(qz / (COARSE_CELL * 0.5))
+		local top10 = tileTops10[(cx10 + 128) * 256 + (cz10 + 128)]
+		if top10 ~= nil then
+			return top10
+		end
+		local cx5 = math.floor(qx / MIN_SUBTILE)
+		local cz5 = math.floor(qz / MIN_SUBTILE)
+		return tileTops5[(cx5 + 256) * 512 + (cz5 + 256)] or groundY
 	end
 
-	print(
-		`[SaltpineCove][Terrain] coarse={coarse} steps={steps} details={details} boulders={boulders} blocks={coarse + steps + details + boulders}`
-	)
-	return coarse + steps + details + boulders, surfaceAt
+	local boulders = buildBoulders(parent, groundY, exclusions, rng, surfaceAt)
+
+	print(`[SaltpineCove][Terrain] tiles={tiles} boulders={boulders} blocks={tiles + boulders}`)
+	return tiles + boulders, surfaceAt
 end
 
 return TerrainBuilder
