@@ -7,6 +7,8 @@ local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local SettingsController = require(script.Parent.SettingsController)
+
 local ShoreWavesController = {}
 
 type WaveState = {
@@ -25,7 +27,33 @@ local ripples: { RippleState } = {}
 local foam: BasePart? = nil
 local foamBase: CFrame? = nil
 local foamBaseTransparency = 0.55
+local wavesEnabled = true
 local started = false
+
+local function hideDecorative()
+	if foam then
+		foam.Transparency = 1
+	end
+	for _, wave in breakers do
+		wave.Part.Transparency = 1
+	end
+	for _, ripple in ripples do
+		ripple.Part.Transparency = 1
+	end
+end
+
+-- Keep the shoreline readable while waves are off: water stays where the map
+-- put it, and only the animated foam, breakers, and ripples disappear.
+local function settleWater()
+	for _, water in waterParts do
+		water.Part.CFrame = water.Base
+		water.Part.Transparency = 0.3
+	end
+	if foam and foamBase then
+		foam.CFrame = foamBase
+	end
+	hideDecorative()
+end
 
 local function collect()
 	waterParts = {}
@@ -84,6 +112,12 @@ local function collect()
 			})
 		end
 	end
+
+	-- A late collect() must not resurrect foam or breakers while the player has
+	-- turned ocean waves off.
+	if not wavesEnabled then
+		settleWater()
+	end
 end
 
 local function updateWater(clock: number)
@@ -131,6 +165,16 @@ function ShoreWavesController.start()
 	end
 	started = true
 
+	wavesEnabled = SettingsController.get("OceanWavesEnabled")
+	SettingsController.onChanged("OceanWavesEnabled", function(enabled: boolean)
+		wavesEnabled = enabled
+		if not enabled then
+			settleWater()
+		end
+		-- On re-enable the next Heartbeat frame restores positions and
+		-- transparency from the update loop.
+	end)
+
 	task.spawn(function()
 		local zones = Workspace:WaitForChild("ExplorationZones", 30)
 		if not zones then
@@ -158,6 +202,9 @@ function ShoreWavesController.start()
 		end)
 
 		RunService.Heartbeat:Connect(function()
+			if not wavesEnabled then
+				return
+			end
 			if #waterParts == 0 and #breakers == 0 and #ripples == 0 then
 				return
 			end

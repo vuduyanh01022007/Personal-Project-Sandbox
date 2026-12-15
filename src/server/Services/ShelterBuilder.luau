@@ -9,6 +9,11 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local GridMath = require(Shared:WaitForChild("Utils"):WaitForChild("GridMath"))
+local Config = Shared:WaitForChild("Config")
+local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
+-- No cycle: EnvironmentService does not require ShelterBuilder (or
+-- ShelterService), and its init() runs before ShelterService.init().
+local EnvironmentService = require(script.Parent.EnvironmentService)
 
 local ShelterBuilder = {}
 
@@ -84,6 +89,90 @@ local function groundYAt(x: number, z: number): number
 	return 0
 end
 
+-- A warm hanging lantern for the shelter interiors, switched at night by
+-- EnvironmentService (like the yard lantern below). Authored in the same
+-- pre-ScaleTo coordinates as the buildings, so buildShelterModel scales it
+-- with the walls and roof; callers keep the glass well inside the walls,
+-- below its ridge/beam, and clear of the doorway path. Every part is
+-- non-collidable decor. hangFromY is the underside of the ridge pole or
+-- ceiling beam the rod attaches to, in the same local coordinates.
+local function addInteriorLantern(
+	model: Model,
+	base: CFrame,
+	position: Vector3,
+	hangFromY: number,
+	lightRange: number
+)
+	local glass = makePart(
+		model,
+		"InteriorLanternGlass",
+		Vector3.new(0.48, 0.48, 0.48),
+		base * CFrame.new(position.X, position.Y, position.Z),
+		EnvironmentConfig.LampOffColor,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	glass.Transparency = 0.1
+	glass.CastShadow = false
+
+	makePart(
+		model,
+		"InteriorLanternCap",
+		Vector3.new(0.62, 0.12, 0.62),
+		base * CFrame.new(position.X, position.Y + 0.3, position.Z),
+		DARK_WOOD,
+		Enum.Material.Wood,
+		false
+	)
+	makePart(
+		model,
+		"InteriorLanternBase",
+		Vector3.new(0.6, 0.1, 0.6),
+		base * CFrame.new(position.X, position.Y - 0.29, position.Z),
+		DARK_WOOD,
+		Enum.Material.Wood,
+		false
+	)
+	for _, x in { -0.28, 0.28 } do
+		for _, z in { -0.28, 0.28 } do
+			makePart(
+				model,
+				"InteriorLanternCage",
+				Vector3.new(0.05, 0.58, 0.05),
+				base * CFrame.new(position.X + x, position.Y, position.Z + z),
+				DARK_WOOD,
+				Enum.Material.Wood,
+				false
+			)
+		end
+	end
+
+	-- Short rod from the lantern cap up to the ridge pole / ceiling beam.
+	local capTopY = position.Y + 0.36
+	local rodHeight = hangFromY - capTopY
+	if rodHeight > 0.05 then
+		makePart(
+			model,
+			"InteriorLanternRod",
+			Vector3.new(0.08, rodHeight, 0.08),
+			base * CFrame.new(position.X, capTopY + rodHeight * 0.5, position.Z),
+			CHARCOAL,
+			Enum.Material.Metal,
+			false
+		)
+	end
+
+	local light = Instance.new("PointLight")
+	light.Name = "LampGlow"
+	light.Color = EnvironmentConfig.LampLightColor
+	light.Brightness = 2.8
+	light.Range = lightRange
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = glass
+	EnvironmentService.registerLamp(glass, light)
+end
+
 local function buildTent(model: Model, base: CFrame)
 	local floor = makePart(
 		model,
@@ -118,6 +207,9 @@ local function buildTent(model: Model, base: CFrame)
 		DARK_WOOD,
 		Enum.Material.Wood
 	)
+	-- Lantern hanging from the ridge pole at mid-tent (underside 4.06 = pole
+	-- centre 4.15 minus its half thickness), clear of the open front doorway.
+	addInteriorLantern(model, base, Vector3.new(0, 3.2, 4.0), 4.06, 22)
 	-- Leave the front open as the entrance. The old back panel covered only the
 	-- middle, so fill the whole back triangle in canvas courses.
 	local ridgeY = 4.15
@@ -275,6 +367,10 @@ local function buildCabin(model: Model, base: CFrame)
 		Enum.Material.Slate
 	)
 	makePart(model, "Chimney", Vector3.new(1.2, 3.0, 1.2), base * CFrame.new(4.1, 5.0, 7.6), STONE, Enum.Material.Slate)
+	-- Collar beam across the gable fills at mid-room, with the interior lantern
+	-- hanging below it on a short rod (beam underside 4.16 = 4.3 - 0.14).
+	makePart(model, "CeilingBeam", Vector3.new(12, 0.28, 0.28), base * CFrame.new(0, 4.3, 5), DARK_WOOD, Enum.Material.Wood, false)
+	addInteriorLantern(model, base, Vector3.new(0, 3.4, 5.0), 4.16, 24)
 	-- Close the triangular attic openings above the side walls.
 	addGableFill(model, base, -6, 3.8, 5.13, 5, 4.65, 0.35, LIGHT_WOOD, Enum.Material.WoodPlanks)
 	addGableFill(model, base, 6, 3.8, 5.13, 5, 4.65, 0.35, LIGHT_WOOD, Enum.Material.WoodPlanks)
@@ -330,6 +426,10 @@ local function buildCottage(model: Model, base: CFrame)
 	)
 	makePart(model, "Chimney", Vector3.new(1.4, 3.4, 1.4), base * CFrame.new(5.1, 5.3, 9.5), STONE, Enum.Material.Slate)
 	addGableFill(model, base, -7, 4.0, 5.45, 6, 5.83, 0.35, WHITEWASH, Enum.Material.WoodPlanks)
+	-- Collar beam across the gable fills at mid-room, with the interior lantern
+	-- hanging below it on a short rod (beam underside 4.36 = 4.5 - 0.14).
+	makePart(model, "CeilingBeam", Vector3.new(14, 0.28, 0.28), base * CFrame.new(0, 4.5, 6), DARK_WOOD, Enum.Material.Wood, false)
+	addInteriorLantern(model, base, Vector3.new(-1.0, 3.45, 6.0), 4.36, 24)
 	addGableFill(model, base, 7, 4.0, 5.45, 6, 5.83, 0.35, WHITEWASH, Enum.Material.WoodPlanks)
 
 	model.PrimaryPart = floor
@@ -374,6 +474,49 @@ local function addYardBush(model: Model, x: number, z: number, groundY: number, 
 		false,
 		Enum.PartType.Ball
 	)
+end
+
+-- A small lantern by the gate so every yard has a warm pool of light at
+-- night. Registered with EnvironmentService so it follows the shared
+-- night/rain lamp state, like the trail lamps in ExplorationService.
+local function addYardLantern(model: Model, x: number, z: number, groundY: number)
+	makePart(model, "YardLanternBase", Vector3.new(1.0, 0.24, 1.0), CFrame.new(x, groundY + 0.12, z), STONE, Enum.Material.Slate, true)
+	makePart(model, "YardLanternPost", Vector3.new(0.26, 3.6, 0.26), CFrame.new(x, groundY + 1.95, z), WOOD, Enum.Material.WoodPlanks, true)
+	makePart(model, "YardLanternTray", Vector3.new(0.78, 0.1, 0.78), CFrame.new(x, groundY + 3.45, z), DARK_WOOD, Enum.Material.Wood, false)
+
+	local glass = makePart(
+		model,
+		"YardLanternGlass",
+		Vector3.new(0.62, 0.62, 0.62),
+		CFrame.new(x, groundY + 3.82, z),
+		EnvironmentConfig.LampOffColor,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	glass.Transparency = 0.12
+	glass.CastShadow = false
+	makePart(model, "YardLanternCap", Vector3.new(0.9, 0.12, 0.9), CFrame.new(x, groundY + 4.22, z), DARK_WOOD, Enum.Material.Wood, false)
+	for _, offset in { Vector3.new(-0.39, 0, 0), Vector3.new(0.39, 0, 0), Vector3.new(0, 0, -0.39), Vector3.new(0, 0, 0.39) } do
+		makePart(
+			model,
+			"YardLanternCage",
+			Vector3.new(0.05, 0.74, 0.05),
+			CFrame.new(x + offset.X, groundY + 3.82, z + offset.Z),
+			DARK_WOOD,
+			Enum.Material.Wood,
+			false
+		)
+	end
+
+	local light = Instance.new("PointLight")
+	light.Name = "LampGlow"
+	light.Color = EnvironmentConfig.LampLightColor
+	light.Brightness = 2.8
+	light.Range = 20
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = glass
+	EnvironmentService.registerLamp(glass, light)
 end
 
 -- Landscaping lives outside the build pad so the furniture grid stays clear.
@@ -458,6 +601,11 @@ local function addYardDecor(model: Model, position: Vector3, groundY: number, ha
 	makePart(model, "MailboxPost", Vector3.new(0.26, 2.4, 0.26), CFrame.new(mailboxX, groundY + 1.2, mailboxZ), WOOD, Enum.Material.Wood, true)
 	makePart(model, "Mailbox", Vector3.new(1.35, 0.8, 0.9), CFrame.new(mailboxX, groundY + 2.6, mailboxZ), DARK_WOOD, Enum.Material.WoodPlanks, true)
 	makePart(model, "MailboxFlag", Vector3.new(0.08, 0.55, 0.5), CFrame.new(mailboxX + 0.72, groundY + 2.95, mailboxZ), SAGE, Enum.Material.SmoothPlastic, false)
+
+	-- Lantern just west of the gate: clear of the gate post at x = +/-3.6,
+	-- the flower box by the bench, the entry stones, and the yard apron.
+	-- It sits south of the pad edge, so it never touches the furniture grid.
+	addYardLantern(model, position.X - 5.2, frontZ - 4.7, groundY)
 
 	-- A split-log bench and flower box make the entry feel lived in. Anchor
 	-- them to the gate, not the pad edge, so larger tiers do not spread the

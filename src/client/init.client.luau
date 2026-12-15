@@ -1,7 +1,12 @@
 --!strict
--- Client bootstrap: UI, world interaction, held tools, fishing, music, and
--- atmosphere.
+-- Client bootstrap: settings, audio mixer, UI, world feedback, interaction,
+-- held tools, fishing, music, and atmosphere.
 
+-- Settings first: every controller below reads its initial state from here.
+local SettingsController = require(script.Controllers.SettingsController)
+-- The mixer must exist before UI/music/atmosphere build any Sound instances.
+local SoundController = require(script.Controllers.SoundController)
+local FeedbackController = require(script.Controllers.FeedbackController)
 local UIController = require(script.Controllers.UIController)
 local InteractionController = require(script.Controllers.InteractionController)
 local BuildController = require(script.Controllers.BuildController)
@@ -12,7 +17,12 @@ local TravelCameraController = require(script.Controllers.TravelCameraController
 local ShoreWavesController = require(script.Controllers.ShoreWavesController)
 local PerspectiveController = require(script.Controllers.PerspectiveController)
 
+SettingsController.start()
+SoundController.start()
 UIController.start()
+-- Feedback only listens to remotes; starting it before the gameplay
+-- controllers keeps the first WorldFeedback events from being missed.
+FeedbackController.start()
 InteractionController.start()
 BuildController.start()
 FishingController.start()

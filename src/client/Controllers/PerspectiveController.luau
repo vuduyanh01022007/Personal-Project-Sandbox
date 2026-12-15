@@ -1,11 +1,14 @@
 --!strict
 -- Optional first-person view. The default Roblox camera stays third-person;
 -- pressing P (or the HUD menu button) locks it to the character's head. The
--- setting is client-side only and never touches gameplay state.
+-- FirstPerson preference lives in SettingsController so the Settings panel and
+-- the P hotkey always agree.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+
+local SettingsController = require(script.Parent.SettingsController)
 
 local PerspectiveController = {}
 
@@ -57,28 +60,38 @@ local function applyCameraMode()
 	applyToolVisibility()
 end
 
-function PerspectiveController.isFirstPerson(): boolean
-	return firstPerson
-end
-
-function PerspectiveController.onChanged(listener: Listener)
-	table.insert(listeners, listener)
-	listener(firstPerson)
-end
-
-function PerspectiveController.setFirstPerson(value: boolean)
-	if firstPerson == value then
-		return
-	end
-	firstPerson = value
-	applyCameraMode()
+-- Adopt a value coming from the settings store: apply the camera and tell the
+-- HUD once, only when it actually changed.
+local function notifyListeners()
 	for _, listener in listeners do
 		listener(firstPerson)
 	end
 end
 
+local function sync(value: boolean)
+	if firstPerson == value then
+		return
+	end
+	firstPerson = value
+	applyCameraMode()
+	notifyListeners()
+end
+
+function PerspectiveController.isFirstPerson(): boolean
+	return SettingsController.get("FirstPerson")
+end
+
+function PerspectiveController.onChanged(listener: Listener)
+	table.insert(listeners, listener)
+	listener(SettingsController.get("FirstPerson"))
+end
+
+function PerspectiveController.setFirstPerson(value: boolean)
+	SettingsController.set("FirstPerson", value)
+end
+
 function PerspectiveController.toggle()
-	PerspectiveController.setFirstPerson(not firstPerson)
+	SettingsController.set("FirstPerson", not SettingsController.get("FirstPerson"))
 end
 
 function PerspectiveController.start()
@@ -94,7 +107,12 @@ function PerspectiveController.start()
 	end
 	player.CharacterAdded:Connect(watchCharacter)
 
+	firstPerson = SettingsController.get("FirstPerson")
 	applyCameraMode()
+	SettingsController.onChanged("FirstPerson", sync)
+	-- A snapshot may have landed before this controller started; make sure the
+	-- HUD label matches the camera that start() just applied.
+	notifyListeners()
 
 	ContextActionService:BindAction(
 		"SaltpineFirstPersonToggle",

@@ -277,6 +277,7 @@ local function endVisit(guest: Player, message: string?, travelHome: boolean)
 	end
 	guest:SetAttribute("VisitingUserId", nil)
 	guest:SetAttribute("VisitingName", nil)
+	guest:SetAttribute("GuestbookTargetUserId", nil)
 	if travelHome and guest.Parent then
 		FishingService.cancelForPlayer(guest, "You packed up your line and headed home.")
 		teleport(guest, homeCFrame(guest))
@@ -358,6 +359,7 @@ local function setPrivacy(player: Player, raw: any)
 		return
 	end
 	data.Settings.Privacy = raw
+	data.Settings.PlotPrivacy = raw
 	local guests = guestsByHost[player.UserId]
 	if guests then
 		-- Re-check every current guest against the new gate setting.
@@ -534,6 +536,10 @@ local function toggleBlockedAuthor(player: Player, rawUserId: any)
 		if target and visitsByGuest[target] == player then
 			endVisit(target, "The host ended your visit.", true)
 		end
+		if target and target:GetAttribute("GuestbookTargetUserId") == player.UserId then
+			target:SetAttribute("GuestbookTargetUserId", nil)
+			syncPlayer(target)
+		end
 		toast(player, "That neighbour can no longer visit or sign.", "info")
 	end
 
@@ -552,12 +558,15 @@ local function onPlayerRemoving(player: Player)
 	end
 
 	local guests = guestsByHost[player.UserId]
+	local displacedGuests: { Player } = {}
 	if guests then
 		for guest in guests do
 			if visitsByGuest[guest] == player then
 				visitsByGuest[guest] = nil
 				guest:SetAttribute("VisitingUserId", nil)
 				guest:SetAttribute("VisitingName", nil)
+				guest:SetAttribute("GuestbookTargetUserId", nil)
+				table.insert(displacedGuests, guest)
 				toast(guest, "Your host has left. You returned home.", "info")
 				FishingService.cancelForPlayer(guest, "Your host left, so you packed up your line.")
 				teleport(guest, homeCFrame(guest))
@@ -565,7 +574,16 @@ local function onPlayerRemoving(player: Player)
 		end
 		guestsByHost[player.UserId] = nil
 	end
-	task.defer(syncAll)
+	-- Defer so the departing host's own removal from Players:GetPlayers() has
+	-- settled, then push fresh state (VisitingUserId now nil) to each guest.
+	task.defer(function()
+		syncAll()
+		for _, guest in displacedGuests do
+			if guest.Parent then
+				syncPlayer(guest)
+			end
+		end
+	end)
 end
 
 function SocialService.isVisiting(player: Player): boolean

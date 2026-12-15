@@ -1,10 +1,10 @@
-# 🌲 Saltpine Cove
+# Saltpine Cove
 
 **A cozy, server-authoritative seaside homestead for Roblox.**
 
 Farm a small plot by the water, build and furnish a cabin, then wander the pine-covered mountain and the tide line for forage, fish, and rare finds. Saltpine Cove is designed to be a calm place you return to — short, satisfying sessions instead of a grind.
 
-> **Status:** Phases 1–5 are implemented. Automated parsing, type analysis, and `rojo build` are clean. The live-server two-player visit pass and the held-harvest cosmetic remain on the polish list.
+> **Status:** Phases 1–6 are implemented. Automated parsing, type analysis, and `rojo build` are clean. The held-harvest hip cosmetic fix and the two-player live-server visit pass are code-complete and listed for Studio/live verification.
 
 ---
 
@@ -20,9 +20,10 @@ Farm a small plot by the water, build and furnish a cabin, then wander the pine-
 - [Mountain, coast & fishing](#mountain-coast--fishing)
 - [Progression](#progression)
 - [Atmosphere, serenity & neighbours](#atmosphere-serenity--neighbours)
+- [Quality of life & settings](#quality-of-life--settings)
 - [World layout](#world-layout)
 - [Architecture](#architecture)
-- [Data schema (v6)](#data-schema-v6)
+- [Data schema (v7)](#data-schema-v7)
 - [Project structure](#project-structure)
 - [Testing & QA](#testing--qa)
 - [Troubleshooting](#troubleshooting)
@@ -33,8 +34,8 @@ Farm a small plot by the water, build and furnish a cabin, then wander the pine-
 
 ## At a glance
 
-| | |
-| --- | --- |
+| | | |
+| --- | --- | --- |
 | **Genre** | Cozy farming, homestead building, light exploration |
 | **Platform** | Roblox (PC, mobile, gamepad) |
 | **Players** | Single-player-first; persistent neighbour visits and guestbooks |
@@ -42,9 +43,9 @@ Farm a small plot by the water, build and furnish a cabin, then wander the pine-
 | **Architecture** | Server-authoritative state; clients send validated intents |
 | **Language** | Luau with `--!strict` |
 | **Project sync** | [Rojo](https://rojo.space/) |
-| **Current schema** | **v6** |
+| **Current schema** | **v7** |
 | **Starting balance** | **100 Coins**, 3 Coastal Turnip Seeds, three starter tools |
-| **World** | 768×768 baseplate, flat gameplay zones, block-built meadow hills |
+| **World** | 1400×1400 baseplate, 680-stud block terrain, flat gameplay districts |
 
 ### Design pillars
 
@@ -98,27 +99,30 @@ Enable **Game Settings → Security → Enable Studio Access to API Services** t
 | Move / look | `WASD` / mouse |
 | Jump | `Space` |
 | Tend a plot (plant, water, harvest) | `E` near a plot |
-| Open Seed Shop | `E` at the seed stand |
-| Open Selling Stand | `E` at the sell stand |
-| Open Carpentry & Shelter Shop | `E` at the carpentry stand |
-| Open the HUD menu | **MENU** button — Build, Journal, Travel, Workshop, Social, and View |
-| Open Tool Workshop | `U`, the Workshop entry in the HUD menu, or `E` at the Workshop Bench |
+| Open Seed Shop / Selling Stand / Carpentry & Shelter | `E` at the stand |
+| Open the HUD menu | **MENU** button — Build, Journal, Travel, Workshop, Social, View, Settings |
+| Open Tool Workshop | `U`, the Workshop entry, or `E` at the Workshop Bench |
 | Forage a node | `E` near a mountain or coast node |
 | Cast / reel fishing | `E` or click near water; `Space` or click on the timing bar |
 | Open Discovery Journal | `J` or the Journal HUD button |
 | Open Fast Travel | `T` or the Travel HUD button |
 | Open Neighbours / Guestbook | `V` |
-| Mute / unmute jazz | `M` |
+| Toggle jazz mute | `M` |
 | Toggle first-person view | `P` or the View entry in the HUD menu |
-| Select a hotbar slot | Click a slot, or press `1`–`9` |
+| Open Controls & Guide | `H` or the **?** HUD button |
+| Select a hotbar slot | Click a slot, press `1`–`9`, or use the satchel filter pills |
 | Toggle Build Mode | `B` or the Build HUD button |
 | Place furniture | Left-click / tap with Build Mode active |
 | Rotate placement ghost | `R`, the **ROTATE** build-bar button, or gamepad `R1` |
+| Enter direct Move mode | `G`, the **MOVE [G]** build-bar button, or the gamepad move binding |
 | Toggle pickup mode | `X`, the **PICK UP** build-bar button, or gamepad `Y` |
-| Exit Build Mode | `B` (or `Esc` where available) |
+| Cancel a move / exit Build Mode | `Esc`, `B`, or right-click |
+| Lock / unlock a sell row | Lock button on the row in the Selling Stand |
 | Close a modal | `X` or click outside the panel |
 
-Proximity prompts also map to gamepad **X**.
+Proximity prompts also map to gamepad **X**. On touch devices the build bar exposes
+touch controls for rotate, pickup, and move, and the Guide swaps keyboard hints
+for touch instructions.
 
 ---
 
@@ -148,7 +152,9 @@ Travel:  Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & P
 - The server derives growth from `PlantedAt` / `WateredAt` timestamps, so crops keep growing while you are offline.
 - Watering accelerates the remaining growth by the crop's water multiplier.
 - Harvests go into the satchel as separate crop items. Mutated harvests get their own slot and their own Selling Stand row.
-- The Artisan Brass Can waters adjacent unwatered plots owned by the same player.
+- The Artisan Brass Can waters adjacent unwatered plots owned by the same player (13-stud radius).
+- Selecting a seed keeps it equipped after planting while the stack still has seeds, so you can plant a whole stack without re-selecting.
+- Standing near a planted plot shows a proximity inspection card with the crop name, mutation state, live grow/ready timer, and watered status.
 
 ### Coin safety floor
 
@@ -176,7 +182,7 @@ A mutated plant shimmers with a violet aura while it grows. It harvests into a s
 
 ## Market & economy
 
-The market is a raised **64×34-stud** plaza centred at roughly `(36, 0, 96)`.
+The market is a raised **96×46-stud** plaza centred at `(0, 0, 180)`.
 
 | Stall | Position | Vendor | What it does |
 | --- | --- | --- | --- |
@@ -198,6 +204,11 @@ The Selling Stand buys every sellable category. You can:
 
 Prices come from the shared item registry, so the shop, satchel, journal, and sell rows cannot drift apart.
 
+**Locking and protection:**
+
+- Every sell row has a lock button. Locked items are rejected by both single sells and Sell All and persist in the profile (`LockedItems`).
+- **Protect Upgrade Materials** (on by default) makes **Sell All Goods** skip items used in any tool tier, land-expansion deed, or shelter upgrade. The list is derived dynamically from `ToolsConfig`, `LandConfig`, and `ShelterConfig`, not hard-coded. The chip sits beside Sell All and mirrors the Settings toggle.
+
 ### Vendors
 
 Moss and Fern are loaded from public Roblox avatars with an R15 idle. Bram uses avatar ID `156`. If the avatar service fails, a procedural blocky vendor is used as a fallback so the market never empties.
@@ -206,9 +217,9 @@ Moss and Fern are loaded from public Roblox avatars with an R15 idle. Bram uses 
 
 ## Shelter & Build Mode
 
-Each player gets a personal shelter lane east of the farm. Lanes start at `x = 250`, use **142-stud spacing**, and wrap into a **3x3 neighbourhood** with up to **9 lots** on the flat eastern meadow. A gravel-and-sand lane runs from the farm through a timber gate to the first yard.
+Each player gets a personal shelter lane east of the farm. The neighbourhood is a flat **3×4 grid** of up to **12 lots** at `x = 250`, starting at `z = -142` with **142-stud spacing**. Lane order starts in the middle row so the first yard sits on the lane running straight from the farm. A sand lane grid, timber gate, orchard shade, and framing groves connect the district.
 
-The yard outside each build pad has a timber **HOMESTEAD** gate, stepping stones, mailbox, split-log bench, flower box, and corner bushes. All of it sits outside the grid, so Build Mode still has the full pad.
+The yard outside each build pad has a timber **HOMESTEAD** gate, stepping stones, mailbox, split-log bench, flower box, corner bushes, and a warm yard lantern. All of it sits outside the grid, so Build Mode still has the full pad. Each shelter tier also has one warm interior hanging lantern with a registered night glow, and the Night lighting preset has raised ambient/brightness plus extra farm, avenue, lane, orchard, and expansion-farm lamps.
 
 ### Shelter tiers
 
@@ -218,7 +229,7 @@ The yard outside each build pad has a timber **HOMESTEAD** gate, stepping stones
 | 2 | Pine Mountain Cabin | 24×24 cells (72×72 studs) | 28 | 250 Coins |
 | 3 | Sea-View Coastal Cottage | 28×28 cells (84×84 studs) | 48 | 750 Coins |
 
-Buildings are scaled so an average avatar walks through the doors. The shelter sits behind the pad, leaving the full build grid usable.
+Buildings are scaled 2.05× so an average avatar walks through the doors. The shelter sits behind the pad, leaving the full build grid usable.
 
 ### Furniture
 
@@ -242,7 +253,10 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 - Sage green means valid; muted coral means blocked.
 - `R` rotates 90° clockwise.
 - `X` toggles pickup mode; clicking a piece removes it and returns it to the satchel.
-- `B` exits and cleans up the ghost, grid, highlights, and render connections.
+- **Move mode (`G`, touch button, or gamepad):** placed furniture highlights sky-blue on hover. Clicking a piece lifts it into the ghost and hides the original locally; `R` rotates, valid placement sends an atomic `MoveFurniture` to the server (UID and lit state preserved), and `Esc` / `B` / right-click cancels the move without losing the item.
+- Placing a new piece shows a live comfort delta pill above the build bar (current → next comfort and resulting Serenity tier).
+- Entering Build Mode pauses the proximity plot card and Brass Can AoE preview.
+- `B` / `Esc` / right-click exits and cleans up the ghost, grid, highlights, and render connections; leaving a visit or the build zone also exits safely.
 - Farm prompts are ignored while Build Mode is active.
 
 ---
@@ -255,7 +269,7 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 Four climbable satellite peaks ring the basin: **North Peak** (four tiers), **South Peak**, **East Peak**, and **Southeast Peak**. Every tier on every peak has stone stairs. Connecting **gravel paths** run from the entrance and farm sign to the main stairs, loop the basin, and branch to each satellite. Eight mountain forage nodes sit on the exposed grass rings.
 
-**Coastal Shore & Pier** — a smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade. The sea now continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon, so the beach never ends in a pool. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
+**Coastal Shore & Pier** — an expanded **460-stud** smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade (18 promenade lamps, 24 palms, scrub, shells, driftwood, boulders, mats, parasols, and lanterns). The west end steps seaward in a notch so it does not bury the South Crag stairs/pass trail. The sea continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
 
 ### Rarity and loot
 
@@ -281,7 +295,7 @@ Fishing is a server-owned state machine: `Idle → Casting → WaitingForBite �
 ### Journal and fast travel
 
 - **Discovery Journal (`J`)** — Mountain / Coast / Fish tabs, rarity pills, sell values, found counts, undiscovered hints, completion indicator, and a gold first-discovery banner.
-- **Fast Travel (`T`)** — Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & Pier, and Ferry Landing. The server owns arrival points and enforces a **3-second cooldown**.
+- **Fast Travel (`T`)** — Homestead, Shelter & Guestbook, Market Plaza, Mountain Cliff, Coast & Pier, and Ferry Landing. The server owns arrival points and enforces a **3-second cooldown**. Mature crops add a **Ready** badge to the Travel button and a ready count beside Homestead.
 - `TravelCameraController` swings the camera behind the character after travel, visits, and respawns.
 
 ---
@@ -296,7 +310,7 @@ Upgrade at the **Workshop Bench** behind the market or with **U**.
 | --- | --- | --- | --- | --- |
 | Watering Can | 1 | Tin Watering Can | Starter | 1.5× water speed |
 | | 2 | Copper Watering Can | 180c + 3 Driftwood | 2.0× water speed |
-| | 3 | Artisan Brass Can | 500c + 2 Quartz Crystal | 2.5× speed, 10-stud AoE |
+| | 3 | Artisan Brass Can | 500c + 2 Quartz Crystal | 2.5× speed, 13-stud AoE + ground ring preview |
 | Fishing Rod | 1 | Bamboo Rod | Starter | 1.0× luck |
 | | 2 | Cedar Fly Rod | 200c + 3 Sea Glass | 1.35× luck, +0.06 sweet spot |
 | | 3 | Tideweaver Rod | 550c + 2 Amber Pearl | 1.8× luck, +0.12 sweet spot |
@@ -311,7 +325,7 @@ Upgrade at the **Workshop Bench** behind the market or with **U**.
 | Cliffside Terrace | +6 | 300c + 4 Driftwood | 1.0× | `(52, 6.1, -78)` |
 | Coastal Orchard | +8 | 650c + 3 Moon Shell | 1.15× | `(-56, 1.8, -86)` |
 
-Claim a zone at its **Land Deed** signpost. Plots register immediately, persist with normal plot saves, and use wide rows with room to walk between planters.
+Claim a zone at its **Land Deed** signpost. Plots register immediately, persist with normal plot saves, and use wide rows with room to walk between planters. Expansion platforms are lit with lanterns at night.
 
 ### The Traveling Ferryman
 
@@ -325,7 +339,7 @@ Claim a zone at its **Land Deed** signpost. Plots register immediately, persist 
 | Dock | `(13, 0.4, -194)`, beside the pier end |
 | Prompt radius | 18 studs (24 for server trade validation) |
 
-Each visit rolls one featured crop, one featured fish, and one featured forage/rare find. Two exclusives rotate from the rare pool. The modal shows a live departure countdown.
+Each visit rolls one featured crop, one featured fish, and one featured forage/rare find. Two exclusives rotate from the rare pool. The modal shows a live departure countdown, and while docked an amber HUD pill shows `Ferryman Docked • mm:ss [Go]` that fast-travels to the Ferry Landing.
 
 ---
 
@@ -337,71 +351,59 @@ A **24-minute day** drives five blended lighting presets:
 
 `Dawn → Morning → Noon → Golden Hour → Night`
 
-The server owns the clock and weather; the client renders the smooth blend, fog, haze, rain, clouds, wind, lightning, and thunder. Trail, market, and pier lamps glow at night and during rain, then go dark again when the sky clears. Shelter lots intentionally have no automatic lights — players buy campfires and lanterns for their own cozy lighting.
+The server owns the clock and weather; the client renders the smooth blend, fog, haze, rain, clouds, wind, lightning, and thunder. Trail, market, pier, promenade, farm, avenue, lane, orchard, expansion-farm, and per-yard lamps glow at night and during rain, then go dark again when the sky clears. Each shelter tent/cabin/cottage also carries a warm interior hanging lantern registered with the night-lamp system. The Night preset uses a lifted cool-blue ambient/outdoor-ambient and brightness so the valley stays readable at night.
 
-A small **now-playing** chip sits in the bottom-right corner: a turning record, the current jazz title, and its artist. Long names scroll as a slow ticker instead of stretching across the screen, and the chip narrows on small viewports so it never covers the satchel. Rain and storms also add a faint drifting mist in the player's view, which lingers for a few seconds after the rain stops. Press `P` (or choose **View** in the HUD menu) to switch between the default third-person camera and an optional first-person view; the held tool is hidden locally while you look through the character's eyes.
+A small **now-playing** chip sits in the bottom-right corner: a spinning record, the current jazz title, and its artist. Long names scroll as a slow ticker instead of stretching across the screen, and the chip narrows on small viewports.
 
 ### Weather
 
-| State | Character |
-| --- | --- |
-| Clear | Bright, light cloud |
-| Sea Mist | Thick low fog, cool light |
-| Soft Rain | Rain streaks, drifting POV mist, wet haze, lamps on, auto-waters crops |
-| Coastal Storm | Heavy rain, thicker POV mist, dark clouds, wind, lamps on, occasional lightning |
-
-Weather transitions take **8 seconds** and last roughly 80–240 seconds. Fog is real Lighting fog (no Atmosphere object overrides it), and rain fades out while the camera is under a roof so shelters stay dry inside. Rain auto-waters planted crops using the owner's watering-can tier while it falls. Daylight rain keeps a brighter, overcast look instead of dropping to night levels; lamps still switch on, at a softer daytime glow.
+Four weighted weather states cycle on the server (`Clear`, `Overcast`, `Rain`, `Coastal Storm`) with smooth transitions. Rain waters owned plots; storms add lightning, thunder, stronger rain, and camera mist. Lamps follow `night OR rain` at a softened daytime scale. Turning **Weather Effects** off in Settings disables weather visuals locally, and **Graphics Quality: Lite** halves rain/mist particle output.
 
 ### Serenity
 
-Rest anywhere on your shelter pad (stand still for **6 seconds**, or sit) to charge serenity. More comfortable shelters charge faster and unlock better buffs.
+Rest quietly at your own shelter (near your shelter pad, still for a few seconds) to build Serenity charge. Comfort speeds the charge; leaving decays it after a short grace period. Three tiers unlock server-side buffs to crop growth, fishing luck, foraging luck, and double drops:
 
-| Tier | Name | Charge | Comfort | Growth | Fishing / forage luck | Double drop |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Calm | 25 | 0 | +5% | +4% | — |
-| 2 | Cozy | 55 | 40 | +10% | +10% | +2% |
-| 3 | Serene | 85 | 80 | +18% | +20% | +5% |
-
-Charge decays after an **8-second grace** at 2.2 per second. The HUD chip shows the current tier and benefit.
+| Tier | Name | Min charge | Min comfort |
+| --- | --- | ---: | ---: |
+| 1 | Calm | 25 | 0 |
+| 2 | Cozy | 55 | 40 |
+| 3 | Serene | 85 | 80 |
 
 ### Neighbours and guestbooks
 
-- Open the social panel with **V**.
-- Browse other homesteaders, visit their shelter pads, and return home.
-- Privacy supports **Everyone / Friends / Nobody**.
-- Visitors cannot farm, build, or change furniture.
-- Every pad has a physical guestbook stand with persistent messages; owners can delete entries and block visitors.
+- Open **Social (`V`)** to manage privacy (`Everyone` / `Friends` / `Nobody`), blocked players, the neighbour list, and visits.
+- Visiting a neighbour teleports you to their lane and lets you browse their shelter and sign their guestbook; the guestbook prompt names the host (`<Name>'s Guestbook`).
+- Privacy changes and blocks end disallowed visits immediately. Walking home ends a visit. If a host leaves, guests are returned home, fishing is cancelled, target attributes are cleared, and the client closes any open Social/guestbook modal and exits Build Mode.
+- Guestbooks persist with the newest 50 entries, cleaned and length-limited text.
 
-Two-player visits still need a live-server pass; local Studio testing is single-player.
+---
+
+## Quality of life & settings
+
+Phase 6 adds a server-authoritative settings store and a batch of client polish:
+
+- **Settings panel** in the HUD menu: five boolean toggles (Music, Ambience & SFX, Weather Effects, Ocean Waves, First Person), three audio volume sliders (Music 70%, Ambience 75%, SFX 85%), a **Cozy High / Lite** graphics segmented toggle, **Protect Upgrade Materials**, and the **Admin Pass** entry. All settings persist through `DataService.UpdateSetting`; slider writes are lightly throttled while the local mix updates live.
+- **Admin Pass** (session-only): grants 1,000,000,000 Coins with a 2-second top-up floor at 900,000,000 and WalkSpeed 18. The passcode exists only in server code and is never sent to clients; attempts are rate-limited.
+- **Pooled audio mixer** (`SoundConfig` cues): `SaltpineMusic`, `SaltpineAmbience`, and `SaltpineSFX` SoundGroups; SFX cues play through a small 2D pool with pitch variance and respect the SFX volume. Missing or empty SoundIds fail silently. `DiscoveryChime` and `SerenityActivated` duck music by 35% for 2.2s and restore to the current Music setting.
+- **World feedback:** server-validated 3D floating popups (pooled, max 12, 2.2-stud drift over 1.1s) and micro particle bursts for planting, watering, harvesting (normal/mutated), furniture place/pickup/upgrade, foraging, bobber plop, fish catches, discoveries, serenity tier-ups, and coin clinks.
+- **Cozy motion (High quality only):** 0.25s Back.Out scale pop-in for newly placed furniture and newly mature crops, plus gentle breeze sway on up to ~24–30 nearby crops/wildflowers. Lite skips pop-ins/sway, halves rain/mist particles, and restores in-progress scales.
+- **UI feel:** modal open/close UIScale tween + backdrop fade, button hover/press scaling, and UI click/open/close cues.
+- **Satchel filters:** `All / Seeds / Crops / Finds / Tools`; hotkeys map to visible slots, and a filtered-out selection stays selected while still owned.
+- **Controls & Guide** (`H` or `?`): keybind reference and tips, touch-aware.
+- **Starter Checklist:** five server-marked onboarding steps (First Sprouts 25, Market Visit 30, Make It Home 40, Explore the Cove 40, Find Serenity 65) with explicit claim buttons (`OnboardingClaim`) and persistent dismiss (`OnboardingDismiss`), synced through `OnboardingSync` and stored in `Onboarding`.
+- **Held-harvest fix:** harvested crop items now equip an invisible Tool plus a separate hip-welded cosmetic model (`HeldHarvest_{id}` welded to `LowerTorso`, fallback root/torso) that is destroyed on deselect, switch, death, respawn, or leave. Final placement is pending a Studio visual check.
 
 ---
 
 ## World layout
 
-| Area | Approximate location | Notes |
-| --- | --- | --- |
-| Spawn | `(0, 0, 0)` | Wooden spawn pad on the flat homestead |
-| Starter farm | `x = ±12`, `z = -12 / 0 / 12` | Six raised planters |
-| Market plaza | `(0, 0, 180)` | 96x46 raised sand plaza, z 157-203 |
-| Shelter lanes | Base `(250, 0, -142)` | 142-stud spacing, 3x4 neighbourhood, 12 lots |
-| Mountain range | Core `x -233 to -109`, `z -30 to 66` | Main cliff plus four peaks, gravel paths, waterfall, eight nodes |
-| Coast & Pier | Around `(0, 0, -160)` | Beach, pier, open sea, shore waves, five nodes |
-| Ferryman dock | `(13, 0.4, -194)` | Beside the end of the pier |
-| Block meadow | 680-stud extent | Hills, detail cubes, boulders |
-| Baseplate | 1400x1400 | Grass plate centred on the world |
-
-### Terrain
-
-The playable homestead, market, trails, mountain, and coast stay flat. Around them, the meadow is built from **randomly sized cubic blocks** at varied heights, widths, and depths:
-
-- 20-stud coarse cells with jittered footprints and a finer detail layer.
-- A **92-stud blend band** ramps flat zones into gentle slopes, and hills keep rising with distance from the settlement.
-- Smaller blocks and boulders carve the slopes.
-- Scenery snaps to the exact top of the block beneath it.
-- Terrain and scenery exclude every gameplay rectangle, including both expansion farms.
-- A deterministic `Random.new(20261212)` seed keeps the landscape stable between servers.
-
-The world edge sinks over a 110-stud band so the map rolls away instead of ending in a cliff. Terrain blocks use `CastShadow = false` and `CanQuery = false` to keep the larger meadow affordable.
+- **Baseplate / terrain:** 1400×1400 baseplate; `TerrainBuilder` builds block meadow out to `WorldLayout.TerrainExtent = 680` with a wider 160-stud transition blend, lower-frequency terrain noise and neighbour-averaged coarse sampling for smoother hills, while the farm, market, avenue, lanes, shelter district, expansion farms, mountain range, and coast stay flat or custom-built.
+- **Farm & spawn:** centre `(0, 0, 0)` with six planters, farmyard dressing, and the **SALT PINE FARM** sign.
+- **Market:** raised plaza at `(0, 0, 180)`, 96×46, stalls at `x = -28 / 0 / 28`, workshop at `z = 208`.
+- **Shelter district:** 3 columns × 4 rows, base `x = 250`, start `z = -142`, spacing 142, flat paved lanes and framing groves.
+- **Mountain:** central cliff `124×96×81` plus four satellite peaks and connecting gravel paths on the west side.
+- **Coast:** 460-stud sand beach along `z ≈ -163..-95` with a seaward west notch around South Crag, pier and Ferryman dock, promenade lamps/palms, and open layered ocean.
+- **Shared anchors:** `src/shared/Config/WorldLayout.luau` is the single source of truth for flat areas, exclusion rectangles, and shelter lane positions.
 
 ---
 
@@ -409,44 +411,23 @@ The world edge sinks over a 110-stud band so the map rolls away instead of endin
 
 ### Server-authoritative by design
 
-- The server owns coins, inventory, plots, tools, land, shelter state, weather, serenity, the Ferryman, and social data.
-- Clients send intents such as `PlantRequest`, `PlaceFurniture`, or `FishingCast`.
-- The server validates proximity, ownership, balances, capacity, bounds, overlap, item IDs, and rate limits before changing state.
-- The client only draws previews, prompts, HUD state, and local effects.
+- Clients request actions; the server validates proximity, ownership, costs, cooldowns, rate limits, and bounds before mutating profile data.
+- Profiles load through `DataService` into a session-locked in-memory table; all services mutate that profile and sync snapshots/events.
+- Every new Phase 6 feature follows this pattern: lock toggles, move-furniture, onboarding claims/dismiss, settings updates, and world-feedback events are all server-validated.
 
 ### Bootstrap order
 
-Order matters. `src/server/init.server.luau` runs:
+Server (`src/server/init.server.luau`): DataService → Inventory → Economy → AdminService → OnboardingService (with `OnboardingService.setEconomyService(EconomyService)` injected to avoid a require cycle) → Farming/Tool/Land/Merchant/Equip/Shelter/Atmosphere/Serenity/Social → snapshots include `LockedItems` and `Onboarding` → ready log.
 
-```text
-1.  Net.init()
-2.  DataService.init()
-3.  JournalService.init()
-4.  EnvironmentService.init()   -- build plaza/trails before stand raycasts
-5.  ExplorationService.init()   -- tag water before fishing starts
-6.  FishingService.init()
-7.  TravelService.init()
-8.  EconomyService.init()
-9.  FarmingService.init()
-10. ToolService.init()
-11. LandService.init()
-12. MerchantService.init()
-13. EquipService.init()
-14. ShelterService.init()
-15. AtmosphereService.init()
-16. SerenityService.init()
-17. SocialService.init()
-```
-
-Then the server registers the `DataSync` hook, replays the snapshot to already-loaded players, and installs the `GetSnapshot` RemoteFunction.
+Client (`src/client/init.client.luau`): `SettingsController.start()` → `SoundController.start()` → UI and `FeedbackController` → gameplay controllers/controllers in their existing order (Interaction, Build, Fishing, Music, Atmosphere, TravelCamera, ShoreWaves, Perspective).
 
 ### Networking
 
 `src/shared/Net.luau` creates one RemoteEvent per channel inside `ReplicatedStorage.SaltpineCoveNet`, plus RemoteFunctions for `GetSnapshot` and `GetAtmosphere`.
 
-- **Server → client:** data sync, coins, inventory, plots, shelter, toasts, journal, tools, zones, merchant stock, fishing, weather, serenity, social, guestbook.
-- **Client → server:** planting, watering, harvesting, buying, selling, furniture, shelter upgrades, foraging, fishing, travel, tool upgrades, land claims, merchant trades, visits, privacy, and guestbook actions.
-- Heavy channels are rate-limited per player.
+- **Server → client:** data sync, coins, inventory, plots, shelter, toasts, journal, tools, zones, merchant stock, fishing, weather, serenity, social, guestbook, plus Phase 6 `LockedItemsSync`, `WorldFeedback`, `OnboardingSync`, and admin state sync.
+- **Client → server:** planting, watering, harvesting, buying, selling, furniture, shelter upgrades, foraging, fishing, travel, tool upgrades, land claims, merchant trades, visits, privacy, guestbook actions, settings updates, plus Phase 6 `LockItem`, `MoveFurniture`, `OnboardingClaim`, and `OnboardingDismiss`.
+- Heavy channels are rate-limited per player (including the new lock/move/onboarding channels).
 
 ### Persistence
 
@@ -454,20 +435,20 @@ Then the server registers the `DataSync` hook, replays the snapshot to already-l
 - Autosave every **120 seconds**, plus `PlayerRemoving` and `BindToClose` saves.
 - Loads and saves retry up to 3 times.
 - Profiles use a **session lock** with a 300-second TTL; stale locks can be reclaimed on the final retry.
-- Invalid shelter items, rotated furniture, bad plot saves, malformed journal entries, and oversized guestbook data are sanitized instead of resetting the profile.
+- Invalid shelter items, rotated furniture, bad plot saves, malformed journal entries, oversized guestbook data, and invalid Phase 6 locked-item/onboarding/setting values are sanitized instead of resetting the profile.
 - If Studio API access is disabled, the service falls back to in-memory profiles and never overwrites real data with defaults.
 
 ### Config-driven tuning
 
-Every balance number lives in `src/shared/Config`, not in service code. That includes crops, prices, tool tiers, land, shelter, furniture, weather, serenity, exploration, fishing, travel, and the Ferryman.
+Every balance number lives in `src/shared/Config`, not in service code. That includes crops, prices, tool tiers, land, shelter, furniture, weather, serenity, exploration, fishing, travel, the Ferryman, SFX cues, and onboarding steps.
 
 ---
 
-## Data schema (v6)
+## Data schema (v7)
 
 ```lua
 {
-    SchemaVersion = 6,
+    SchemaVersion = 7,
     Coins = 100,
     Inventory = {
         seed_turnip = 3,
@@ -512,7 +493,27 @@ Every balance number lives in `src/shared/Config`, not in service code. That inc
     },
     Settings = {
         Privacy = "Everyone", -- Everyone | Friends | Nobody
+        PlotPrivacy = "Everyone", -- mirrored with Privacy
         BlockedVisitors = {},
+        MusicEnabled = true,
+        SoundEnabled = true,
+        WeatherEffectsEnabled = true,
+        OceanWavesEnabled = true,
+        FirstPerson = false,
+        AudioMuted = false,
+        MusicVolume = 0.7,
+        AmbienceVolume = 0.75,
+        SfxVolume = 0.85,
+        GraphicsQuality = "High", -- High | Lite
+        ProtectUpgradeMaterials = true,
+    },
+    LockedItems = {
+        -- ["crop_turnip"] = true,
+    },
+    Onboarding = {
+        Steps = { --[[ ["first_sprouts"] = true ]] },
+        Claimed = { --[[ ["first_sprouts"] = true ]] },
+        Dismissed = false,
     },
     Guestbook = {
         -- ["entry_id"] = {
@@ -528,9 +529,10 @@ Every balance number lives in `src/shared/Config`, not in service code. That inc
 
 Notes:
 
-- Older profiles migrate in place; the version is never silently reset.
+- Older profiles migrate in place; the version is never silently reset. Schema v7 adds the new setting fields, `LockedItems`, and `Onboarding`.
 - `Shelter.PlacedItems` validates item IDs and generates missing UIDs.
-- `Settings.Privacy` and `Guestbook` are optional for old profiles and default to an open, friendly cove.
+- `Settings.Privacy` and `Guestbook` are optional for old profiles and default to an open, friendly cove; valid `PlotPrivacy` and `Privacy` are mirrored both ways.
+- `LockedItems` only accepts literal `true` for known `ItemsConfig` ids; `Onboarding` only accepts known step ids.
 - Guestbooks keep the newest 50 entries and clean message text.
 
 ---
@@ -542,6 +544,7 @@ default.project.json               Rojo project definition
 scripts/
   test-latest.ps1                  clean build + open Studio
   serve.ps1                        Rojo live sync
+docs/                              phase testing checklists, jazz credits
 
 src/
   shared/
@@ -563,6 +566,8 @@ src/
       LandConfig.luau              expansion zones, costs, plot layouts
       MerchantConfig.luau          Ferryman schedule, demand, rare stock
       SerenityConfig.luau          rest charge, decay, three buff tiers
+      OnboardingConfig.luau        five-step starter checklist and rewards
+      SoundConfig.luau             17-cue SFX registry (IDs, volume, pitch range)
     Utils/
       GridMath.luau                shared snapping/rotation/bounds/overlap
       Proximity.luau               distance checks for server validation
@@ -577,30 +582,35 @@ src/
     Services/
       DataService.luau             DataStores, sessions, migrations, autosave
       InventoryService.luau        item counts and sync
-      EconomyService.luau          coins, shops, selling, furniture
+      EconomyService.luau          coins, shops, selling, lock/protect, feedback
+      AdminService.luau            server-only admin pass, top-up, walk speed
+      OnboardingService.luau       starter checklist state, mark/claim/dismiss
       FarmingService.luau          plots, growth, mutations, harvesting
-      EquipService.luau            held seed pouches, bundles, tools
-      ShelterBuilder.luau          tier/pad/carpentry-stand models
-      ShelterService.luau          zones, placement, upgrades, lights
+      EquipService.luau            held seed pouches, tools, hip-welded harvest cosmetic
+      ShelterBuilder.luau          tier/pad/carpentry-stand models, yard + interior lanterns
+      ShelterService.luau          zones, placement, pickup, atomic move, upgrades
       EnvironmentService.luau      trails, lamps, scenery, day/night
-      TerrainBuilder.luau          block hills, blend rim, boulders
+      TerrainBuilder.luau          smoothed block hills, blend rim, boulders
       JournalService.luau          discovery records and first finds
-      ExplorationService.luau      biomes, forage nodes, respawns
+      ExplorationService.luau      biomes, expanded beach, forage nodes, respawns
       FishingService.luau          fishing state machine and loot
       TravelService.luau           validated fast-travel requests
       ToolService.luau             tool tiers, upgrades, live stats
-      LandService.luau             deeds, barriers, plot registration
+      LandService.luau             deeds, barriers, plot registration, lanterns
       MerchantService.luau         Ferryman cycle, demand, rare stock
       AtmosphereService.luau       authoritative clock and weather
       SerenityService.luau         rest detection, charge, buffs
-      SocialService.luau           visits, privacy, guestbook
+      SocialService.luau           visits, privacy, guestbook, clean host-leave teardown
 
   client/
     init.client.luau               client bootstrap
     Controllers/
-      UIController.luau            HUD, satchel, now playing, modals, journal, travel
-      InteractionController.luau   plot and forage prompts
-      BuildController.luau         ghost, rotation, placement, pickup
+      SettingsController.luau      persisted settings store + throttled server writes
+      SoundController.luau         pooled SFX mixer, sound groups, volume ducking
+      FeedbackController.luau      pooled 3D popups, bursts, pop-ins, breeze sway
+      UIController.luau            HUD, satchel, now playing, modals, journal, travel, settings, guide, onboarding
+      InteractionController.luau   plot/forage prompts, plot card, Brass Can AoE ring
+      BuildController.luau         ghost, rotate, placement, pickup, direct move mode, comfort preview
       FishingController.luau       cast prompt, bobber, timing bar
       MusicController.luau         jazz playlist, crossfade, M mute
       AtmosphereController.luau    lighting, rain, mist, clouds, ambience
@@ -632,10 +642,11 @@ Get-ChildItem src -Recurse -File -Filter *.luau | ForEach-Object {
     --platform roblox `
     --definitions "@roblox=.tools/luau-lsp/globalTypes.d.luau" `
     --sourcemap sourcemap.json `
+    --formatter=plain `
     src
 ```
 
-Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build` clean.
+Current state: parse clean, type analysis clean, `rojo build` clean.
 
 ### Manual checklists
 
@@ -644,6 +655,7 @@ Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build`
 - [Phase 3 — mountain, coast, fishing, journal](docs/PHASE3_TESTING.md)
 - [Phase 4 — tools, land, Ferryman](docs/PHASE4_TESTING.md)
 - [Phase 5 — atmosphere, serenity, visits, guestbook](docs/PHASE5_TESTING.md)
+- [Phase 6 — QoL, game feel, polish, and two-player live-server checks](docs/PHASE6_TESTING.md)
 
 ### Clean-build rule
 
@@ -657,13 +669,14 @@ Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build`
 | --- | --- | --- |
 | Nothing persists | Studio API access disabled | **Game Settings → Security → Enable Studio Access to API Services** |
 | Duplicate pads, stands, or terrain | Saved Play session kept runtime objects | Rebuild with `scripts\test-latest.ps1` |
-| “Lighting Technology Migration” popup | Old place file | The project sets `Lighting.Technology = "Voxel"`; click **Continue** once on old places |
+| "Lighting Technology Migration" popup | Old place file | The project sets `Lighting.Technology = "Voxel"`; click **Continue** once on old places |
 | Vendors are blocky | Avatar service unavailable | Expected fallback; retry later or check Output for the avatar warning |
-| No jazz | Muted or audio unavailable | Press `M`; check `SoundService` and the track list in `docs/JAZZ_PLAYLIST.md` |
+| No jazz | Muted, SFX/volume slider low, or audio unavailable | Press `M`; check Settings audio sliders and `SoundService`; track list in `docs/JAZZ_PLAYLIST.md` |
 | Build Mode refuses placement | Wrong pad, occupied cell, or cap reached | Travel to **Shelter & Guestbook**, check the grid and capacity badge |
 | A tool upgrade is refused | Not near the bench, missing coins/materials, or max tier | Use `U` near the Workshop Bench and check the reserve |
 | Land deed will not unlock | Missing coins, forage materials, or already owned | Check the deed prompt and the Land tab |
-| Ferryman is away | Normal 120s away cycle | Wait for the arrival toast or check the dock countdown |
+| Ferryman is away | Normal 120s away cycle | Wait for the arrival toast or check the docked HUD pill |
+| Sell All keeps items | Item is locked or protected upgrade material | Unlock the row or turn off **Protect Upgrade Materials** |
 | Camera faces the wrong way after travel | Travel camera hint failed | Move the mouse once; report with the destination and yaw |
 
 ---
@@ -677,7 +690,7 @@ Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build`
 | **3** | Mountain/coast biomes, forage, fishing, journal, travel | ✅ Implemented |
 | **4** | Tool tiers, land expansion, traveling Ferryman | ✅ Implemented |
 | **5** | Atmosphere, weather, serenity, visits, guestbook | ✅ Implemented |
-| **Polish** | Held-harvest grip, two-player live visit pass, mobile/UI pass | 🔄 Ongoing |
+| **6** | QoL, settings/admin, audio/feedback polish, onboarding, move mode, held-harvest fix, 2-player hardening | ✅ Implemented — Studio/live checklist pending |
 
 ### Ideas for later
 
@@ -691,8 +704,8 @@ Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build`
 
 ## Known issues
 
-- **Held harvest bundle:** the equipped plant bundle can still sit close to the avatar's head or shoulder on some avatars. It is cosmetic and does not affect planting, harvesting, selling, or placement.
-- **Two-player visits:** the visit, privacy, and guestbook flows are implemented but still need a live-server pass with two real players.
+- **Held-harvest hip cosmetic:** code-complete (invisible Tool + hip-welded cosmetic cleaned up on deselect/switch/death/leave); final visual placement should be eyeballed in Studio across avatar body scales.
+- **Two-player visits:** visit, privacy, disconnect, guestbook, and Build Mode cleanup paths are hardened and ready for a live-server pass with two real players; see the Phase 6 checklist.
 
 ---
 
@@ -700,7 +713,7 @@ Current state: **50 Luau files**, parse clean, type analysis clean, `rojo build`
 
 - [Jazz playlist and track credits](docs/JAZZ_PLAYLIST.md) · [CSV](docs/JAZZ_PLAYLIST.csv)
 - [Project handoff notes](PROJECT_HANDOFF.md)
-- Phase checklists: [1](docs/PHASE1_TESTING.md) · [2](docs/PHASE2_TESTING.md) · [3](docs/PHASE3_TESTING.md) · [4](docs/PHASE4_TESTING.md) · [5](docs/PHASE5_TESTING.md)
+- Phase checklists: [1](docs/PHASE1_TESTING.md) · [2](docs/PHASE2_TESTING.md) · [3](docs/PHASE3_TESTING.md) · [4](docs/PHASE4_TESTING.md) · [5](docs/PHASE5_TESTING.md) · [6](docs/PHASE6_TESTING.md)
 
 Built with **Roblox**, **Luau**, and **Rojo**. The world, furniture, trees, vendors, and UI are generated procedurally in Luau; the only external content is the public Roblox avatar service and the Creator Store music tracks.
 

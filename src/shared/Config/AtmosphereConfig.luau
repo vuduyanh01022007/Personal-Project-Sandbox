@@ -129,13 +129,16 @@ local presets: { LightingPreset } = {
 	{
 		Name = "Night",
 		Anchor = 21.5,
-		Ambient = Color3.fromRGB(66, 76, 98),
-		OutdoorAmbient = Color3.fromRGB(92, 106, 132),
-		Brightness = 1.45,
-		FogColor = Color3.fromRGB(52, 64, 88),
-		FogStart = 130,
-		FogEnd = 900,
-		EnvironmentDiffuseScale = 0.46,
+		-- Raised from a near-pitch-black night so unlit mainland stays
+		-- readable under moonlight; lamps still provide the warm pools.
+		-- Weather multipliers still darken rain/storm well below this.
+		Ambient = Color3.fromRGB(84, 94, 120),
+		OutdoorAmbient = Color3.fromRGB(116, 132, 162),
+		Brightness = 1.85,
+		FogColor = Color3.fromRGB(60, 72, 98),
+		FogStart = 150,
+		FogEnd = 1000,
+		EnvironmentDiffuseScale = 0.52,
 		EnvironmentSpecularScale = 0.3,
 		TintColor = Color3.fromRGB(178, 198, 236),
 		Saturation = -0.1,

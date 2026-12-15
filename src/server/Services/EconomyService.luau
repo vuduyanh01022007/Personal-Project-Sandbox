@@ -15,12 +15,16 @@ local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
 local VendorModels = require(Models:WaitForChild("VendorModels"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local WorldLayout = require(Config:WaitForChild("WorldLayout"))
+local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
+local LandConfig = require(Config:WaitForChild("LandConfig"))
+local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
 
 local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
+local OnboardingService = require(script.Parent.OnboardingService)
 
 local CREAM = Color3.fromRGB(247, 241, 228)
 local CHARCOAL = Color3.fromRGB(58, 56, 50)
@@ -100,6 +104,53 @@ local function readQuantity(value: any, maximum: number): number?
 		return nil
 	end
 	return quantity
+end
+
+-- Items that are spent as upgrade materials somewhere (tool tiers above 1,
+-- land zones, shelter tiers). Built once from the configs so no item id is
+-- hard-coded here; Sell All uses it to honour ProtectUpgradeMaterials.
+local upgradeMaterials: { [string]: boolean } = {}
+local upgradeMaterialsBuilt = false
+
+local function ensureUpgradeMaterials()
+	if upgradeMaterialsBuilt then
+		return
+	end
+	upgradeMaterialsBuilt = true
+	for _, tiers in ToolsConfig.Tiers do
+		for _, def in tiers do
+			if def.Tier > 1 then
+				for itemId in def.Materials do
+					upgradeMaterials[itemId] = true
+				end
+			end
+		end
+	end
+	for _, zone in LandConfig.Zones do
+		for itemId in zone.Materials do
+			upgradeMaterials[itemId] = true
+		end
+	end
+	for _, tierDef in ShelterConfig.Tiers do
+		local cost = tierDef.UpgradeCost
+		if cost then
+			for itemId in cost.Items do
+				upgradeMaterials[itemId] = true
+			end
+		end
+	end
+end
+
+local function playerRootPosition(player: Player): Vector3?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
 end
 
 local function makePart(
@@ -670,6 +721,11 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 		return
 	end
 
+	if data.LockedItems[cropId] == true then
+		toast(player, "Unlock this item first to sell it.", "info")
+		return
+	end
+
 	if (data.Inventory[cropId] or 0) < qty then
 		toast(player, "You do not have that many to sell.", "error")
 		return
@@ -685,6 +741,10 @@ local function sellCrop(player: Player, cropId: any, quantity: any)
 	InventoryService.sync(player)
 	syncCoins(player, data)
 	toast(player, `Sold {qty}x {item.DisplayName} for {total} Coins.`, "success")
+	local rootPos = playerRootPosition(player)
+	local feedbackPos = if rootPos then rootPos + Vector3.new(0, 3, 0) else SELL_STAND_POSITION + Vector3.new(0, 4, 0)
+	EconomyService.fireWorldFeedback(player, feedbackPos, "CoinClink", `+{total} Coins`, "#f2c75c")
+	OnboardingService.markStep(player, "market_visit")
 end
 
 local function sellAll(player: Player)
@@ -698,20 +758,37 @@ local function sellAll(player: Player)
 		return
 	end
 
+	local protectMaterials = data.Settings.ProtectUpgradeMaterials ~= false
 	local lines: { SaleLine } = {}
+	local protectedCount = 0
 	for itemId, count in data.Inventory do
 		local item = ItemsConfig.get(itemId)
 		if item and isSellableItem(item) and item.SellPrice and count > 0 then
-			table.insert(lines, {
-				ItemId = itemId,
-				Count = math.floor(count),
-				UnitPrice = item.SellPrice,
-			})
+			local units = math.floor(count)
+			local locked = data.LockedItems[itemId] == true
+			local protectedMaterial = protectMaterials and EconomyService.isUpgradeMaterial(itemId)
+			if locked or protectedMaterial then
+				protectedCount += units
+			else
+				table.insert(lines, {
+					ItemId = itemId,
+					Count = units,
+					UnitPrice = item.SellPrice,
+				})
+			end
 		end
 	end
 
 	if #lines == 0 then
-		toast(player, "Your satchel has nothing the stand wants.", "info")
+		if protectedCount > 0 then
+			toast(
+				player,
+				"All sellable goods are locked or protected. Unlock them or turn off protection in the Selling Stand.",
+				"info"
+			)
+		else
+			toast(player, "Your satchel has nothing the stand wants.", "info")
+		end
 		return
 	end
 
@@ -725,14 +802,30 @@ local function sellAll(player: Player)
 	end
 
 	if soldCount == 0 then
-		toast(player, "Could not complete that sale.", "error")
+		if protectedCount > 0 then
+			toast(
+				player,
+				"All sellable goods are locked or protected. Unlock them or turn off protection in the Selling Stand.",
+				"info"
+			)
+		else
+			toast(player, "Could not complete that sale.", "error")
+		end
 		return
 	end
 
 	data.Coins = math.min(1_000_000_000_000, data.Coins + total)
 	InventoryService.sync(player)
 	syncCoins(player, data)
-	toast(player, `Sold {soldCount} goods for {total} Coins.`, "success")
+	local message = `Sold {soldCount} items for {total} Coins`
+	if protectedCount > 0 then
+		message ..= ` ({protectedCount} protected items kept)`
+	end
+	toast(player, message .. ".", "success")
+	local rootPos = playerRootPosition(player)
+	local feedbackPos = if rootPos then rootPos + Vector3.new(0, 3, 0) else SELL_STAND_POSITION + Vector3.new(0, 4, 0)
+	EconomyService.fireWorldFeedback(player, feedbackPos, "CoinClink", `+{total} Coins`, "#f2c75c")
+	OnboardingService.markStep(player, "market_visit")
 end
 
 local function loadAvatarModel(userId: number): Model?
@@ -904,11 +997,81 @@ function EconomyService.addCoins(player: Player, amount: number): boolean
 	return true
 end
 
+function EconomyService.isUpgradeMaterial(itemId: string): boolean
+	ensureUpgradeMaterials()
+	return upgradeMaterials[itemId] == true
+end
+
+function EconomyService.isItemLocked(player: Player, itemId: string): boolean
+	local data = DataService.getData(player)
+	if not data then
+		return false
+	end
+	return data.LockedItems[itemId] == true
+end
+
+-- Alias kept for callers that probe lock state by the shorter name.
+function EconomyService.isLocked(player: Player, itemId: string): boolean
+	return EconomyService.isItemLocked(player, itemId)
+end
+
+function EconomyService.syncLockedItems(player: Player)
+	local data = DataService.getData(player)
+	local copy: Types.LockedItems = {}
+	if data then
+		for itemId, locked in data.LockedItems do
+			copy[itemId] = locked == true
+		end
+	end
+	Net.fireClient(player, Net.Events.LockedItemsSync, copy)
+end
+
+-- Shared WorldFeedback sender so every service agrees on the payload shape
+-- ({ Position, Kind, Label, ColorHex? }); the client renders/sounds it.
+function EconomyService.fireWorldFeedback(
+	player: Player,
+	position: Vector3,
+	kind: string,
+	label: string,
+	colorHex: string?
+)
+	local event: Types.FeedbackEvent = {
+		Position = position,
+		Kind = kind,
+		Label = label,
+		ColorHex = colorHex,
+	}
+	Net.fireClient(player, Net.Events.WorldFeedback, event)
+end
+
+local function onLockItem(player: Player, itemId: any)
+	if typeof(itemId) ~= "string" then
+		return
+	end
+	local item = ItemsConfig.get(itemId)
+	if not item then
+		return
+	end
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	if data.LockedItems[itemId] == true then
+		data.LockedItems[itemId] = nil
+		toast(player, `Unlocked {item.DisplayName}.`, "info")
+	else
+		data.LockedItems[itemId] = true
+		toast(player, `Locked {item.DisplayName}.`, "info")
+	end
+	EconomyService.syncLockedItems(player)
+end
+
 function EconomyService.init()
 	if initialised then
 		return
 	end
 	initialised = true
+	ensureUpgradeMaterials()
 
 	ensureStand({
 		Name = "SeedShopStand",
@@ -974,6 +1137,8 @@ function EconomyService.init()
 	Net.on(Net.Events.BuyFurniture, function(player: Player, itemId: any)
 		buyFurniture(player, itemId)
 	end)
+
+	Net.on(Net.Events.LockItem, onLockItem)
 end
 
 return EconomyService

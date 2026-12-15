@@ -5,7 +5,9 @@
 -- them the meadow is built from randomly sized blocky hills so the map reads as
 -- layered terrain instead of one flat baseplate. A distance-based falloff makes
 -- the flat zones rise gently into the hills, and small detail cubes soften the
--- seams between them.
+-- seams between them. Cell heights are low-pass averaged with neighbouring
+-- cells and per-block offsets are small, so adjacent chunks step gently while
+-- the blocky character remains.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local WorldLayout = require(
@@ -18,8 +20,11 @@ type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 
 local EXTENT = WorldLayout.TerrainExtent
 local COARSE_CELL = 20
-local EDGE_SINK = 110
-local TRANSITION_BLEND = 92
+-- Wider sink/blend bands: peak slope in those bands scales with 1/band width,
+-- so widening them directly lowers cell-to-cell steps at flat-zone edges and
+-- at the map rim without flattening the mainland itself.
+local EDGE_SINK = 150
+local TRANSITION_BLEND = 160
 local MIN_VISIBLE_HEIGHT = 0.12
 
 local GRASS_COLORS = {
@@ -84,7 +89,7 @@ local function edgeDistance(x: number, z: number, exclusions: { Rect }): number
 	for _, rect in exclusions do
 		nearest = math.min(nearest, distanceOutside(rect, x, z))
 	end
-	local wobble = math.noise(x / 23, z / 23, 8.37) * 7
+	local wobble = math.noise(x / 38, z / 38, 8.37) * 6
 	return math.max(0, nearest + wobble)
 end
 
@@ -97,15 +102,20 @@ local function rawHeight(x: number, z: number): number
 	-- as it moves away from the flat farm, market, and shelter district, then
 	-- gains a little more shape toward the distant tree line. This keeps the
 	-- near fields walkable while the horizon still reads as a valley.
-	local broad = math.noise(x / 230, z / 230, 0.37)
-	local medium = math.noise(x / 105, z / 105, 1.71)
-	local fine = math.noise(x / 46, z / 46, 4.13)
+	-- Lower frequencies and smaller amplitudes than before halve most
+	-- gradients: noise is also damped near the settlement (noiseReach) and
+	-- only reaches full strength toward the tree line.
+	local broad = math.noise(x / 320, z / 320, 0.37)
+	local medium = math.noise(x / 160, z / 160, 1.71)
+	local fine = math.noise(x / 85, z / 85, 4.13)
 	local distance = math.sqrt(x * x + z * z)
-	local rise = smoothstep((distance - 150) / 380)
-	local height = 2.1 + broad * 3.8 + medium * 2.2 + fine * 1.2 + rise * 18
-	-- A soft rim frames the cove without turning into a wall.
-	height += math.max(0, distance - 440) / 130 * 12
-	return math.clamp(height, 0, 52)
+	local noiseReach = 0.45 + 0.55 * smoothstep((distance - 140) / 340)
+	local rise = smoothstep((distance - 150) / 500)
+	local height = 2.0 + (broad * 3.2 + medium * 1.6 + fine * 0.6) * noiseReach + rise * 16
+	-- A soft rim frames the cove without turning into a wall. It starts later
+	-- and climbs more slowly, so the horizon rises in long slopes, not steps.
+	height += math.max(0, distance - 460) / 180 * 10
+	return math.clamp(height, 0, 44)
 end
 
 -- Height used for both the block tops and every piece of scattered scenery.
@@ -130,7 +140,7 @@ local function cellKey(x: number, z: number): string
 	return `{cx},{cz}`
 end
 
-local function cellTopAt(x: number, z: number): number?
+local function _cellTopAt(x: number, z: number): number?
 	return cellTops[cellKey(x, z)]
 end
 
@@ -240,13 +250,13 @@ local function makeBlock(
 end
 
 local function surfaceMaterial(height: number, rng: Random): (Color3, Enum.Material)
-	if height > 30 and rng:NextNumber() < 0.58 then
+	if height > 25 and rng:NextNumber() < 0.58 then
 		return pickColor(ROCK_COLORS, rng), Enum.Material.Rock
 	end
-	if height > 20 and rng:NextNumber() < 0.25 then
+	if height > 16 and rng:NextNumber() < 0.25 then
 		return pickColor(ROCK_COLORS, rng), Enum.Material.Slate
 	end
-	if height > 12 then
+	if height > 10 then
 		return pickColor(HIGHLAND_COLORS, rng), Enum.Material.Grass
 	end
 	return pickColor(GRASS_COLORS, rng), Enum.Material.Grass
@@ -260,15 +270,28 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 		for gz = -halfExtent, halfExtent - 1, COARSE_CELL do
 			local centerX = gx + COARSE_CELL * 0.5
 			local centerZ = gz + COARSE_CELL * 0.5
-			-- Sample the footprint corners too; using the centre alone leaves a
-			-- tall cube face hanging over the flat zones.
-			local height = math.min(
-				heightAt(centerX, centerZ, exclusions),
-				heightAt(centerX - COARSE_CELL * 0.5, centerZ, exclusions),
-				heightAt(centerX + COARSE_CELL * 0.5, centerZ, exclusions),
-				heightAt(centerX, centerZ - COARSE_CELL * 0.5, exclusions),
-				heightAt(centerX, centerZ + COARSE_CELL * 0.5, exclusions)
-			)
+			-- Sample the footprint too; using the centre alone leaves a tall
+			-- cube face hanging over the flat zones. Blend the footprint mean
+			-- with its minimum (the mean lowers chunk-to-chunk variance while
+			-- keeping part of the minimum guards the downhill/flat-zone edge),
+			-- then low-pass against neighbouring cell centres so adjacent
+			-- chunk tops stay close where the fine field wiggles.
+			local centreHeight = heightAt(centerX, centerZ, exclusions)
+			local westHeight = heightAt(centerX - COARSE_CELL * 0.5, centerZ, exclusions)
+			local eastHeight = heightAt(centerX + COARSE_CELL * 0.5, centerZ, exclusions)
+			local northHeight = heightAt(centerX, centerZ - COARSE_CELL * 0.5, exclusions)
+			local southHeight = heightAt(centerX, centerZ + COARSE_CELL * 0.5, exclusions)
+			local footprintMin = math.min(centreHeight, westHeight, eastHeight, northHeight, southHeight)
+			local footprintMean = (centreHeight + westHeight + eastHeight + northHeight + southHeight) / 5
+			local footprintHeight = footprintMean * 0.65 + footprintMin * 0.35
+			local neighbourMean = (
+				centreHeight
+				+ heightAt(centerX - COARSE_CELL, centerZ, exclusions)
+				+ heightAt(centerX + COARSE_CELL, centerZ, exclusions)
+				+ heightAt(centerX, centerZ - COARSE_CELL, exclusions)
+				+ heightAt(centerX, centerZ + COARSE_CELL, exclusions)
+			) / 5
+			local height = (footprintHeight + neighbourMean) * 0.5
 			if height >= MIN_VISIBLE_HEIGHT then
 				-- A continuous 16-stud bed closes the ragged tops so gaps can
 				-- never expose the baseplate as a shaft.
@@ -295,13 +318,14 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 					count += 1
 				end
 
-				-- Jitter each block independently so equal-sized, grid-aligned
-				-- tops do not read as terraces.
-				local jitterX = rng:NextNumber(-3, 3)
-				local jitterZ = rng:NextNumber(-3, 3)
-				local width = rng:NextNumber(17, 28)
-				local depth = rng:NextNumber(17, 28)
-				local raggedHeight = height + rng:NextNumber(-1.6, 2.4)
+				-- Modest jitter/size variation so tops do not read as identical
+				-- terraces, kept small enough that neighbouring chunks do not
+				-- step by several studs from randomness alone.
+				local jitterX = rng:NextNumber(-1.5, 1.5)
+				local jitterZ = rng:NextNumber(-1.5, 1.5)
+				local width = rng:NextNumber(19, 24)
+				local depth = rng:NextNumber(19, 24)
+				local raggedHeight = math.max(MIN_VISIBLE_HEIGHT, height + rng:NextNumber(-0.45, 0.65))
 				local x = centerX + jitterX
 				local z = centerZ + jitterZ
 				if not intersectsExclusion(exclusions, x, z, width * 0.5, depth * 0.5, 3) then
@@ -312,10 +336,10 @@ local function buildCoarse(parent: Instance, groundY: number, exclusions: { Rect
 						math.abs(heightAt(x, z - 8, exclusions) - height)
 					)
 					local color, material = surfaceMaterial(raggedHeight, rng)
-					if slope > 5.2 and rng:NextNumber() < 0.6 then
+					if slope > 3.4 and rng:NextNumber() < 0.6 then
 						color = pickColor(if rng:NextNumber() < 0.25 then EARTH_COLORS else ROCK_COLORS, rng)
 						material = if rng:NextNumber() < 0.5 then Enum.Material.Rock else Enum.Material.Slate
-					elseif slope > 2.4 then
+					elseif slope > 1.5 then
 						-- Steep grass reads darker, like the shadowed slopes in the
 						-- reference, without turning the whole meadow rocky.
 						color = pickColor(HIGHLAND_COLORS, rng)
@@ -361,17 +385,17 @@ local function buildDetails(parent: Instance, groundY: number, exclusions: { Rec
 						local sizeZ = rng:NextNumber(4.5, 11)
 						local offsetX = centerX + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
 						local offsetZ = centerZ + rng:NextNumber(-COARSE_CELL * 0.42, COARSE_CELL * 0.42)
-						local lift = rng:NextNumber(0.3, 2.2)
+						local lift = rng:NextNumber(0.15, 0.75)
 						-- Layer on the recorded cube top, not the smooth field, so
 						-- details are visible instead of buried inside the coarse
 						-- block above them.
 						local baseHeight = stackedTopAt(offsetX, offsetZ)
 						local color, material
-						if baseHeight and baseHeight > 14 and rng:NextNumber() < 0.3 then
+						if baseHeight and baseHeight > 12 and rng:NextNumber() < 0.3 then
 							color = pickColor(ROCK_COLORS, rng)
 							material = Enum.Material.Rock
 						else
-							color = pickColor(if baseHeight and baseHeight > 12 then HIGHLAND_COLORS else GRASS_COLORS, rng)
+							color = pickColor(if baseHeight and baseHeight > 10 then HIGHLAND_COLORS else GRASS_COLORS, rng)
 							material = Enum.Material.Grass
 						end
 						if
@@ -419,11 +443,14 @@ local function buildTransitionRim(parent: Instance, groundY: number, exclusions:
 				local sizeZ = rng:NextNumber(9, 12)
 				if not intersectsExclusion(exclusions, x, z, sizeX * 0.5, sizeZ * 0.5, 0.5) then
 					local height = heightAt(x, z, exclusions)
-					-- Deterministic ramp plus a tiny epsilon keeps overlapping
-					-- steps from sharing a coplanar top. Keep the first step low
-					-- so leaving a gameplay area feels like a gentle slope.
-					local ramp = (20 - nearest) / 20 * 2.4
-					local top = groundY + math.max(0.28, ramp, height * 0.32) + rng:NextNumber(0, 0.08)
+					-- Monotonic ramp plus a tiny epsilon keeps overlapping steps
+					-- from sharing a coplanar top. The first step stays low
+					-- (~0.22) and rises outward to ~0.77 at 20 studs, meeting
+					-- the coarse blocks, so leaving a gameplay area feels like
+					-- a gentle slope instead of a lip then a dip. (The previous
+					-- ramp ran the other way: ~2.4 at the edge falling outward.)
+					local ramp = smoothstep(nearest / 20) * 0.55
+					local top = groundY + math.max(0.22 + ramp, height * 0.9) + rng:NextNumber(0, 0.05)
 					local depth = math.min(7 + height, 20)
 					local color = pickColor(if height > 8 then HIGHLAND_COLORS else GRASS_COLORS, rng)
 					local part = makeBlock(

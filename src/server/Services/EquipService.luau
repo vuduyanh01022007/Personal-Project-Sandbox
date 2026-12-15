@@ -3,6 +3,7 @@
 -- become burlap seed pouches, harvested crops become held plant bundles, and
 -- the watering can becomes a copper can model.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -28,6 +29,7 @@ local MUTATION_GLOW = Color3.fromRGB(201, 137, 234)
 
 local selectedItems: { [Player]: string? } = {}
 local heldTools: { [Player]: Tool? } = {}
+local heldCosmetics: { [Player]: Model } = {}
 local hookedPlayers: { [Player]: boolean } = {}
 local initialised = false
 
@@ -41,7 +43,7 @@ local function stretchSphere(part: Part)
 end
 
 local function makePart(
-	tool: Tool,
+	parent: Instance,
 	name: string,
 	size: Vector3,
 	cframe: CFrame,
@@ -65,7 +67,7 @@ local function makePart(
 	end
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = tool
+	part.Parent = parent
 	return part
 end
 
@@ -78,7 +80,7 @@ local function weldTo(handle: BasePart, part: BasePart)
 end
 
 local function addWelded(
-	tool: Tool,
+	container: Instance,
 	handle: BasePart,
 	name: string,
 	size: Vector3,
@@ -87,7 +89,7 @@ local function addWelded(
 	material: Enum.Material,
 	shape: Enum.PartType?
 ): Part
-	local part = makePart(tool, name, size, cframe, color, material, shape)
+	local part = makePart(container, name, size, cframe, color, material, shape)
 	weldTo(handle, part)
 	return part
 end
@@ -217,7 +219,7 @@ local function buildSeedBag(item: Types.ItemDef): Tool
 end
 
 local function addHeldStem(
-	tool: Tool,
+	container: Instance,
 	handle: BasePart,
 	base: CFrame,
 	x: number,
@@ -227,7 +229,7 @@ local function addHeldStem(
 	color: Color3
 ): CFrame
 	addWelded(
-		tool,
+		container,
 		handle,
 		"Stem",
 		Vector3.new(height, radius * 2, radius * 2),
@@ -240,7 +242,7 @@ local function addHeldStem(
 end
 
 local function addHeldLeaf(
-	tool: Tool,
+	container: Instance,
 	handle: BasePart,
 	origin: CFrame,
 	angle: number,
@@ -253,7 +255,7 @@ local function addHeldLeaf(
 )
 	local center = origin * CFrame.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
 	local leaf = addWelded(
-		tool,
+		container,
 		handle,
 		"Leaf",
 		Vector3.new(length, 0.07, width),
@@ -265,14 +267,14 @@ local function addHeldLeaf(
 end
 
 local function addHeldBloom(
-	tool: Tool,
+	container: Instance,
 	handle: BasePart,
 	cframe: CFrame,
 	size: number,
 	color: Color3
 )
 	addWelded(
-		tool,
+		container,
 		handle,
 		"Bloom",
 		Vector3.new(size, size, size),
@@ -283,13 +285,19 @@ local function addHeldBloom(
 	)
 end
 
-local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): Tool
-	local tool = newTool(item)
-	local handle = makePart(tool, "Handle", Vector3.new(0.18, 0.72, 0.18), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
+local function buildHarvestCosmetic(item: Types.ItemDef, crop: Types.CropDef?): Model
+	local model = Instance.new("Model")
+	model.Name = `HeldHarvest_{item.Id}`
+	model:SetAttribute("ItemId", item.Id)
+	model:SetAttribute("IsMutated", item.IsMutated == true)
+	local root = makePart(model, "Root", Vector3.new(0.18, 0.72, 0.18), CFrame.new(), STEM_GREEN, Enum.Material.Grass)
+	root.Massless = true
+	model.PrimaryPart = root
+	CollectionService:AddTag(model, "HeldHarvestCosmetic")
 
 	addWelded(
-		tool,
-		handle,
+		model,
+		root,
 		"HandleWrap",
 		Vector3.new(0.27, 0.1, 0.27),
 		CFrame.new(0, 0.02, 0),
@@ -297,12 +305,11 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		Enum.Material.Fabric
 	)
 
-	-- The tool equip pose raises the hand, so the bunch is offset well below and
-	-- in front of it. This keeps foliage at chest level, clear of the face.
+	-- The bunch hangs below/in front of the hip root, clear of the head.
 	local base = CFrame.new(0, -0.82, -0.62)
 	addWelded(
-		tool,
-		handle,
+		model,
+		root,
 		"BundleConnector",
 		Vector3.new(0.14, 0.14, 0.5),
 		CFrame.new(0, -0.34, -0.31),
@@ -310,8 +317,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		Enum.Material.Grass
 	)
 	addWelded(
-		tool,
-		handle,
+		model,
+		root,
 		"BundleHanger",
 		Vector3.new(0.13, 0.45, 0.13),
 		CFrame.new(0, -0.6, -0.58),
@@ -319,8 +326,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		Enum.Material.Grass
 	)
 	addWelded(
-		tool,
-		handle,
+		model,
+		root,
 		"BundleTie",
 		Vector3.new(0.4, 0.12, 0.4),
 		base * CFrame.new(0, -0.02, 0),
@@ -332,8 +339,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 8 do
 			local angle = (index / 8) * math.pi * 2
 			addHeldLeaf(
-				tool,
-				handle,
+				model,
+				root,
 				base,
 				angle,
 				0.11 + (index % 2) * 0.04,
@@ -348,8 +355,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 3 do
 			local angle = (index / 3) * math.pi * 2
 			local top = addHeldStem(
-				tool,
-				handle,
+				model,
+				root,
 				base,
 				math.cos(angle) * 0.16,
 				math.sin(angle) * 0.16,
@@ -358,13 +365,13 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				STEM_GREEN
 			)
 			for leaf = 1, 2 do
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4, 0.07, 0.24 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, 16)
-				addHeldLeaf(tool, handle, base, angle + leaf * 1.4 + math.pi, 0.07, 0.27 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, -10)
+				addHeldLeaf(model, root, base, angle + leaf * 1.4, 0.07, 0.24 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, 16)
+				addHeldLeaf(model, root, base, angle + leaf * 1.4 + math.pi, 0.07, 0.27 + leaf * 0.12, 0.34, 0.22, LEAF_GREEN, -10)
 			end
 			for bud = 1, 3 do
 				addHeldBloom(
-					tool,
-					handle,
+					model,
+					root,
 					top * CFrame.new((bud - 2) * 0.07, 0.05 * bud, (bud % 2) * 0.05),
 					0.12,
 					MINT_BLOOM
@@ -375,8 +382,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 3 do
 			local angle = (index / 3) * math.pi * 2
 			local top = addHeldStem(
-				tool,
-				handle,
+				model,
+				root,
 				base,
 				math.cos(angle) * 0.16,
 				math.sin(angle) * 0.16,
@@ -384,12 +391,12 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 				0.022,
 				STEM_GREEN
 			)
-			addHeldLeaf(tool, handle, base, angle, 0.1, 0.22, 0.4, 0.15, LEAF_SAGE, 14)
-			addHeldLeaf(tool, handle, base, angle + 2.4, 0.1, 0.32, 0.4, 0.15, LEAF_SAGE, 10)
+			addHeldLeaf(model, root, base, angle, 0.1, 0.22, 0.4, 0.15, LEAF_SAGE, 14)
+			addHeldLeaf(model, root, base, angle + 2.4, 0.1, 0.32, 0.4, 0.15, LEAF_SAGE, 10)
 			for bloom = 1, 4 do
 				addHeldBloom(
-					tool,
-					handle,
+					model,
+					root,
 					top * CFrame.new(0, (bloom - 1) * 0.11, 0),
 					0.18 - bloom * 0.013,
 					crop.AccentColor:Lerp(Color3.fromRGB(196, 184, 230), bloom / 6)
@@ -400,8 +407,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 5 do
 			local angle = (index / 5) * math.pi * 2
 			addHeldLeaf(
-				tool,
-				handle,
+				model,
+				root,
 				base,
 				angle,
 				0.11,
@@ -415,8 +422,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 3 do
 			local angle = (index / 3) * math.pi * 2
 			addHeldBloom(
-				tool,
-				handle,
+				model,
+				root,
 				base * CFrame.new(math.cos(angle) * 0.22, 0.62 + index * 0.04, math.sin(angle) * 0.22),
 				0.18,
 				crop.AccentColor
@@ -425,7 +432,7 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 	else
 		for index = 1, 6 do
 			local angle = (index / 6) * math.pi * 2
-			addHeldLeaf(tool, handle, base, angle, 0.11, 0.26 + index * 0.04, 0.46, 0.28, LEAF_GREEN, 18)
+			addHeldLeaf(model, root, base, angle, 0.11, 0.26 + index * 0.04, 0.46, 0.28, LEAF_GREEN, 18)
 		end
 	end
 
@@ -433,8 +440,8 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		for index = 1, 4 do
 			local angle = (index / 4) * math.pi * 2
 			addHeldBloom(
-				tool,
-				handle,
+				model,
+				root,
 				base * CFrame.new(math.cos(angle) * 0.16, 0.45 + index * 0.05, math.sin(angle) * 0.16),
 				0.14,
 				MUTATION_GLOW
@@ -446,13 +453,86 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		light.Brightness = 0.7
 		light.Range = 5
 		light.Shadows = false
-		light.Parent = handle
+		light.Parent = root
 	end
 
-	-- Grip is applied inversely, so a positive Y offset drops the bundle away
-	-- from the raised hand instead of lifting it toward the avatar's head.
-	tool.Grip = CFrame.new(0, 0.35, 0)
+	return model
+end
+
+-- Harvest selection still equips a Tool (hotbar/hand state, accessories and
+-- animations behave as before), but it is invisible: the visible bundle is
+-- the hip-welded cosmetic model, never geometry on the raised hand.
+local function buildInvisibleHeldTool(item: Types.ItemDef): Tool
+	local tool = newTool(item)
+	local handle = makePart(
+		tool,
+		"Handle",
+		Vector3.new(0.2, 0.2, 0.2),
+		CFrame.new(),
+		STEM_GREEN,
+		Enum.Material.Grass
+	)
+	handle.Transparency = 1
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.CastShadow = false
+	handle.Massless = true
+	tool.Grip = CFrame.new()
 	return tool
+end
+
+local function findHipAnchor(character: Model): BasePart?
+	for _, name in { "LowerTorso", "HumanoidRootPart", "Torso" } do
+		local found = character:FindFirstChild(name)
+		if found and found:IsA("BasePart") then
+			return found
+		end
+	end
+	return nil
+end
+
+local function attachHeldCosmetic(player: Player, item: Types.ItemDef, model: Model): boolean
+	local character = player.Character
+	if not character then
+		return false
+	end
+	local anchor = findHipAnchor(character)
+	if not anchor then
+		return false
+	end
+	local root = model.PrimaryPart or model:FindFirstChild("Root")
+	if not root or not root:IsA("BasePart") then
+		return false
+	end
+
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+			descendant.CanQuery = false
+			descendant.Massless = true
+			descendant.Anchored = false
+		end
+	end
+	root.Massless = true
+
+	model:SetAttribute("ItemId", item.Id)
+	model:SetAttribute("OwnerUserId", player.UserId)
+	model.Parent = character
+
+	root.CFrame = anchor.CFrame
+		* CFrame.new(0.85, -0.05, -0.1)
+		* CFrame.Angles(math.rad(-10), math.rad(-15), math.rad(-22))
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Name = "HeldHarvestAnchorWeld"
+	weld.Part0 = anchor
+	weld.Part1 = root
+	weld.Parent = root
+
+	heldCosmetics[player] = model
+	return true
 end
 
 local function buildWateringCan(item: Types.ItemDef): Tool
@@ -689,8 +769,9 @@ local function buildTool(item: Types.ItemDef): Tool?
 	if item.Category == "Seed" then
 		return buildSeedBag(item)
 	elseif item.Category == "Crop" then
-		local crop = if item.SeedId then ItemsConfig.getCropBySeed(item.SeedId) else nil
-		return buildHarvestBundle(item, crop)
+		-- Harvests are handled specially in equipSelected (invisible Tool plus
+		-- hip-welded cosmetic); they never build a hand-held geometry Tool.
+		return nil
 	elseif item.Category == "Tool" and item.ToolKind == "WateringCan" then
 		return buildWateringCan(item)
 	elseif item.Category == "Tool" and item.ToolKind == "FishingRod" then
@@ -710,6 +791,11 @@ local function isStillOwned(player: Player, itemId: string): boolean
 end
 
 local function destroyHeldTool(player: Player)
+	local cosmetic = heldCosmetics[player]
+	if cosmetic then
+		cosmetic:Destroy()
+		heldCosmetics[player] = nil
+	end
 	local tool = heldTools[player]
 	if tool then
 		tool:Destroy()
@@ -742,6 +828,19 @@ local function equipSelected(player: Player)
 
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if not backpack then
+		return
+	end
+
+	if item.Category == "Crop" then
+		local crop = if item.SeedId then ItemsConfig.getCropBySeed(item.SeedId) else nil
+		local cosmetic = buildHarvestCosmetic(item, crop)
+		local tool = buildInvisibleHeldTool(item)
+		tool.Parent = backpack
+		heldTools[player] = tool
+		humanoid:EquipTool(tool)
+		if not attachHeldCosmetic(player, item, cosmetic) then
+			cosmetic:Destroy()
+		end
 		return
 	end
 
@@ -779,7 +878,12 @@ local function hookPlayer(player: Player)
 	player.CharacterAdded:Connect(function(character)
 		destroyHeldTool(player)
 		task.spawn(function()
-			character:WaitForChild("Humanoid", 10)
+			local humanoid = character:WaitForChild("Humanoid", 10)
+			if humanoid and humanoid:IsA("Humanoid") then
+				humanoid.Died:Connect(function()
+					destroyHeldTool(player)
+				end)
+			end
 			player:WaitForChild("Backpack", 10)
 			task.wait(0.15)
 			equipSelected(player)
@@ -813,6 +917,7 @@ function EquipService.init()
 
 	Players.PlayerRemoving:Connect(function(player)
 		destroyHeldTool(player)
+		heldCosmetics[player] = nil
 		selectedItems[player] = nil
 		hookedPlayers[player] = nil
 	end)

@@ -27,6 +27,7 @@ local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local AtmosphereService = require(script.Parent.AtmosphereService)
 local SerenityService = require(script.Parent.SerenityService)
+local OnboardingService = require(script.Parent.OnboardingService)
 
 local FARM_FOLDER_NAME = "FarmPlots"
 local PLOT_TAG = "FarmPlot"
@@ -63,6 +64,23 @@ local FarmingService = {}
 
 local function toast(player: Player, message: string, tone: Types.ToastTone?)
 	Net.fireClient(player, Net.Events.Toast, message, tone or "info")
+end
+
+local function fireFeedback(player: Player, position: Vector3, kind: string, label: string, colorHex: string?)
+	local event: Types.FeedbackEvent = {
+		Position = position,
+		Kind = kind,
+		Label = label,
+		ColorHex = colorHex,
+	}
+	Net.fireClient(player, Net.Events.WorldFeedback, event)
+end
+
+local function colorHex(color: Color3): string
+	local r = math.round(math.clamp(color.R, 0, 1) * 255)
+	local g = math.round(math.clamp(color.G, 0, 1) * 255)
+	local b = math.round(math.clamp(color.B, 0, 1) * 255)
+	return string.format("#%02x%02x%02x", r, g, b)
 end
 
 local function emptyState(plotId: string): Types.PlotState
@@ -1028,6 +1046,12 @@ local function plant(player: Player, plotId: any, seedId: any)
 		toast(player, "That plot belongs to another homesteader.", "error")
 		return
 	end
+	-- Defence in depth against host-plot edits: the replicated state carries
+	-- the owner too, so reject when it names somebody else (0 = unclaimed).
+	if state.OwnerUserId ~= 0 and state.OwnerUserId ~= player.UserId then
+		toast(player, "That plot belongs to another homesteader.", "error")
+		return
+	end
 
 	if state.Stage ~= "Empty" then
 		toast(player, "Something is already growing here.", "info")
@@ -1107,6 +1131,7 @@ local function plant(player: Player, plotId: any, seedId: any)
 	else
 		toast(player, `Planted {crop.DisplayName}.`, "success")
 	end
+	fireFeedback(player, plot.Position + Vector3.new(0, 3, 0), "PlantSeed", `Planted {crop.DisplayName}`, colorHex(crop.AccentColor))
 end
 
 local function water(player: Player, plotId: any, toolId: any)
@@ -1127,6 +1152,10 @@ local function water(player: Player, plotId: any, toolId: any)
 
 	local ownerUserId = plotOwners[plotId]
 	if ownerUserId ~= player.UserId then
+		toast(player, "That crop is not yours to water.", "error")
+		return
+	end
+	if state.OwnerUserId ~= player.UserId then
 		toast(player, "That crop is not yours to water.", "error")
 		return
 	end
@@ -1179,6 +1208,8 @@ local function water(player: Player, plotId: any, toolId: any)
 	updatePlotVisual(plotId)
 	sendPlot(player, newState)
 	toast(player, `Watered {crop.DisplayName}. Growth accelerated!`, "success")
+	fireFeedback(player, plot.Position + Vector3.new(0, 3, 0), "WaterSplash", `Watered {crop.DisplayName}`, "#9fd0ff")
+	OnboardingService.markStep(player, "first_sprouts")
 
 	local radius = wateringTierStats(toolTier).WaterRadius or 0
 	if radius <= 0 then
@@ -1233,6 +1264,10 @@ local function harvest(player: Player, plotId: any)
 		toast(player, "That crop is not yours to harvest.", "error")
 		return
 	end
+	if state.OwnerUserId ~= player.UserId then
+		toast(player, "That crop is not yours to harvest.", "error")
+		return
+	end
 
 	if state.Stage ~= "Mature" then
 		toast(player, "This crop is still growing.", "info")
@@ -1275,8 +1310,10 @@ local function harvest(player: Player, plotId: any)
 	restoreWaitingPlot(plotId)
 	if mutated then
 		toast(player, `Harvested {amount}x Mutated {crop.DisplayName}!`, "success")
+		fireFeedback(player, plot.Position + Vector3.new(0, 3, 0), "HarvestMutated", `Mutated {crop.DisplayName} +{amount}`, "#c989ea")
 	else
 		toast(player, `Harvested {amount}x {crop.DisplayName}.`, "success")
+		fireFeedback(player, plot.Position + Vector3.new(0, 3, 0), "HarvestPop", `+{amount} {crop.DisplayName}`, "#a8d08d")
 	end
 end
 

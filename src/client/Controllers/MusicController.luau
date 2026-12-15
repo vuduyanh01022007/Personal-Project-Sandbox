@@ -12,6 +12,8 @@ local Config = Shared:WaitForChild("Config")
 local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
 
 local UIController = require(script.Parent.UIController)
+local SettingsController = require(script.Parent.SettingsController)
+local SoundController = require(script.Parent.SoundController)
 
 local MusicController = {}
 
@@ -25,7 +27,6 @@ local activeSound: Sound? = nil
 local activeGain = 1
 local playlistOrder: { number } = {}
 local playCursor = 0
-local muted = false
 local started = false
 
 local advance: (Sound) -> ()
@@ -69,6 +70,8 @@ local function createSound(name: string): Sound
 	sound.Name = name
 	sound.Looped = false
 	sound.Volume = 0
+	-- The mixer group owns MusicVolume; per-track gain stays on the Sound.
+	sound.SoundGroup = SoundController.getGroup("Music")
 	sound.Parent = SoundService
 	return sound
 end
@@ -121,7 +124,7 @@ advance = function(fromSound: Sound)
 	activeSound = nextSound
 	activeGain = track.Gain or 1
 
-	if muted then
+	if not SettingsController.get("MusicEnabled") then
 		fromSound:Stop()
 	else
 		fade(nextSound, VOLUME * activeGain, FADE_IN)
@@ -138,14 +141,15 @@ advance = function(fromSound: Sound)
 	scheduleFade(nextSound)
 end
 
-local function setMuted(value: boolean)
-	muted = value
+-- MusicEnabled is the single source of truth. Fading and the toast both happen
+-- here, so the M hotkey and the Settings toggle never announce twice.
+local function applyMusicSetting(enabled: boolean)
 	local current = activeSound
 	if current then
-		fade(current, if muted then 0 else VOLUME * activeGain, if muted then 0.5 else 1.6)
+		fade(current, if enabled then VOLUME * activeGain else 0, if enabled then 1.6 else 0.5)
 	end
 	UIController.toast(
-		if muted then "Jazz muted. Press M to bring the music back." else "Jazz is back on.",
+		if enabled then "Jazz is back on." else "Jazz muted. Press M to bring the music back.",
 		"info"
 	)
 end
@@ -179,17 +183,21 @@ function MusicController.start()
 		first:Play()
 		activeSound = first
 		activeGain = track.Gain or 1
-		fade(first, VOLUME * activeGain, FADE_IN + 1)
+		fade(first, if SettingsController.get("MusicEnabled") then VOLUME * activeGain else 0, FADE_IN + 1)
 		UIController.setNowPlaying(track.Title, track.Artist)
 		print(`[SaltpineCove][Music] now playing {track.Title}`)
 		scheduleFade(first)
 	end
 
+	SettingsController.onChanged("MusicEnabled", function(enabled: boolean)
+		applyMusicSetting(enabled)
+	end)
+
 	ContextActionService:BindAction(
 		"SaltpineJazzToggle",
 		function(_actionName: string, inputState: Enum.UserInputState, _inputObject: InputObject)
 			if inputState == Enum.UserInputState.Begin then
-				setMuted(not muted)
+				SettingsController.set("MusicEnabled", not SettingsController.get("MusicEnabled"))
 			end
 			return Enum.ContextActionResult.Sink
 		end,

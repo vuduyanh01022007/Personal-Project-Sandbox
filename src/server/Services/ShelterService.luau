@@ -20,12 +20,12 @@ local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 local FurnitureModels = require(Shared:WaitForChild("Models"):WaitForChild("FurnitureModels"))
 
-local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local EconomyService = require(script.Parent.EconomyService)
+local OnboardingService = require(script.Parent.OnboardingService)
 local ShelterBuilder = require(script.Parent.ShelterBuilder)
 
 type ZoneRuntime = {
@@ -61,6 +61,18 @@ end
 
 local function isVisiting(player: Player): boolean
 	return player:GetAttribute("VisitingUserId") ~= nil
+end
+
+local function playerRootPosition(player: Player): Vector3?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
 end
 
 local function getTierDef(tier: number): Types.ShelterTierDef
@@ -246,6 +258,7 @@ local function addGuestbookStand(runtime: ZoneRuntime)
 
 	local model = Instance.new("Model")
 	model.Name = "GuestbookStand"
+	model:SetAttribute("GuestbookOwnerUserId", runtime.Player.UserId)
 
 	local pad = runtime.Pad
 	local origin = pad.CFrame
@@ -267,12 +280,14 @@ local function addGuestbookStand(runtime: ZoneRuntime)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "GuestbookPrompt"
 	prompt.ActionText = "Open"
-	prompt.ObjectText = "Guestbook"
+	prompt.ObjectText = `{runtime.Player.DisplayName}'s Guestbook`
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt:SetAttribute("GuestbookOwnerUserId", runtime.Player.UserId)
+	book:SetAttribute("GuestbookOwnerUserId", runtime.Player.UserId)
 	prompt.Parent = book
 	prompt.Triggered:Connect(function(player: Player)
 		if player.Parent then
@@ -318,7 +333,11 @@ local function findPromptAnchor(model: Model): BasePart?
 end
 
 local function toggleFurniture(runtime: ZoneRuntime, uid: string, player: Player)
-	if player.UserId ~= runtime.Player.UserId then
+	if isVisiting(player) then
+		toast(player, "Finish your visit before rearranging your own shelter.", "info")
+		return
+	end
+	if player.UserId ~= runtime.Player.UserId or runtime.Player ~= player then
 		toast(player, "That furniture belongs to another homesteader.", "error")
 		return
 	end
@@ -569,7 +588,7 @@ local function placeFurniture(player: Player, itemId: any, gridX: any, gridZ: an
 	end
 
 	local runtime = zonesByUserId[player.UserId]
-	if not runtime then
+	if not runtime or runtime.Player ~= player then
 		toast(player, "Your shelter zone is not ready yet.", "info")
 		return
 	end
@@ -630,6 +649,9 @@ local function placeFurniture(player: Player, itemId: any, gridX: any, gridZ: an
 	InventoryService.sync(player)
 	syncState(player)
 	toast(player, `Placed {def.DisplayName}.`, "success")
+	local placedPos = model:GetPivot().Position
+	EconomyService.fireWorldFeedback(player, placedPos + Vector3.new(0, 3, 0), "FurniturePlace", `+{def.ComfortScore} Comfort`, "#f2c75c")
+	OnboardingService.markStep(player, "make_it_home")
 end
 
 local function removeFurniture(player: Player, uid: any)
@@ -652,11 +674,17 @@ local function removeFurniture(player: Player, uid: any)
 	end
 
 	local runtime = zonesByUserId[player.UserId]
+	if runtime and runtime.Player ~= player then
+		toast(player, "That furniture belongs to another homesteader.", "error")
+		return
+	end
 	local def = FurnitureConfig.get(placed.ItemId)
+	local removedPos: Vector3? = nil
 	if runtime then
 		removeOccupancy(runtime, placed)
 		local model = runtime.Items[uid]
 		if model then
+			removedPos = model:GetPivot().Position
 			model:Destroy()
 		end
 		runtime.Items[uid] = nil
@@ -667,6 +695,103 @@ local function removeFurniture(player: Player, uid: any)
 	InventoryService.sync(player)
 	syncState(player)
 	toast(player, if def then `Returned {def.DisplayName} to your inventory.` else "Furniture returned.", "info")
+	if def then
+		local rootPos = playerRootPosition(player)
+		local feedbackPos = if removedPos then removedPos + Vector3.new(0, 3, 0) elseif rootPos then rootPos + Vector3.new(0, 3, 0) else nil
+		if feedbackPos then
+			EconomyService.fireWorldFeedback(player, feedbackPos, "FurniturePickup", def.DisplayName, "#9fd0ff")
+		end
+	end
+end
+
+local function moveFurniture(player: Player, uid: any, gridX: any, gridZ: any, rotation: any)
+	if typeof(uid) ~= "string" or uid == "" then
+		return
+	end
+	local x = readInteger(gridX)
+	local z = readInteger(gridZ)
+	if not x or not z then
+		return
+	end
+	local rotationSteps = GridMath.normalizeRotation(readInteger(rotation) or 0)
+
+	if isVisiting(player) then
+		toast(player, "Finish your visit before rearranging your own shelter.", "info")
+		return
+	end
+
+	local data = DataService.getData(player)
+	if not data then
+		toast(player, "Your shelter is still being prepared.", "info")
+		return
+	end
+	local placed = data.Shelter.PlacedItems[uid]
+	if not placed then
+		toast(player, "That furniture is not in your shelter.", "error")
+		return
+	end
+	local def = FurnitureConfig.get(placed.ItemId)
+	if not def then
+		toast(player, "That furniture cannot be moved.", "error")
+		return
+	end
+
+	local runtime = zonesByUserId[player.UserId]
+	if not runtime or runtime.Player ~= player then
+		toast(player, "Your shelter zone is not ready yet.", "info")
+		return
+	end
+
+	local tierDef = getTierDef(data.Shelter.Tier)
+	local cells = GridMath.GetOccupiedCells(x, z, def.Footprint, rotationSteps)
+	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
+		toast(player, "That spot is outside your buildable clearing.", "error")
+		return
+	end
+	for _, cell in cells do
+		local occupant = runtime.Occupancy[cell]
+		if occupant ~= nil and occupant ~= uid then
+			toast(player, "Something is already occupying that spot.", "error")
+			return
+		end
+	end
+
+	-- Atomic move: release the old cells, update the saved placement (Uid and
+	-- State.IsLit are preserved by only touching grid/rotation), claim the new
+	-- cells, and pivot the world model. Persistence flows from data on save.
+	removeOccupancy(runtime, placed)
+	placed.GridX = x
+	placed.GridZ = z
+	placed.Rotation = rotationSteps
+	for _, cell in cells do
+		runtime.Occupancy[cell] = uid
+	end
+
+	local model = runtime.Items[uid]
+	if not model then
+		for _, child in runtime.Furniture:GetChildren() do
+			if child:IsA("Model") and (child:GetAttribute("Uid") == uid or child.Name == `Furniture_{uid}`) then
+				model = child
+				runtime.Items[uid] = child
+				break
+			end
+		end
+	end
+
+	local origin = placementOrigin(runtime)
+	local worldCFrame = GridMath.GridToWorld(origin, x, z, def.Footprint, rotationSteps)
+	if model then
+		model:PivotTo(worldCFrame)
+	end
+
+	syncState(player)
+	EconomyService.fireWorldFeedback(
+		player,
+		worldCFrame.Position + Vector3.new(0, 3, 0),
+		"FurniturePlace",
+		`Moved {def.DisplayName}`,
+		"#9fd0ff"
+	)
 end
 
 local function upgradeShelter(player: Player)
@@ -731,6 +856,9 @@ local function upgradeShelter(player: Player)
 	data.Shelter.Tier = nextTier.Tier
 	rebuildZone(player, data)
 	toast(player, `Upgraded to {nextTier.Name}!`, "success")
+	local rootPos = playerRootPosition(player)
+	local feedbackPos = if rootPos then rootPos + Vector3.new(0, 3, 0) else CARPENTRY_POSITION + Vector3.new(0, 4, 0)
+	EconomyService.fireWorldFeedback(player, feedbackPos, "ShelterUpgrade", nextTier.Name, "#f2c75c")
 end
 
 local function groundYAt(x: number, z: number): number
@@ -955,6 +1083,10 @@ function ShelterService.init()
 
 	Net.on(Net.Events.RemoveFurniture, function(player: Player, uid: any)
 		removeFurniture(player, uid)
+	end)
+
+	Net.on(Net.Events.MoveFurniture, function(player: Player, uid: any, gridX: any, gridZ: any, rotation: any)
+		moveFurniture(player, uid, gridX, gridZ, rotation)
 	end)
 
 	Net.on(Net.Events.UpgradeShelter, function(player: Player)

@@ -494,7 +494,7 @@ end
 
 -- Scenery --------------------------------------------------------------
 
-local function buildPine(parent: Instance, position: Vector3, rng: Random)
+local function _buildPine(parent: Instance, position: Vector3, rng: Random)
 	local model = Instance.new("Model")
 	model.Name = "Pine"
 	local height = rng:NextNumber(10, 16)
@@ -539,7 +539,7 @@ local function buildPine(parent: Instance, position: Vector3, rng: Random)
 	model.Parent = parent
 end
 
-local function buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
+local function _buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
 	local model = Instance.new("Model")
 	model.Name = "Broadleaf"
 	local height = rng:NextNumber(8, 13)
@@ -579,7 +579,7 @@ local function buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
 	model.Parent = parent
 end
 
-local function buildBush(parent: Instance, position: Vector3, rng: Random)
+local function _buildBush(parent: Instance, position: Vector3, rng: Random)
 	local model = Instance.new("Model")
 	model.Name = "Bush"
 	for index = 1, 3 do
@@ -984,7 +984,7 @@ local function buildGateSign(
 		true,
 		true
 	)
-	local board = makePart(
+	local _board = makePart(
 		parent,
 		"GateBoard",
 		Vector3.new(width - 1.4, 2.5, 0.35),
@@ -1383,35 +1383,82 @@ function EnvironmentService.init()
 		warn(`[SaltpineCove][Env] trail folder has {#trailFolder:GetChildren()} parts but no MarketPlaza.`)
 	end
 
-	-- A few bright hanging lamps instead of dense torch posts.
+	-- Bright hanging lamps instead of dense torch posts. Rows alternate
+	-- sides and hang their glass over the trail edge, so each lane reads
+	-- as overlapping pools of light rather than one lamp per junction.
 	buildHangingLamp(scenery, Vector3.new(FARM_EDGE_X, 0, -7), Vector3.new(0, 0, 1), groundY)
+
+	-- Farm perimeter: two lamps flank the spawn landing and starter beds
+	-- (beds sit at x = +/-12, so x = +/-20 is clear of their frames), and
+	-- two light the south yard corners by the barrel and crates. The
+	-- north gate is already covered by the first avenue lamp below.
+	buildHangingLamp(scenery, Vector3.new(-20, 0, 0), Vector3.new(1, 0, 0), groundY)
+	buildHangingLamp(scenery, Vector3.new(20, 0, 0), Vector3.new(-1, 0, 0), groundY)
+	buildHangingLamp(scenery, Vector3.new(-32, 0, -32), Vector3.new(1, 0, 1), groundY)
+	buildHangingLamp(scenery, Vector3.new(32, 0, -32), Vector3.new(-1, 0, 1), groundY)
+
+	-- Farm -> shelter lane, about every 27 studs, alternating sides.
 	buildLampRow(
 		scenery,
 		Vector3.new(FARM_EDGE_X, 0, 0),
 		Vector3.new(SHELTER_TRAIL_END_X, 0, 0),
-		{ 0.18, 0.42, 0.68, 0.9 },
+		{ 0.16, 0.33, 0.5, 0.67, 0.84, 0.97 },
 		6,
 		groundY
 	)
+	-- Final stretch of the east lane, stopping west of the first shelter
+	-- pad (its west edge is x = 208 even for the largest tier).
+	buildHangingLamp(scenery, Vector3.new(204, 0, -6), Vector3.new(0, 0, 1), groundY)
+
+	-- Farm -> market avenue (z = 24 to 147), about every 23 studs at
+	-- offset 7: clear of the road centre, the kerbs, and the hedges at
+	-- x = +/-12. The first lamp also lights the farm's north gate.
 	buildLampRow(
 		scenery,
 		Vector3.new(0, 0, 24),
 		Vector3.new(0, 0, MARKET_CENTER.Z - WorldLayout.MarketDepth * 0.5 - 10),
-		{ 0.14, 0.38, 0.62, 0.86 },
+		{ 0.13, 0.32, 0.51, 0.7, 0.89 },
 		7,
 		groundY
 	)
+
+	-- Shelter district lanes. Posts sit 4 studs east of the north-south
+	-- lanes (x = 321 / 463), facing west onto them, 12 studs from each
+	-- east-west lane crossing. That keeps them outside every pad (pads
+	-- reach x = 292..350 between columns) and clear of the grove trees
+	-- planted at lot corners, which sit near (320, -72) and similar
+	-- crossings -- the nearest trunk is still about 12 studs away, and
+	-- the lane flower pockets are 24+ studs clear.
+	for _, lampZ in { -59, 59, 201 } do
+		buildHangingLamp(scenery, Vector3.new(325, 0, lampZ), Vector3.new(-1, 0, 0), groundY)
+		buildHangingLamp(scenery, Vector3.new(467, 0, lampZ), Vector3.new(-1, 0, 0), groundY)
+	end
+	-- Midpoints of the east-west lanes between the columns, just south
+	-- of each lane and facing north onto it.
+	buildHangingLamp(scenery, Vector3.new(392, 0, -75), Vector3.new(0, 0, 1), groundY)
+	buildHangingLamp(scenery, Vector3.new(392, 0, 67), Vector3.new(0, 0, 1), groundY)
+	buildHangingLamp(scenery, Vector3.new(392, 0, 209), Vector3.new(0, 0, 1), groundY)
 
 	-- Market square: tall lamps aimed inward at the stalls.
 	buildHangingLamp(scenery, Vector3.new(-34, 0.5, 160), Vector3.new(18, 0, 10), groundY)
 	buildHangingLamp(scenery, Vector3.new(34, 0.5, 160), Vector3.new(-18, 0, 10), groundY)
 	buildHangingLamp(scenery, Vector3.new(0, 0, 200), Vector3.new(0, 0, -18), groundY)
+	-- South entrance, flanking the apron: clear of the gate posts at
+	-- (+/-13, 147) and the corner planters at (+/-42, 162).
+	buildHangingLamp(scenery, Vector3.new(-18, 0, 152), Vector3.new(1, 0, 1), groundY)
+	buildHangingLamp(scenery, Vector3.new(18, 0, 152), Vector3.new(-1, 0, 1), groundY)
 
 	local terrain = ensureFolder(TERRAIN_FOLDER)
 	clearFolder(terrain)
 	local _, surfaceAt = TerrainBuilder.build(terrain, groundY, EXCLUSIONS)
 
 	buildOrchard(scenery, groundY, surfaceAt, decorRng)
+	-- Orchard lamps use the measured terrain height like its trees and
+	-- benches, not the flat mainland groundY. Spots sit between the tree
+	-- rows (x = 88..154, z = 44..84) and between the benches at z = 104.
+	buildHangingLamp(scenery, Vector3.new(80, 0, 36), Vector3.new(1, 0, 1), surfaceAt(80, 36))
+	buildHangingLamp(scenery, Vector3.new(121, 0, 36), Vector3.new(0, 0, 1), surfaceAt(121, 36))
+	buildHangingLamp(scenery, Vector3.new(110, 0, 100), Vector3.new(0, 0, 1), surfaceAt(110, 100))
 	scatterScenery(scenery, groundY, surfaceAt)
 
 	local solidScenery = 0

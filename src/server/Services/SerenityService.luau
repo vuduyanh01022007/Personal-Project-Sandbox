@@ -18,6 +18,7 @@ local SerenityConfig = require(Config:WaitForChild("SerenityConfig"))
 
 local DataService = require(script.Parent.DataService)
 local ShelterService = require(script.Parent.ShelterService)
+local OnboardingService = require(script.Parent.OnboardingService)
 
 type Runtime = {
 	Charge: number,
@@ -257,6 +258,16 @@ local function updatePlayer(player: Player, dt: number)
 			`Serenity rises: {tier.Name}. {tier.Blurb}`,
 			"success"
 		)
+		OnboardingService.markStep(player, "find_serenity")
+		if root then
+			local event: Types.FeedbackEvent = {
+				Position = root + Vector3.new(0, 3, 0),
+				Kind = "SerenityActivated",
+				Label = tier.Name,
+				ColorHex = "#c989ea",
+			}
+			Net.fireClient(player, Net.Events.WorldFeedback, event)
+		end
 	end
 	runtime.LastTier = tierNumber
 

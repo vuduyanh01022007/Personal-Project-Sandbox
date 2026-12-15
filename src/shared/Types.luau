@@ -270,10 +270,51 @@ export type GuestbookEntry = {
 	CreatedAt: number,
 }
 
+export type GraphicsQuality = "High" | "Lite"
+
+export type AudioSettings = {
+	MusicVolume: number,
+	AmbienceVolume: number,
+	SfxVolume: number,
+}
+
+-- Items the owner has locked against accidental selling (per-item opt-out).
+export type LockedItems = { [string]: boolean }
+
+export type OnboardingState = {
+	Steps: { [string]: boolean },
+	Claimed: { [string]: boolean },
+	Dismissed: boolean,
+}
+
+-- Floating world-space feedback label, fired by the server after a valued
+-- action (sale, harvest, placement, ...) and rendered by the client.
+export type FeedbackEvent = {
+	Position: Vector3,
+	Kind: string,
+	Label: string,
+	ColorHex: string?,
+}
+
 export type SettingsData = {
 	Privacy: PrivacySetting,
 	-- Authors the owner has blocked from visiting or signing the guestbook.
 	BlockedVisitors: { [number]: boolean }?,
+	MusicEnabled: boolean?,
+	SoundEnabled: boolean?,
+	WeatherEffectsEnabled: boolean?,
+	OceanWavesEnabled: boolean?,
+	FirstPerson: boolean?,
+	-- Alias of Privacy kept in sync by DataService/SocialService; Privacy
+	-- remains the canonical field for saved profiles.
+	PlotPrivacy: PrivacySetting?,
+	AudioMuted: boolean?,
+	MusicVolume: number?,
+	AmbienceVolume: number?,
+	SfxVolume: number?,
+	GraphicsQuality: GraphicsQuality?,
+	-- When true, Sell All keeps upgrade materials in the satchel.
+	ProtectUpgradeMaterials: boolean?,
 }
 
 export type NeighborInfo = {
@@ -321,6 +362,8 @@ export type PlayerData = {
 	UnlockedZones: { [string]: boolean },
 	Settings: SettingsData,
 	Guestbook: { [string]: GuestbookEntry },
+	LockedItems: LockedItems,
+	Onboarding: OnboardingState,
 }
 
 export type ClientSnapshot = {
@@ -333,6 +376,8 @@ export type ClientSnapshot = {
 	UnlockedZones: { [string]: boolean },
 	Settings: SettingsData,
 	Guestbook: { [string]: GuestbookEntry },
+	LockedItems: LockedItems,
+	Onboarding: OnboardingState,
 }
 
 export type PanelKind =
@@ -345,6 +390,7 @@ export type PanelKind =
 	| "Land"
 	| "Merchant"
 	| "Social"
+	| "Settings"
 
 export type ToastTone = "info" | "success" | "error"
 

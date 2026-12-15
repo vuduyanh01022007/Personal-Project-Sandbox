@@ -10,17 +10,20 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local CropsConfig = require(Config:WaitForChild("CropsConfig"))
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
+local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local OnboardingConfig = require(Config:WaitForChild("OnboardingConfig"))
 local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 local Text = require(Utils:WaitForChild("Text"))
 
-local SCHEMA_VERSION = 6
+local SCHEMA_VERSION = 7
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
@@ -67,7 +70,24 @@ local function defaultData(): Types.PlayerData
 		Journal = {},
 		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
 		UnlockedZones = {},
-		Settings = { Privacy = "Everyone", BlockedVisitors = {} },
+		Settings = {
+			Privacy = "Everyone",
+			BlockedVisitors = {},
+			MusicEnabled = true,
+			SoundEnabled = true,
+			WeatherEffectsEnabled = true,
+			OceanWavesEnabled = true,
+			FirstPerson = false,
+			PlotPrivacy = "Everyone",
+			AudioMuted = false,
+			MusicVolume = 0.7,
+			AmbienceVolume = 0.75,
+			SfxVolume = 0.85,
+			GraphicsQuality = "High",
+			ProtectUpgradeMaterials = true,
+		},
+		LockedItems = {},
+		Onboarding = { Steps = {}, Claimed = {}, Dismissed = false },
 		Guestbook = {
 			welcome_1 = {
 				Id = "welcome_1",
@@ -119,8 +139,27 @@ local function safeInteger(value: any, fallback: number): number
 	return math.floor(value)
 end
 
+-- Clamped 0..1 float for settings volumes. Decimals are preserved (never
+-- floored); anything non-finite falls back to the supplied default.
+local function safeFloat01(value: any, fallback: number): number
+	if typeof(value) ~= "number" then
+		return fallback
+	end
+	if value ~= value or value == math.huge or value == -math.huge then
+		return fallback
+	end
+	return math.clamp(value, 0, 1)
+end
+
 local function isPrivacySetting(value: any): boolean
 	return value == "Everyone" or value == "Friends" or value == "Nobody"
+end
+
+local function safeBooleanSetting(value: any, fallback: boolean): boolean
+	if typeof(value) == "boolean" then
+		return value
+	end
+	return fallback
 end
 
 local function isAccessError(message: string): boolean
@@ -284,9 +323,20 @@ local function sanitizeData(raw: any): Types.PlayerData
 	end
 
 	-- Phase 5: visiting privacy and the owner's guestbook. Old profiles default
-	-- to an open, friendly cove; both fields are optional on load.
-	if typeof(raw.Settings) == "table" and isPrivacySetting(raw.Settings.Privacy) then
-		data.Settings.Privacy = raw.Settings.Privacy
+	-- to an open, friendly cove; both fields are optional on load. Privacy is
+	-- canonical; PlotPrivacy is its Phase 6 alias and they are always kept
+	-- identical (a valid PlotPrivacy wins, else a valid Privacy, else default).
+	if typeof(raw.Settings) == "table" then
+		local privacyValue: Types.PrivacySetting? = nil
+		if isPrivacySetting(raw.Settings.PlotPrivacy) then
+			privacyValue = raw.Settings.PlotPrivacy
+		elseif isPrivacySetting(raw.Settings.Privacy) then
+			privacyValue = raw.Settings.Privacy
+		end
+		if privacyValue then
+			data.Settings.Privacy = privacyValue
+			data.Settings.PlotPrivacy = privacyValue
+		end
 	end
 	local blocked: { [number]: boolean } = {}
 	if typeof(raw.Settings) == "table" and typeof(raw.Settings.BlockedVisitors) == "table" then
@@ -300,6 +350,58 @@ local function sanitizeData(raw: any): Types.PlayerData
 		end
 	end
 	data.Settings.BlockedVisitors = blocked
+
+	-- Persisted client settings: only genuine booleans are accepted, anything
+	-- else falls back to the defaultData() value already in place.
+	if typeof(raw.Settings) == "table" then
+		data.Settings.MusicEnabled = safeBooleanSetting(raw.Settings.MusicEnabled, true)
+		data.Settings.SoundEnabled = safeBooleanSetting(raw.Settings.SoundEnabled, true)
+		data.Settings.WeatherEffectsEnabled = safeBooleanSetting(raw.Settings.WeatherEffectsEnabled, true)
+		data.Settings.OceanWavesEnabled = safeBooleanSetting(raw.Settings.OceanWavesEnabled, true)
+		data.Settings.FirstPerson = safeBooleanSetting(raw.Settings.FirstPerson, false)
+		data.Settings.AudioMuted = safeBooleanSetting(raw.Settings.AudioMuted, false)
+		data.Settings.ProtectUpgradeMaterials = safeBooleanSetting(raw.Settings.ProtectUpgradeMaterials, true)
+		data.Settings.MusicVolume = safeFloat01(raw.Settings.MusicVolume, 0.7)
+		data.Settings.AmbienceVolume = safeFloat01(raw.Settings.AmbienceVolume, 0.75)
+		data.Settings.SfxVolume = safeFloat01(raw.Settings.SfxVolume, 0.85)
+		if raw.Settings.GraphicsQuality == "High" or raw.Settings.GraphicsQuality == "Lite" then
+			data.Settings.GraphicsQuality = raw.Settings.GraphicsQuality
+		else
+			data.Settings.GraphicsQuality = "High"
+		end
+	end
+
+	-- Phase 6: items locked against selling. Only entries for real items and
+	-- only a literal true survives; old profiles simply keep the empty default.
+	if typeof(raw.LockedItems) == "table" then
+		local locked: Types.LockedItems = {}
+		for itemId, value in raw.LockedItems do
+			if typeof(itemId) == "string" and value == true and ItemsConfig.get(itemId) ~= nil then
+				locked[itemId] = true
+			end
+		end
+		data.LockedItems = locked
+	end
+
+	-- Phase 6: onboarding progress. Only known step ids survive, in both maps.
+	if typeof(raw.Onboarding) == "table" then
+		local onboarding = data.Onboarding
+		if typeof(raw.Onboarding.Steps) == "table" then
+			for stepId, value in raw.Onboarding.Steps do
+				if typeof(stepId) == "string" and value == true and OnboardingConfig.get(stepId) ~= nil then
+					onboarding.Steps[stepId] = true
+				end
+			end
+		end
+		if typeof(raw.Onboarding.Claimed) == "table" then
+			for stepId, value in raw.Onboarding.Claimed do
+				if typeof(stepId) == "string" and value == true and OnboardingConfig.get(stepId) ~= nil then
+					onboarding.Claimed[stepId] = true
+				end
+			end
+		end
+		onboarding.Dismissed = raw.Onboarding.Dismissed == true
+	end
 
 	if typeof(raw.Guestbook) == "table" then
 		local entries: { Types.GuestbookEntry } = {}
@@ -597,6 +699,58 @@ local function loadPlayer(player: Player)
 	notifyLoaded(player, data)
 end
 
+-- Persisted client settings may only be flipped by their owner through this
+-- allowlist; unknown keys and non-boolean values are ignored, and no other
+-- saved field can be written through UpdateSetting.
+local function onUpdateSetting(player: Player, key: any, value: any)
+	if typeof(key) ~= "string" then
+		return
+	end
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	local settings = profile.Data.Settings
+	if typeof(value) == "boolean" then
+		if key == "MusicEnabled" then
+			settings.MusicEnabled = value
+		elseif key == "SoundEnabled" then
+			settings.SoundEnabled = value
+		elseif key == "WeatherEffectsEnabled" then
+			settings.WeatherEffectsEnabled = value
+		elseif key == "OceanWavesEnabled" then
+			settings.OceanWavesEnabled = value
+		elseif key == "FirstPerson" then
+			settings.FirstPerson = value
+		elseif key == "ProtectUpgradeMaterials" then
+			settings.ProtectUpgradeMaterials = value
+		elseif key == "AudioMuted" then
+			settings.AudioMuted = value
+		end
+		return
+	end
+	if typeof(value) == "number" then
+		if value ~= value or value == math.huge or value == -math.huge then
+			return
+		end
+		-- Volumes keep their decimals (rounded to 2dp only); never floored.
+		local volume = math.round(math.clamp(value, 0, 1) * 100) / 100
+		if key == "MusicVolume" then
+			settings.MusicVolume = volume
+		elseif key == "AmbienceVolume" then
+			settings.AmbienceVolume = volume
+		elseif key == "SfxVolume" then
+			settings.SfxVolume = volume
+		end
+		return
+	end
+	if key == "GraphicsQuality" and (value == "High" or value == "Lite") then
+		settings.GraphicsQuality = value
+	end
+	-- Privacy/PlotPrivacy are deliberately not writable here: they go through
+	-- the dedicated SetPrivacy remote in SocialService.
+end
+
 local DataService = {}
 
 function DataService.init()
@@ -604,6 +758,8 @@ function DataService.init()
 		return
 	end
 	initialised = true
+
+	Net.on(Net.Events.UpdateSetting, onUpdateSetting)
 
 	Players.PlayerAdded:Connect(function(player)
 		task.spawn(loadPlayer, player)

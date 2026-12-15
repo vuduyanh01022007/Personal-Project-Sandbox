@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local FishingConfig = require(Config:WaitForChild("FishingConfig"))
@@ -18,6 +19,7 @@ local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local ToolService = require(script.Parent.ToolService)
 local JournalService = require(script.Parent.JournalService)
+local OnboardingService = require(script.Parent.OnboardingService)
 
 type FishingState = "Idle" | "Casting" | "WaitingForBite" | "Reeling"
 
@@ -171,6 +173,28 @@ local function getLuckMultiplier(player: Player): number
 	return ToolService.GetFishingStats(player).LuckMultiplier * buff
 end
 
+local function fireFeedback(player: Player, position: Vector3, kind: string, label: string, colorHex: string?)
+	local event: Types.FeedbackEvent = {
+		Position = position,
+		Kind = kind,
+		Label = label,
+		ColorHex = colorHex,
+	}
+	Net.fireClient(player, Net.Events.WorldFeedback, event)
+end
+
+local function playerRootPosition(player: Player): Vector3?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
+end
+
 local function cancelSession(player: Player, notify: boolean, message: string?)
 	local session = sessions[player]
 	if not session or session.State == "Idle" then
@@ -240,6 +264,7 @@ local function cast(player: Player, target: any)
 	session.State = "WaitingForBite"
 	session.Token += 1
 	local token = session.Token
+	fireFeedback(player, target, "BobberPlop", "Plop!", "#9fd0ff")
 	local biteDelay = FishingConfig.BiteMinSeconds
 		+ math.random() * (FishingConfig.BiteMaxSeconds - FishingConfig.BiteMinSeconds)
 
@@ -303,6 +328,14 @@ local function finishCatch(player: Player, session: Session)
 		SellPrice = fish.SellPrice,
 		IsFirst = isFirst,
 	})
+	local rootPos = playerRootPosition(player)
+	if rootPos then
+		fireFeedback(player, rootPos + Vector3.new(0, 3, 0), "FishCatch", `+1 {fish.DisplayName}`, "#86c5d8")
+		if isFirst then
+			fireFeedback(player, rootPos + Vector3.new(0, 3, 0), "DiscoveryChime", `New discovery: {fish.DisplayName}`, "#f2c75c")
+		end
+	end
+	OnboardingService.markStep(player, "explore_the_cove")
 	resetSession(session)
 end
 

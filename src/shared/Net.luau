@@ -34,6 +34,10 @@ local EVENTS: { [string]: string } = {
 	SerenitySync = "SerenitySync",
 	SocialSync = "SocialSync",
 	GuestbookSync = "GuestbookSync",
+	AdminStateSync = "AdminStateSync",
+	LockedItemsSync = "LockedItemsSync",
+	WorldFeedback = "WorldFeedback",
+	OnboardingSync = "OnboardingSync",
 
 	-- Client -> server
 	EquipItem = "EquipItem",
@@ -66,6 +70,12 @@ local EVENTS: { [string]: string } = {
 	GuestbookRequest = "GuestbookRequest",
 	GuestbookDelete = "GuestbookDelete",
 	GuestbookBlock = "GuestbookBlock",
+	UpdateSetting = "UpdateSetting",
+	AdminUnlock = "AdminUnlock",
+	LockItem = "LockItem",
+	MoveFurniture = "MoveFurniture",
+	OnboardingClaim = "OnboardingClaim",
+	OnboardingDismiss = "OnboardingDismiss",
 }
 
 local FUNCTIONS: { [string]: string } = {
@@ -100,6 +110,10 @@ local CHANNEL_BUDGETS: { [string]: { Rate: number, Burst: number } } = {
 	VisitRequest = { Rate = 0.5, Burst = 2 },
 	LeaveVisit = { Rate = 0.5, Burst = 2 },
 	SetPrivacy = { Rate = 0.5, Burst = 2 },
+	LockItem = { Rate = 3, Burst = 6 },
+	MoveFurniture = { Rate = 6, Burst = 12 },
+	OnboardingClaim = { Rate = 1, Burst = 3 },
+	OnboardingDismiss = { Rate = 0.5, Burst = 2 },
 }
 local buckets: { [Player]: { [string]: Bucket } } = {}
 

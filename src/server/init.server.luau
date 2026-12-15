@@ -25,6 +25,8 @@ local MerchantService = require(script.Services.MerchantService)
 local AtmosphereService = require(script.Services.AtmosphereService)
 local SerenityService = require(script.Services.SerenityService)
 local SocialService = require(script.Services.SocialService)
+local AdminService = require(script.Services.AdminService)
+local OnboardingService = require(script.Services.OnboardingService)
 
 Net.init()
 DataService.init()
@@ -36,6 +38,9 @@ ExplorationService.init()
 FishingService.init()
 TravelService.init()
 EconomyService.init()
+AdminService.init()
+OnboardingService.setEconomyService(EconomyService)
+OnboardingService.init()
 FarmingService.init()
 ToolService.init()
 LandService.init()
@@ -55,8 +60,25 @@ local function emptySnapshot(player: Player): Types.ClientSnapshot
 		Journal = {},
 		Tools = {},
 		UnlockedZones = {},
-		Settings = { Privacy = "Everyone" },
+		Settings = {
+			Privacy = "Everyone",
+			BlockedVisitors = {},
+			MusicEnabled = true,
+			SoundEnabled = true,
+			WeatherEffectsEnabled = true,
+			OceanWavesEnabled = true,
+			FirstPerson = false,
+			PlotPrivacy = "Everyone",
+			AudioMuted = false,
+			MusicVolume = 0.7,
+			AmbienceVolume = 0.75,
+			SfxVolume = 0.85,
+			GraphicsQuality = "High",
+			ProtectUpgradeMaterials = true,
+		},
 		Guestbook = {},
+		LockedItems = {},
+		Onboarding = { Steps = {}, Claimed = {}, Dismissed = false },
 	}
 end
 
@@ -64,6 +86,19 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 	local data = DataService.getData(player)
 	if not data then
 		return emptySnapshot(player)
+	end
+
+	local lockedItems: Types.LockedItems = {}
+	for itemId, locked in data.LockedItems do
+		lockedItems[itemId] = locked == true
+	end
+	local onboardingSteps: { [string]: boolean } = {}
+	for stepId, done in data.Onboarding.Steps do
+		onboardingSteps[stepId] = done == true
+	end
+	local onboardingClaimed: { [string]: boolean } = {}
+	for stepId, claimed in data.Onboarding.Claimed do
+		onboardingClaimed[stepId] = claimed == true
 	end
 
 	return {
@@ -76,6 +111,12 @@ local function buildSnapshot(player: Player): Types.ClientSnapshot
 		UnlockedZones = data.UnlockedZones,
 		Settings = data.Settings,
 		Guestbook = data.Guestbook,
+		LockedItems = lockedItems,
+		Onboarding = {
+			Steps = onboardingSteps,
+			Claimed = onboardingClaimed,
+			Dismissed = data.Onboarding.Dismissed == true,
+		},
 	}
 end
 

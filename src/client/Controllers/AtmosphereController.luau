@@ -14,6 +14,8 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
+local SettingsController = require(script.Parent.SettingsController)
+local SoundController = require(script.Parent.SoundController)
 
 local AtmosphereController = {}
 
@@ -40,6 +42,9 @@ local mistEmitters: { ParticleEmitter } = {}
 local mistStrength = 0
 local mistLinger = 0
 local lastWeatherName = ""
+local soundEnabled = true
+local weatherEffectsEnabled = true
+local graphicsQuality: "High" | "Lite" = "High"
 
 local RAIN_DROP_COUNT = 150
 local RAIN_SPREAD = 95
@@ -97,11 +102,13 @@ local function ensureEffects()
 end
 
 local function makeSound(name: string, id: string, volume: number): Sound
+	local group = SoundController.getGroup("Ambience")
 	local existing = SoundService:FindFirstChild(name)
 	if existing and existing:IsA("Sound") then
 		existing.SoundId = id
 		existing.Looped = true
 		existing.Volume = volume
+		existing.SoundGroup = group
 		return existing
 	end
 	local sound = Instance.new("Sound")
@@ -109,6 +116,7 @@ local function makeSound(name: string, id: string, volume: number): Sound
 	sound.SoundId = id
 	sound.Looped = true
 	sound.Volume = volume
+	sound.SoundGroup = group
 	sound.Parent = SoundService
 	sound:Play()
 	return sound
@@ -231,6 +239,15 @@ local function updateMist(dt: number, weather: AtmosphereConfig.WeatherPreset, c
 	end
 	part.CFrame = camera.CFrame * CFrame.new(0, 0, -7)
 
+	if not weatherEffectsEnabled then
+		-- Stop emitting and let the existing puffs fade instead of popping.
+		mistStrength += (0 - mistStrength) * (1 - math.exp(-dt * 2))
+		for _, emitter in mistEmitters do
+			emitter.Rate = 0
+		end
+		return
+	end
+
 	local name = weather.Name
 	if lastWeatherName ~= "" and lastWeatherName ~= name then
 		local wasRain = AtmosphereConfig.isRainKind(lastWeatherName)
@@ -252,12 +269,23 @@ local function updateMist(dt: number, weather: AtmosphereConfig.WeatherPreset, c
 	mistStrength += (target - mistStrength) * (1 - math.exp(-dt * 0.85))
 
 	for index, emitter in mistEmitters do
-		emitter.Rate = (if index == 1 then 5 else 2) * mistStrength
+		local quality = if graphicsQuality == "Lite" then 0.5 else 1
+		emitter.Rate = (if index == 1 then 5 else 2) * mistStrength * quality
 	end
 end
 
 local function updateRain(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
+	if not weatherEffectsEnabled then
+		for _, drop in rainDrops do
+			drop.Transparency = 1
+		end
+		return
+	end
+
 	local active = math.clamp(math.floor(weather.RainParticlesPerSecond / 5), 0, RAIN_DROP_COUNT)
+	if graphicsQuality == "Lite" then
+		active = math.floor(active * 0.5)
+	end
 	local cameraPosition = camera.CFrame.Position
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -436,26 +464,23 @@ local function applyAmbience(dt: number)
 	local isNight = AtmosphereConfig.isNightAt(clock)
 	local weather = currentWeather()
 	local alpha = 1 - math.exp(-dt * 1.2)
+	-- SoundEnabled scales every ambience target to silence; the weather mix
+	-- itself keeps running so re-enabling fades back to the right levels.
+	local scale = if soundEnabled then 1 else 0
+	local birdTarget = if isNight then 0 else 0.045 * (1 - weather.Intensity * 0.85)
+	local cricketTarget = if isNight and weather.Intensity < 0.5 then 0.05 else 0
 
 	if rainSound then
-		rainSound.Volume = lerp(rainSound.Volume, weather.RainSoundVolume * weather.Intensity, alpha)
+		rainSound.Volume = lerp(rainSound.Volume, weather.RainSoundVolume * weather.Intensity * scale, alpha)
 	end
 	if windSound then
-		windSound.Volume = lerp(windSound.Volume, 0.025 + weather.WindSoundVolume, alpha)
+		windSound.Volume = lerp(windSound.Volume, (0.025 + weather.WindSoundVolume) * scale, alpha)
 	end
 	if birdSound then
-		birdSound.Volume = lerp(
-			birdSound.Volume,
-			if isNight then 0 else 0.045 * (1 - weather.Intensity * 0.85),
-			alpha
-		)
+		birdSound.Volume = lerp(birdSound.Volume, birdTarget * scale, alpha)
 	end
 	if cricketSound then
-		cricketSound.Volume = lerp(
-			cricketSound.Volume,
-			if isNight and weather.Intensity < 0.5 then 0.05 else 0,
-			alpha
-		)
+		cricketSound.Volume = lerp(cricketSound.Volume, cricketTarget * scale, alpha)
 	end
 end
 
@@ -474,7 +499,7 @@ local function weatherTick(dt: number)
 		thunderCooldown = math.random(6, 18)
 		if math.random() < weather.ThunderChance then
 			flashLightning()
-			if thunderSound then
+			if thunderSound and soundEnabled then
 				thunderSound:Play()
 			end
 		end
@@ -495,19 +520,46 @@ function AtmosphereController.start()
 	end
 	started = true
 
+	soundEnabled = SettingsController.get("SoundEnabled")
+	weatherEffectsEnabled = SettingsController.get("WeatherEffectsEnabled")
+	graphicsQuality = if SettingsController.getString("GraphicsQuality") == "Lite" then "Lite" else "High"
+
 	ensureEffects()
 	ensureRain()
 	ensureMist()
 
 	local audio = AtmosphereConfig.Audio
 	rainSound = makeSound("WeatherRain", audio.Rain, 0)
-	windSound = makeSound("WeatherWind", audio.Wind, 0.03)
+	windSound = makeSound("WeatherWind", audio.Wind, if soundEnabled then 0.03 else 0)
 	birdSound = makeSound("AmbientBirds", audio.DayBirds, 0)
 	cricketSound = makeSound("AmbientCrickets", audio.NightCrickets, 0)
 	thunderSound = makeSound("WeatherThunder", audio.Thunder, 0.32)
 	local thunder = thunderSound :: Sound
 	thunder.Looped = false
 	thunder:Stop()
+
+	SettingsController.onChanged("SoundEnabled", function(enabled: boolean)
+		soundEnabled = enabled
+		if enabled then
+			return
+		end
+		for _, ambient in { rainSound, windSound, birdSound, cricketSound } do
+			if ambient then
+				ambient.Volume = 0
+			end
+		end
+		if thunderSound then
+			thunderSound:Stop()
+		end
+	end)
+
+	SettingsController.onChanged("WeatherEffectsEnabled", function(enabled: boolean)
+		weatherEffectsEnabled = enabled
+	end)
+
+	SettingsController.onChanged("GraphicsQuality", function(value: any)
+		graphicsQuality = if value == "Lite" then "Lite" else "High"
+	end)
 
 	Net.on(Net.Events.AtmosphereSync, function(payload: any)
 		if typeof(payload) ~= "table" then

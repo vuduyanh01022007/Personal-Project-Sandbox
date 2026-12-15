@@ -42,10 +42,6 @@ local weatherRuntime: WeatherRuntime = {
 	Intensity = 0,
 }
 
-local grade: ColorCorrectionEffect? = nil
-local atmosphere: Atmosphere? = nil
-local clouds: Clouds? = nil
-
 local function currentClock(): number
 	local elapsed = os.clock() - startedAt
 	local clock = (AtmosphereConfig.StartClock + elapsed / AtmosphereConfig.DayLengthSeconds * 24) % 24
@@ -54,9 +50,7 @@ end
 
 local function ensureLightingEffects()
 	local existingGrade = Lighting:FindFirstChild("SaltpineGrade")
-	if existingGrade and existingGrade:IsA("ColorCorrectionEffect") then
-		grade = existingGrade
-	else
+	if not (existingGrade and existingGrade:IsA("ColorCorrectionEffect")) then
 		if existingGrade then
 			existingGrade:Destroy()
 		end
@@ -64,7 +58,6 @@ local function ensureLightingEffects()
 		created.Name = "SaltpineGrade"
 		created.Enabled = true
 		created.Parent = Lighting
-		grade = created
 	end
 
 	-- An Atmosphere object overrides Lighting.FogStart/FogEnd, which are the
@@ -75,7 +68,6 @@ local function ensureLightingEffects()
 			child:Destroy()
 		end
 	end
-	atmosphere = nil
 
 	local terrain = Workspace:FindFirstChildOfClass("Terrain")
 	local existingClouds = if terrain then terrain:FindFirstChild("SaltpineClouds") else nil
@@ -87,7 +79,6 @@ local function ensureLightingEffects()
 			existingClouds.Parent = terrain
 		end
 		existingClouds.Enabled = true
-		clouds = existingClouds
 	else
 		if existingClouds then
 			existingClouds:Destroy()
@@ -99,7 +90,6 @@ local function ensureLightingEffects()
 		createdClouds.Density = 0.12
 		createdClouds.Color = Color3.fromRGB(255, 255, 255)
 		createdClouds.Parent = terrain or Workspace
-		clouds = createdClouds
 	end
 end
 

@@ -16,6 +16,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
+local SerenityConfig = require(Config:WaitForChild("SerenityConfig"))
 local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 local FurnitureModels = require(Shared:WaitForChild("Models"):WaitForChild("FurnitureModels"))
@@ -28,6 +29,8 @@ local playerGui = player:WaitForChild("PlayerGui")
 local VALID_TINT = Color3.fromRGB(131, 170, 120)
 local INVALID_TINT = Color3.fromRGB(196, 111, 99)
 local HIGHLIGHT_FILL = Color3.fromRGB(228, 168, 82)
+local MOVE_FILL = Color3.fromRGB(126, 186, 235)
+local MOVE_OUTLINE = Color3.fromRGB(196, 224, 246)
 
 type Placement = {
 	GridX: number,
@@ -37,6 +40,11 @@ type Placement = {
 
 local active = false
 local pickupMode = false
+local moveMode = false
+local movingUid: string? = nil
+local movingItemId: string? = nil
+local movingModel: Model? = nil
+local hiddenTransparency: { [BasePart]: number } = {}
 local rotationSteps = 0
 local ghost: Model? = nil
 local ghostItemId: string? = nil
@@ -54,6 +62,7 @@ local canPlace = false
 local lastPlacement: Placement? = nil
 local lastActionAt = 0
 local started = false
+local lastComfortPreview: string? = nil
 
 local BuildController = {}
 
@@ -129,11 +138,54 @@ local function getMouseRay(pointer: Vector2?, isScreenPoint: boolean?): Ray?
 	return camera:ViewportPointToRay(position.X, position.Y)
 end
 
-local function buildOccupancy(state: Types.ShelterState): { [string]: string }
+local function findFurnitureByUid(uid: string): Model?
+	local zone = currentZone or findLocalZone()
+	if not zone then
+		return nil
+	end
+	for _, descendant in zone:GetDescendants() do
+		if descendant:IsA("Model") and descendant:GetAttribute("Uid") == uid then
+			return descendant
+		end
+	end
+	return nil
+end
+
+local function hideModel(model: Model?)
+	if not model then
+		return
+	end
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			hiddenTransparency[descendant] = descendant.LocalTransparencyModifier
+			descendant.LocalTransparencyModifier = 1
+		end
+	end
+end
+
+local function restoreHiddenModels()
+	for part, modifier in hiddenTransparency do
+		if part.Parent then
+			part.LocalTransparencyModifier = modifier
+		end
+	end
+	table.clear(hiddenTransparency)
+end
+
+local function clearMoveState(restore: boolean)
+	if restore then
+		restoreHiddenModels()
+	end
+	movingUid = nil
+	movingItemId = nil
+	movingModel = nil
+end
+
+local function buildOccupancy(state: Types.ShelterState, ignoreUid: string?): { [string]: string }
 	local occupied: { [string]: string } = {}
 	for uid, placed in state.PlacedItems do
 		local def = FurnitureConfig.get(placed.ItemId)
-		if def then
+		if def and uid ~= ignoreUid then
 			for _, cell in GridMath.GetOccupiedCells(placed.GridX, placed.GridZ, def.Footprint, placed.Rotation) do
 				occupied[cell] = uid
 			end
@@ -165,7 +217,7 @@ local function applyGhostStyle(valid: boolean)
 	if not ghost then
 		return
 	end
-	local tint = if valid then VALID_TINT else INVALID_TINT
+	local tint = if valid then (if moveMode then MOVE_FILL else VALID_TINT) else INVALID_TINT
 	for _, descendant in ghost:GetDescendants() do
 		if descendant:IsA("BasePart") then
 			descendant.Anchored = true
@@ -260,6 +312,7 @@ local function refreshZone(): boolean
 		currentPad = nil
 		gridCellsX = 0
 		gridCellsZ = 0
+		clearMoveState(true)
 		clearHighlight()
 		clearFolder(gridFolder)
 		destroyGhost()
@@ -274,6 +327,7 @@ local function refreshZone(): boolean
 	if changed or resized then
 		gridCellsX = state.GridCellsX
 		gridCellsZ = state.GridCellsZ
+		clearMoveState(true)
 		clearHighlight()
 		destroyGhost()
 		rebuildGrid(state)
@@ -290,34 +344,53 @@ local function hideGhost()
 	lastPlacement = nil
 end
 
+local function setComfortPreview(text: string?)
+	if text == lastComfortPreview then
+		return
+	end
+	lastComfortPreview = text
+	UIController.setBuildComfortPreview(text)
+end
+
 local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 	if not active or pickupMode then
 		hideGhost()
+		setComfortPreview(nil)
+		return
+	end
+	if moveMode and not movingUid then
+		hideGhost()
+		setComfortPreview(nil)
 		return
 	end
 
-	local itemId = UIController.getBuildSelectedItemId()
+	local itemId = if moveMode then movingItemId else UIController.getBuildSelectedItemId()
 	if not itemId then
 		destroyGhost()
+		setComfortPreview(nil)
 		return
 	end
 	if not ensureGhost(itemId) then
+		setComfortPreview(nil)
 		return
 	end
 	if not ghost or not currentPad then
 		hideGhost()
+		setComfortPreview(nil)
 		return
 	end
 
 	local def = FurnitureConfig.get(itemId)
 	if not def then
 		hideGhost()
+		setComfortPreview(nil)
 		return
 	end
 
 	local ray = getMouseRay(pointer, isScreenPoint)
 	if not ray then
 		hideGhost()
+		setComfortPreview(nil)
 		return
 	end
 
@@ -327,6 +400,7 @@ local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 	local result = Workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
 	if not result then
 		hideGhost()
+		setComfortPreview(nil)
 		return
 	end
 
@@ -334,10 +408,10 @@ local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 	local origin = padOrigin(currentPad)
 	local gridX, gridZ = GridMath.WorldToGrid(origin, result.Position)
 	local cells = GridMath.GetOccupiedCells(gridX, gridZ, def.Footprint, rotationSteps)
-	local occupied = buildOccupancy(state)
+	local occupied = buildOccupancy(state, movingUid)
 	local inBounds = GridMath.IsWithinBounds(cells, state.GridCellsX / 2, state.GridCellsZ / 2)
 	local overlaps = GridMath.HasOverlap(cells, occupied)
-	local hasCapacity = state.PlacedCount < state.MaxFurniture
+	local hasCapacity = moveMode or state.PlacedCount < state.MaxFurniture
 	local valid = inBounds and not overlaps and hasCapacity
 
 	local snapped = GridMath.GridToWorld(origin, gridX, gridZ, def.Footprint, rotationSteps)
@@ -354,14 +428,27 @@ local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 		GridZ = gridZ,
 		Rotation = rotationSteps,
 	}
+
+	if moveMode or not valid then
+		setComfortPreview(nil)
+	else
+		local comfort = def.ComfortScore or 0
+		local currentComfort = state.ComfortScore or 0
+		local nextComfort = currentComfort + comfort
+		local tier = SerenityConfig.comfortTier(nextComfort)
+		local tierText = if tier > 0 then `Serenity Tier {tier}` else "No Serenity yet"
+		setComfortPreview(`+{comfort} Comfort  ({currentComfort} → {nextComfort} • {tierText})`)
+	end
 end
 
 local function updateHighlight(pointer: Vector2?, isScreenPoint: boolean?)
-	if not active or not pickupMode then
+	if not active or (not pickupMode and not moveMode) then
 		clearHighlight()
 		return
 	end
-	hideGhost()
+	if not moveMode or not movingUid then
+		hideGhost()
+	end
 
 	if not currentZone then
 		clearHighlight()
@@ -412,13 +499,36 @@ local function updateHighlight(pointer: Vector2?, isScreenPoint: boolean?)
 	local marker = Instance.new("Highlight")
 	marker.Name = "BuildPickupHighlight"
 	marker.Adornee = furniture
-	marker.FillColor = HIGHLIGHT_FILL
-	marker.OutlineColor = Color3.fromRGB(255, 246, 210)
+	marker.FillColor = if moveMode then MOVE_FILL else HIGHLIGHT_FILL
+	marker.OutlineColor = if moveMode then MOVE_OUTLINE else Color3.fromRGB(255, 246, 210)
 	marker.FillTransparency = 0.7
 	marker.OutlineTransparency = 0.05
 	marker.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 	marker.Parent = furniture
 	highlight = marker
+end
+
+local function beginMove(uid: string)
+	local state = UIController.getShelterState()
+	local placed = state.PlacedItems[uid]
+	if not placed then
+		return
+	end
+	movingUid = uid
+	movingItemId = placed.ItemId
+	movingModel = findFurnitureByUid(uid)
+	rotationSteps = ((math.floor(placed.Rotation) % 4) + 4) % 4
+	UIController.setBuildRotation(rotationSteps)
+	if movingModel then
+		hideModel(movingModel)
+	end
+	clearHighlight()
+	if not ensureGhost(placed.ItemId) then
+		clearMoveState(true)
+		return
+	end
+	ghostValid = nil
+	updatePlacementGhost(nil)
 end
 
 local function handleClick(pointer: Vector2?)
@@ -441,6 +551,23 @@ local function handleClick(pointer: Vector2?)
 
 	lastActionAt = os.clock()
 
+	if moveMode then
+		if movingUid then
+			local placement = lastPlacement
+			if canPlace and placement then
+				Net.fireServer(Net.Events.MoveFurniture, movingUid, placement.GridX, placement.GridZ, placement.Rotation)
+				clearMoveState(true)
+				destroyGhost()
+				canPlace = false
+				lastPlacement = nil
+				setComfortPreview(nil)
+			end
+		elseif highlightedUid then
+			beginMove(highlightedUid)
+		end
+		return
+	end
+
 	if pickupMode then
 		if highlightedUid then
 			Net.fireServer(Net.Events.RemoveFurniture, highlightedUid)
@@ -457,11 +584,17 @@ local function handleClick(pointer: Vector2?)
 end
 
 local function togglePickupMode()
+	if moveMode then
+		moveMode = false
+		clearMoveState(true)
+		UIController.setBuildMoveActive(false)
+	end
 	pickupMode = not pickupMode
 	clearHighlight()
 	UIController.setBuildPickupActive(pickupMode)
 	if pickupMode then
 		hideGhost()
+		setComfortPreview(nil)
 		toast("Pickup mode — click furniture to return it.", "info")
 	else
 		toast("Placement mode.", "info")
@@ -469,8 +602,50 @@ local function togglePickupMode()
 	end
 end
 
+local function cancelMove()
+	if not movingUid then
+		return
+	end
+	clearMoveState(true)
+	destroyGhost()
+	canPlace = false
+	lastPlacement = nil
+	setComfortPreview(nil)
+end
+
+local function toggleMoveMode()
+	if not active then
+		return
+	end
+	if moveMode then
+		cancelMove()
+		moveMode = false
+		destroyGhost()
+		clearHighlight()
+		UIController.setBuildMoveActive(false)
+		setComfortPreview(nil)
+		toast("Move mode closed.", "info")
+		updatePlacementGhost(nil)
+		return
+	end
+	if pickupMode then
+		pickupMode = false
+		UIController.setBuildPickupActive(false)
+	end
+	moveMode = true
+	clearMoveState(true)
+	clearHighlight()
+	destroyGhost()
+	UIController.setBuildMoveActive(true)
+	setComfortPreview(nil)
+	toast("Move mode — click placed furniture to move it.", "info")
+end
+
 local function rotateGhost()
 	if not active or pickupMode then
+		return
+	end
+	if moveMode and not movingUid then
 		return
 	end
 	rotationSteps = (rotationSteps + 1) % 4
@@ -494,46 +669,79 @@ function BuildController.pickup()
 	BuildController.togglePickup()
 end
 
+function BuildController.move()
+	toggleMoveMode()
+end
+
+function BuildController.toggleMoveMode()
+	toggleMoveMode()
+end
+
+function BuildController.cancel()
+	if movingUid then
+		cancelMove()
+	elseif moveMode then
+		moveMode = false
+		destroyGhost()
+		UIController.setBuildMoveActive(false)
+		updatePlacementGhost(nil)
+	end
+end
+
 function BuildController.setPickupMode(enabled: boolean)
 	if active and pickupMode ~= enabled then
 		togglePickupMode()
 	end
 end
 
+local exitBuildMode: () -> ()
+
 local function onRenderStep()
 	if not active then
 		return
 	end
-	if not refreshZone() then
+	if player:GetAttribute("VisitingUserId") then
+		exitBuildMode()
 		return
 	end
-	if pickupMode then
+	if not refreshZone() then
+		exitBuildMode()
+		return
+	end
+	if movingUid then
+		updatePlacementGhost()
+	elseif pickupMode or moveMode then
 		updateHighlight()
 	else
 		updatePlacementGhost()
 	end
 end
 
-local function exitBuildMode()
+exitBuildMode = function()
 	if not active then
 		return
 	end
 	active = false
 	pickupMode = false
+	moveMode = false
 	canPlace = false
 	lastPlacement = nil
+	clearMoveState(true)
+	restoreHiddenModels()
 	if renderConnection then
 		renderConnection:Disconnect()
 		renderConnection = nil
 	end
 	clearHighlight()
 	destroyGhost()
+	setComfortPreview(nil)
 	clearFolder(gridFolder)
 	currentZone = nil
 	currentPad = nil
 	gridCellsX = 0
 	gridCellsZ = 0
 	UIController.setBuildPickupActive(false)
+	UIController.setBuildMoveActive(false)
 	UIController.setBuildMode(false)
 	toast("Build Mode closed.", "info")
 end
@@ -551,12 +759,15 @@ local function enterBuildMode()
 
 	active = true
 	pickupMode = false
+	moveMode = false
+	clearMoveState(true)
 	rotationSteps = 0
 	canPlace = false
 	lastPlacement = nil
 	UIController.setBuildMode(true)
 	UIController.setBuildRotation(rotationSteps)
 	UIController.setBuildPickupActive(pickupMode)
+	UIController.setBuildMoveActive(moveMode)
 
 	if not refreshZone() then
 		active = false
@@ -594,6 +805,12 @@ local function toggleBuildMode()
 	end
 end
 
+function BuildController.exit()
+	if active then
+		exitBuildMode()
+	end
+end
+
 local function onInputBegan(input: InputObject, gameProcessed: boolean)
 	if gameProcessed then
 		return
@@ -606,7 +823,11 @@ local function onInputBegan(input: InputObject, gameProcessed: boolean)
 		if UIController.isModalOpen() then
 			return
 		end
-		toggleBuildMode()
+		if active and moveMode and movingUid then
+			cancelMove()
+		else
+			toggleBuildMode()
+		end
 		return
 	end
 
@@ -616,10 +837,28 @@ local function onInputBegan(input: InputObject, gameProcessed: boolean)
 
 	if input.KeyCode == Enum.KeyCode.R then
 		rotateGhost()
+	elseif input.KeyCode == Enum.KeyCode.G then
+		toggleMoveMode()
 	elseif input.KeyCode == Enum.KeyCode.X then
-		togglePickupMode()
+		if moveMode then
+			cancelMove()
+		else
+			togglePickupMode()
+		end
 	elseif input.KeyCode == Enum.KeyCode.Escape then
-		exitBuildMode()
+		if moveMode and movingUid then
+			cancelMove()
+		else
+			exitBuildMode()
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		if moveMode and movingUid then
+			cancelMove()
+		elseif moveMode then
+			toggleMoveMode()
+		else
+			exitBuildMode()
+		end
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 		handleClick(nil)
 	end
@@ -635,7 +874,9 @@ local function onTouchTap(positions: { Vector2 })
 	end
 	-- TouchTap positions are screen coordinates: ScreenPointToRay, not the
 	-- viewport-coordinate ray used for the mouse.
-	if pickupMode then
+	if movingUid then
+		updatePlacementGhost(pointer, true)
+	elseif pickupMode or moveMode then
 		updateHighlight(pointer, true)
 	else
 		updatePlacementGhost(pointer, true)
@@ -658,6 +899,9 @@ function BuildController.start()
 	UIController.setBuildPickupHandler(function()
 		BuildController.togglePickup()
 	end)
+	UIController.setBuildMoveHandler(function()
+		BuildController.move()
+	end)
 	ContextActionService:BindAction("SaltpineBuildRotate", function(_name: string, inputState: Enum.UserInputState)
 		if inputState ~= Enum.UserInputState.Begin or not active or UIController.isModalOpen() then
 			return Enum.ContextActionResult.Pass
@@ -672,6 +916,13 @@ function BuildController.start()
 		togglePickupMode()
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.ButtonY)
+	ContextActionService:BindAction("SaltpineBuildMove", function(_name: string, inputState: Enum.UserInputState)
+		if inputState ~= Enum.UserInputState.Begin or not active or UIController.isModalOpen() then
+			return Enum.ContextActionResult.Pass
+		end
+		toggleMoveMode()
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.ButtonL1)
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.TouchTap:Connect(onTouchTap)
 end

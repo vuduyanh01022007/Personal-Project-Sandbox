@@ -13,10 +13,12 @@ local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local LandConfig = require(Config:WaitForChild("LandConfig"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
+local EnvironmentConfig = require(Config:WaitForChild("EnvironmentConfig"))
 
 local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
 
+local EnvironmentService = require(script.Parent.EnvironmentService)
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local FarmingService = require(script.Parent.FarmingService)
@@ -230,6 +232,7 @@ local function buildCliffsidePlatform(model: Model, zone: Types.LandZoneDef)
 			Enum.Material.Cobblestone
 		)
 	end
+	return topY
 end
 
 local function buildCoastalPatch(model: Model, zone: Types.LandZoneDef)
@@ -269,6 +272,7 @@ local function buildCoastalPatch(model: Model, zone: Types.LandZoneDef)
 			Enum.Material.Rock
 		)
 	end
+	return topY
 end
 
 local function buildFence(zone: Types.LandZoneDef, gate: Model)
@@ -344,6 +348,54 @@ local function buildDeedSign(zone: Types.LandZoneDef, parent: Instance)
 	return prompt
 end
 
+-- A lantern post on the platform top near the deed corner, registered
+-- with EnvironmentService so it follows the shared night/rain lamp state.
+-- The spot is 2 studs inside the front edge and clear of the plot frames
+-- (nearest plot centre is still about 8 studs away) and of the rim/curb.
+local function buildExpansionLantern(model: Model, zone: Types.LandZoneDef, topY: number)
+	local offset = if zone.Id == "zone_cliffside_farm" then Vector3.new(-8, 0, 14) else Vector3.new(-10, 0, 12)
+	local x = zone.Center.X + offset.X
+	local z = zone.Center.Z + offset.Z
+
+	makePart(model, "ExpansionLanternBase", Vector3.new(1.0, 0.24, 1.0), CFrame.new(x, topY + 0.12, z), STONE, Enum.Material.Slate)
+	makePart(model, "ExpansionLanternPost", Vector3.new(0.26, 3.6, 0.26), CFrame.new(x, topY + 1.95, z), WOOD_DARK, Enum.Material.Wood)
+	makePart(model, "ExpansionLanternTray", Vector3.new(0.78, 0.1, 0.78), CFrame.new(x, topY + 3.45, z), WOOD_DARK, Enum.Material.Wood, false)
+
+	local glass = makePart(
+		model,
+		"ExpansionLanternGlass",
+		Vector3.new(0.62, 0.62, 0.62),
+		CFrame.new(x, topY + 3.82, z),
+		EnvironmentConfig.LampOffColor,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	glass.Transparency = 0.12
+	glass.CastShadow = false
+	makePart(model, "ExpansionLanternCap", Vector3.new(0.9, 0.12, 0.9), CFrame.new(x, topY + 4.22, z), WOOD_DARK, Enum.Material.Wood, false)
+	for _, cageOffset in { Vector3.new(-0.39, 0, 0), Vector3.new(0.39, 0, 0), Vector3.new(0, 0, -0.39), Vector3.new(0, 0, 0.39) } do
+		makePart(
+			model,
+			"ExpansionLanternCage",
+			Vector3.new(0.05, 0.74, 0.05),
+			CFrame.new(x + cageOffset.X, topY + 3.82, z + cageOffset.Z),
+			Color3.fromRGB(72, 68, 60),
+			Enum.Material.Metal,
+			false
+		)
+	end
+
+	local light = Instance.new("PointLight")
+	light.Name = "LampGlow"
+	light.Color = EnvironmentConfig.LampLightColor
+	light.Brightness = 2.8
+	light.Range = 20
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = glass
+	EnvironmentService.registerLamp(glass, light)
+end
+
 local function buildZone(zone: Types.LandZoneDef)
 	local existing = Workspace:FindFirstChild(ZONE_FOLDER_NAME)
 	local root: Folder
@@ -361,11 +413,9 @@ local function buildZone(zone: Types.LandZoneDef)
 	model.Parent = root
 	zoneModels[zone.Id] = model
 
-	if zone.Id == "zone_cliffside_farm" then
-		buildCliffsidePlatform(model, zone)
-	else
-		buildCoastalPatch(model, zone)
-	end
+	local topY = if zone.Id == "zone_cliffside_farm"
+		then buildCliffsidePlatform(model, zone)
+		else buildCoastalPatch(model, zone)
 
 	local gate = Instance.new("Model")
 	gate.Name = "LockedBarrier"
@@ -373,6 +423,7 @@ local function buildZone(zone: Types.LandZoneDef)
 	buildFence(zone, gate)
 
 	local prompt = buildDeedSign(zone, model)
+	buildExpansionLantern(model, zone, topY)
 	prompt.Triggered:Connect(function(player: Player)
 		if player.Parent then
 			Net.fireClient(player, Net.Events.OpenPanel, "Land")

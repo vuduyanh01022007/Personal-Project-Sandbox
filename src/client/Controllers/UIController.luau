@@ -22,7 +22,10 @@ local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local LandConfig = require(Config:WaitForChild("LandConfig"))
 local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
 local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
+local OnboardingConfig = require(Config:WaitForChild("OnboardingConfig"))
 local PerspectiveController = require(script.Parent.PerspectiveController)
+local SettingsController = require(script.Parent.SettingsController)
+local SoundController = require(script.Parent.SoundController)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -38,6 +41,7 @@ local GOLD = Color3.fromRGB(195, 158, 72)
 local BRICK = Color3.fromRGB(147, 82, 71)
 local DEEP_SAGE = Color3.fromRGB(74, 102, 71)
 local MUTATION = Color3.fromRGB(176, 108, 214)
+local SKY_BLUE = Color3.fromRGB(126, 186, 235)
 
 type Marquee = {
 	Clip: Frame,
@@ -47,6 +51,19 @@ type Marquee = {
 	Token: number,
 	Width: number,
 	Text: string,
+}
+
+type PanelKind = Types.PanelKind | "Guide"
+
+type SatchelFilter = "All" | "Seeds" | "Crops" | "Finds" | "Tools"
+
+type SliderRefs = {
+	Track: TextButton,
+	Fill: Frame,
+	Thumb: Frame,
+	Value: TextLabel,
+	Minus: TextButton,
+	Plus: TextButton,
 }
 
 type UiRefs = {
@@ -62,8 +79,12 @@ type UiRefs = {
 	buildSlots: ScrollingFrame,
 	buildCapacityLabel: TextLabel,
 	rotateButton: TextButton,
+	moveButton: TextButton,
 	pickupButton: TextButton,
+	comfortPreview: Frame,
+	comfortPreviewLabel: TextLabel,
 	modal: Frame,
+	backdrop: TextButton,
 	shopPanel: Frame,
 	sellPanel: Frame,
 	shelterPanel: Frame,
@@ -97,6 +118,17 @@ type UiRefs = {
 	menuBadge: Frame,
 	socialPanel: Frame,
 	socialList: ScrollingFrame,
+	settingsPanel: Frame,
+	settingsList: ScrollingFrame,
+	settingsAdminStatus: TextLabel,
+	ferryPill: TextButton,
+	ferryLabel: TextLabel,
+	sellProtectChip: TextButton,
+	onboardingFrame: Frame,
+	onboardingTitle: TextLabel,
+	onboardingBody: Frame,
+	onboardingToggle: TextButton,
+	guidePanel: Frame,
 	weatherLabel: TextLabel,
 	weatherDetail: TextLabel,
 	serenityValue: TextLabel,
@@ -130,6 +162,32 @@ local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.KeypadNine] = 9,
 }
 
+-- Settings panel rows. Keys must match the server's persisted settings names.
+local SETTING_ROWS = {
+	{ Key = "MusicEnabled", Label = "Music", Description = "Chill jazz soundtrack." },
+	{
+		Key = "SoundEnabled",
+		Label = "Sound Effects & Ambience",
+		Description = "Rain, wind, birds, thunder.",
+	},
+	{
+		Key = "WeatherEffectsEnabled",
+		Label = "Weather Effects",
+		Description = "Rain streaks and POV mist.",
+	},
+	{
+		Key = "OceanWavesEnabled",
+		Label = "Ocean Waves",
+		Description = "Animated shoreline foam and breakers.",
+	},
+	{ Key = "FirstPerson", Label = "First-Person View", Description = "Same as the P hotkey." },
+	{
+		Key = "ProtectUpgradeMaterials",
+		Label = "Protect Upgrade Materials",
+		Description = "Sell All keeps tool, land, and shelter materials.",
+	},
+}
+
 local function defaultShelterState(): Types.ShelterState
 	local def = ShelterConfig.Tiers[1]
 	return {
@@ -155,6 +213,8 @@ local snapshot: Types.ClientSnapshot = {
 	UnlockedZones = {},
 	Settings = { Privacy = "Everyone" },
 	Guestbook = {},
+	LockedItems = {},
+	Onboarding = { Steps = {}, Claimed = {}, Dismissed = false },
 }
 
 local refs: UiRefs? = nil
@@ -170,16 +230,22 @@ local selectedBuildItemId: string? = nil
 local buildToggleHandler: (() -> ())? = nil
 local buildRotateHandler: (() -> ())? = nil
 local buildPickupHandler: (() -> ())? = nil
+local buildMoveHandler: (() -> ())? = nil
 local buildActionRotation = 0
 local buildPickupActiveUi = false
+local buildMoveActiveUi = false
 local responsiveScales: { UIScale } = {}
+local animatingScales: { [UIScale]: boolean } = {}
+local scaleTokens: { [UIScale]: number } = {}
 local responsiveScaleFactor = 1
 local lastHotbarScrollSelection: string? = nil
 local hideHudMenu: (() -> ())? = nil
 local shelterTab: "Furniture" | "Upgrade" = "Furniture"
 local journalTab: Types.JournalTab = "Mountain"
 local journalUnread = false
-local currentPanel: Types.PanelKind? = nil
+local currentPanel: PanelKind? = nil
+local modalToken = 0
+local hudMenuOpen = false
 local toolsState: any = nil
 local zonesState: any = nil
 local merchantState: any = nil
@@ -189,11 +255,22 @@ local socialTab: "Neighbors" | "Guestbook" | "Privacy" = "Neighbors"
 -- Keep an in-progress guestbook note across panel rebuilds.
 local guestbookDraft = ""
 local guestbookDraftHost: number? = nil
+local previousVisitingUserId: number? = nil
 local serenityState: Types.SerenityState? = nil
 local atmosphereState: Types.AtmosphereState? = nil
 local atmosphereReceivedAt = os.clock()
 local atmosphereClockAtReceive = AtmosphereConfig.StartClock
 local musicDiscRotation = 0
+local adminActive = false
+local settingsButtons: { [string]: TextButton } = {}
+local settingsSliders: { [string]: SliderRefs } = {}
+local settingsQualityButtons: { [string]: TextButton } = {}
+local satchelFilter: SatchelFilter = "All"
+local satchelFilterButtons: { [string]: TextButton } = {}
+local onboardingCollapsed = false
+local onboardingEligible = false
+local refreshOnboardingHook: (() -> ())? = nil
+local lastMatureCount = -1
 
 local UIController = {}
 
@@ -253,15 +330,61 @@ local function makeButton(parent: Instance, properties: { [string]: any }): Text
 	button.Text = ""
 	apply(button, properties)
 	button.Parent = parent
+	button.Activated:Connect(function()
+		SoundController.play("UiClick")
+	end)
 	return button
 end
 
 local function addHover(button: TextButton, normal: Color3, hover: Color3)
+	-- One UIScale per button, reused (never stacked) for hover/press feedback.
+	local scale: UIScale? = nil
+	for _, child in button:GetChildren() do
+		if child:IsA("UIScale") then
+			scale = child
+			break
+		end
+	end
+	if not scale then
+		local created = Instance.new("UIScale")
+		created.Name = "HoverScale"
+		created.Scale = 1
+		created.Parent = button
+		scale = created
+	end
+	local hoverScale = scale :: UIScale
+	local hovered = false
+	local function tweenScale(target: number, duration: number)
+		TweenService:Create(
+			hoverScale,
+			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = target }
+		):Play()
+	end
+
 	button.MouseEnter:Connect(function()
+		hovered = true
+		tweenScale(1.03, 0.12)
 		TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = hover }):Play()
 	end)
 	button.MouseLeave:Connect(function()
+		hovered = false
+		tweenScale(1, 0.12)
 		TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = normal }):Play()
+	end)
+	button.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			tweenScale(0.97, 0.06)
+		end
+	end)
+	button.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			tweenScale(if hovered then 1.03 else 1, 0.1)
+		end
 	end)
 end
 
@@ -294,7 +417,9 @@ local function updateResponsiveScale()
 	scale = math.clamp(scale, 0.5, 1)
 	responsiveScaleFactor = scale
 	for _, responsiveScale in responsiveScales do
-		responsiveScale.Scale = scale
+		if not animatingScales[responsiveScale] then
+			responsiveScale.Scale = scale
+		end
 	end
 end
 
@@ -680,6 +805,25 @@ local function isSelectable(item: Types.ItemDef): boolean
 	return item.Category == "Seed" or item.Category == "Tool"
 end
 
+local function matchesSatchelFilter(item: Types.ItemDef): boolean
+	if satchelFilter == "Seeds" then
+		return item.Category == "Seed"
+	elseif satchelFilter == "Crops" then
+		return item.Category == "Crop"
+	elseif satchelFilter == "Finds" then
+		return item.Category == "Forage" or item.Category == "Fish" or item.Category == "RareFind"
+	elseif satchelFilter == "Tools" then
+		return item.Category == "Tool"
+	end
+	return true
+end
+
+-- Forage/fish/rare finds are journal collectibles, not equippable tools: show
+-- them under the Finds filter but never make them the held selection.
+local function canSelectHotbar(item: Types.ItemDef): boolean
+	return item.Category ~= "Forage" and item.Category ~= "Fish" and item.Category ~= "RareFind"
+end
+
 local function ensureSelection()
 	-- Keep any selected item, including held harvested crops. Only fall back to
 	-- a seed/tool when the previous selection was used up or no longer exists.
@@ -781,6 +925,14 @@ local function updateBarWidths()
 	ui.buildSlots.Size = UDim2.fromOffset(math.min(barSlotsContentWidth(#buildItems), maxSlotsWidth), 82)
 end
 
+local function refreshSatchelFilterStyles()
+	for name, button in satchelFilterButtons do
+		local active = name == satchelFilter
+		button.BackgroundColor3 = if active then SAGE else SAND
+		button.TextColor3 = if active then CREAM else MUTED
+	end
+end
+
 local function refreshHotbar()
 	local ui = getRefs()
 	ensureSelection()
@@ -794,24 +946,22 @@ local function refreshHotbar()
 
 	local owned: { Types.ItemDef } = {}
 	for _, item in ItemsConfig.getSorted() do
-		-- Furniture lives in the Build Mode bar. Forage/fish/rare finds are
-		-- collectibles tracked in the Journal and sold at the stand, not held.
-		if
-			item.Category ~= "Furniture"
-			and item.Category ~= "Forage"
-			and item.Category ~= "Fish"
-			and item.Category ~= "RareFind"
-			and itemOwned(item.Id)
-		then
+		-- Furniture lives in the Build Mode bar. The satchel filter decides
+		-- which of the remaining carried items are visible.
+		if item.Category ~= "Furniture" and itemOwned(item.Id) and matchesSatchelFilter(item) then
 			table.insert(owned, item)
 		end
 	end
 	hotbarItems = owned
 
 	if #owned == 0 then
+		local emptyText = if satchelFilter == "Finds"
+			then "No finds yet. Forage the trail or cast a line."
+			elseif satchelFilter == "All" then "Your satchel is empty. Visit the Seed Shop."
+			else `Nothing in {satchelFilter} right now.`
 		makeLabel(ui.slots, {
 			Size = UDim2.fromOffset(360, 82),
-			Text = "Your satchel is empty. Visit the Seed Shop.",
+			Text = emptyText,
 			TextColor3 = MUTED,
 			TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -880,6 +1030,9 @@ local function refreshHotbar()
 			})
 
 			slot.Activated:Connect(function()
+				if not canSelectHotbar(capturedItem) then
+					return
+				end
 				selectedItemId = capturedItem.Id
 				refreshHotbar()
 			end)
@@ -887,6 +1040,7 @@ local function refreshHotbar()
 	end
 
 	updateBarWidths()
+	refreshSatchelFilterStyles()
 
 	-- Keep the user's scroll place across rebuilds, but reveal the newly
 	-- selected slot when selection changes (e.g. number keys past the edge).
@@ -921,7 +1075,7 @@ end
 
 local function selectHotbarIndex(index: number)
 	local item = hotbarItems[index]
-	if not item then
+	if not item or not canSelectHotbar(item) then
 		return
 	end
 
@@ -1045,10 +1199,15 @@ local function refreshBuildActionButtons()
 		return
 	end
 	local pickup = buildPickupActiveUi
+	local move = buildMoveActiveUi
+	local busy = pickup or move
 	ui.rotateButton.Text = `ROTATE {buildActionRotation * 90}° [R]`
-	ui.rotateButton.BackgroundColor3 = if pickup then SAND else SAGE
-	ui.rotateButton.TextColor3 = if pickup then MUTED else CREAM
-	ui.pickupButton.Text = if pickup then "PLACING [X]" else "PICK UP [X]"
+	ui.rotateButton.BackgroundColor3 = if busy then SAND else SAGE
+	ui.rotateButton.TextColor3 = if busy then MUTED else CREAM
+	ui.moveButton.Text = if move then "MOVING [G]" else "MOVE [G]"
+	ui.moveButton.BackgroundColor3 = if move then SKY_BLUE else SAND
+	ui.moveButton.TextColor3 = if move then CREAM else CHARCOAL
+	ui.pickupButton.Text = if pickup then "PLACING [X]" else if move then "CANCEL [X]" else "PICK UP [X]"
 	ui.pickupButton.BackgroundColor3 = if pickup then BRICK else SAND
 	ui.pickupButton.TextColor3 = if pickup then CREAM else CHARCOAL
 end
@@ -1284,10 +1443,62 @@ local function getSellSummary(): (number, number)
 	return total, count
 end
 
+-- Computed from the live configs (never hardcoded) so the Selling Stand can
+-- tag rows the server protects when ProtectUpgradeMaterials is on.
+local upgradeMaterialCache: { [string]: boolean }? = nil
+local function isUpgradeMaterial(itemId: string): boolean
+	local cached = upgradeMaterialCache
+	if cached then
+		return cached[itemId] == true
+	end
+	local set: { [string]: boolean } = {}
+	for _, tiers in ToolsConfig.Tiers do
+		for _, def in tiers do
+			if def.Tier > 1 then
+				for id in def.Materials do
+					set[id] = true
+				end
+			end
+		end
+	end
+	for _, zone in LandConfig.Zones do
+		for id in zone.Materials do
+			set[id] = true
+		end
+	end
+	for _, tierDef in ShelterConfig.Tiers do
+		local cost = tierDef.UpgradeCost
+		if cost then
+			for id in cost.Items do
+				set[id] = true
+			end
+		end
+	end
+	upgradeMaterialCache = set
+	return set[itemId] == true
+end
+
+local function maturePlotCount(): number
+	local count = 0
+	for _, plot in snapshot.Plots do
+		if plot.Stage == "Mature" then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function formatCountdown(seconds: number): string
+	local total = math.max(0, math.floor(seconds))
+	return string.format("%02d:%02d", math.floor(total / 60), total % 60)
+end
+
 local function refreshSell()
 	local ui = getRefs()
 	local scrollPosition = ui.sellList.CanvasPosition
 	clearGuiChildren(ui.sellList)
+	local protectMaterials = SettingsController.getBoolean("ProtectUpgradeMaterials")
+	local protectedCount = 0
 
 	local sellable = ItemsConfig.getSorted()
 	local shown = 0
@@ -1296,6 +1507,11 @@ local function refreshSell()
 		local owned = math.max(0, math.floor(snapshot.Inventory[cropItem.Id] or 0))
 		if owned > 0 and isSellableItem(cropItem) then
 			shown += 1
+			local locked = snapshot.LockedItems[cropItem.Id] == true
+			local protectedMaterial = protectMaterials and isUpgradeMaterial(cropItem.Id)
+			if locked or protectedMaterial then
+				protectedCount += owned
+			end
 			local unitPrice = cropItem.SellPrice or 0
 			local quantity = math.clamp(math.floor(sellQuantities[cropItem.Id] or 1), 1, owned)
 			sellQuantities[cropItem.Id] = quantity
@@ -1307,6 +1523,9 @@ local function refreshSell()
 			end
 			if cropItem.IsMutated then
 				row.BackgroundColor3 = Color3.fromRGB(244, 233, 250)
+			end
+			if locked then
+				row.BackgroundColor3 = row.BackgroundColor3:Lerp(GOLD, 0.16)
 			end
 			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 18))
 
@@ -1331,11 +1550,15 @@ local function refreshSell()
 				elseif cropItem.Category == "RareFind" then "Rare Find"
 				else cropItem.Category
 			local rarityText = if cropItem.Rarity then `{cropItem.Rarity} ` else ""
+			local protectionText = if locked
+				then "  ·  LOCKED"
+				elseif protectedMaterial then "  ·  UPGRADE MATERIAL"
+				else ""
 
 			makeLabel(row, {
 				Size = UDim2.new(1, -80, 0, 16),
 				Position = UDim2.fromOffset(64, 31),
-				Text = `{rarityText}{categoryText}  ·  Unit value {unitPrice}c  ·  You have {owned}`,
+				Text = `{rarityText}{categoryText}  ·  Unit value {unitPrice}c  ·  You have {owned}{protectionText}`,
 				TextColor3 = if cropItem.IsMutated then MUTATION elseif rarityColor then rarityColor else MUTED,
 				TextSize = 11,
 			})
@@ -1427,6 +1650,22 @@ local function refreshSell()
 				TextYAlignment = Enum.TextYAlignment.Center,
 			})
 
+			local lockButton = makeButton(row, {
+				Name = "LockButton",
+				Position = UDim2.new(1, -12, 0, 55),
+				AnchorPoint = Vector2.new(1, 0),
+				Size = UDim2.fromOffset(28, 28),
+				BackgroundColor3 = if locked then GOLD else SAND,
+				Text = "L",
+				TextColor3 = if locked then CREAM else CHARCOAL,
+				TextSize = 11,
+				ZIndex = 4,
+			})
+			addCorner(lockButton, 14)
+			lockButton.Activated:Connect(function()
+				Net.fireServer(Net.Events.LockItem, currentCrop.Id)
+			end)
+
 			local function refreshQuantityControls()
 				quantity = math.clamp(quantity, 1, owned)
 				sellQuantities[currentCrop.Id] = quantity
@@ -1492,6 +1731,13 @@ local function refreshSell()
 	local total, count = getSellSummary()
 	ui.sellAllButton.Text = if count > 0 then `Sell All Goods  ·  {total}c` else "Sell All Goods"
 	ui.sellAllButton.BackgroundColor3 = if count > 0 then GOLD else Color3.fromRGB(201, 190, 172)
+	local protectOn = SettingsController.getBoolean("ProtectUpgradeMaterials")
+	local protectState = if protectOn then "ON" else "OFF"
+	ui.sellProtectChip.Text = if protectedCount > 0
+		then `PROTECT UPGRADES: {protectState} · {protectedCount}`
+		else `PROTECT UPGRADES: {protectState}`
+	ui.sellProtectChip.BackgroundColor3 = if protectOn then SAGE else SAND
+	ui.sellProtectChip.TextColor3 = if protectOn then CREAM else MUTED
 	task.defer(function()
 		ui.sellList.CanvasPosition = scrollPosition
 	end)
@@ -1859,6 +2105,23 @@ local function refreshTravel()
 			TextColor3 = MUTED,
 		})
 
+		local ready = maturePlotCount()
+		if destination.Id == "homestead" and ready > 0 then
+			local pill = makeLabel(row, {
+				Size = UDim2.fromOffset(84, 18),
+				Position = UDim2.fromOffset(80, 58),
+				Text = `{ready} Ready`,
+				BackgroundColor3 = SAGE,
+				BackgroundTransparency = 0,
+				TextColor3 = CREAM,
+				TextSize = 9,
+				Font = Enum.Font.GothamBold,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+			})
+			addCorner(pill, 7)
+		end
+
 		local go = makeButton(row, {
 			Position = UDim2.new(1, -16, 0, 25),
 			AnchorPoint = Vector2.new(1, 0),
@@ -1898,7 +2161,6 @@ local function refreshWorkshop()
 
 	for order, rawLine in ToolsConfig.lines() do
 		local line = rawLine :: any
-		local def = ToolsConfig.getTier(line, 1)
 		local current = toolsState and toolsState.Tiers and toolsState.Tiers[line] or 1
 		local tierDef = ToolsConfig.getTier(line, current)
 		local nextDef = ToolsConfig.nextTier(line, current)
@@ -2701,9 +2963,9 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	panel.Name = "Satchel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 1, -18)
-	-- Fixed height matches the header + slot row and stays clear of the screen
-	-- edge; X grows with the hotbar.
-	panel.Size = UDim2.new(0, 0, 0, 128)
+	-- Fixed height matches the header + filter row + slot row and stays clear
+	-- of the screen edge; X grows with the hotbar.
+	panel.Size = UDim2.new(0, 0, 0, 160)
 	panel.AutomaticSize = Enum.AutomaticSize.X
 	panel.BackgroundColor3 = CREAM
 	panel.BackgroundTransparency = 0.04
@@ -2747,6 +3009,46 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
+	local filterRow = Instance.new("Frame")
+	filterRow.Name = "SatchelFilters"
+	filterRow.Size = UDim2.fromOffset(390, 22)
+	filterRow.BackgroundTransparency = 1
+	filterRow.BorderSizePixel = 0
+	filterRow.LayoutOrder = 2
+	filterRow.Parent = panel
+
+	local filterLayout = Instance.new("UIListLayout")
+	filterLayout.FillDirection = Enum.FillDirection.Horizontal
+	filterLayout.Padding = UDim.new(0, 6)
+	filterLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	filterLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	filterLayout.Parent = filterRow
+
+	local filterDefs: { { Id: SatchelFilter, Label: string, Width: number } } = {
+		{ Id = "All", Label = "ALL", Width = 54 },
+		{ Id = "Seeds", Label = "SEEDS", Width = 58 },
+		{ Id = "Crops", Label = "CROPS", Width = 58 },
+		{ Id = "Finds", Label = "FINDS", Width = 58 },
+		{ Id = "Tools", Label = "TOOLS", Width = 58 },
+	}
+	for _, filter in filterDefs do
+		local captured: SatchelFilter = filter.Id
+		local button = makeButton(filterRow, {
+			Name = filter.Id,
+			Size = UDim2.fromOffset(filter.Width, 22),
+			BackgroundColor3 = SAND,
+			Text = filter.Label,
+			TextColor3 = MUTED,
+			TextSize = 9,
+		})
+		addCorner(button, 8)
+		satchelFilterButtons[captured] = button
+		button.Activated:Connect(function()
+			satchelFilter = captured
+			refreshHotbar()
+		end)
+	end
+
 	-- Horizontal ScrollingFrame: updateBarWidths caps its width to the viewport
 	-- and it shrink-wraps content below that, so a few slots look unchanged
 	-- while many slots scroll instead of growing past the screen edges.
@@ -2755,7 +3057,7 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	slots.Size = UDim2.fromOffset(390, 82)
 	slots.BackgroundTransparency = 1
 	slots.BorderSizePixel = 0
-	slots.LayoutOrder = 2
+	slots.LayoutOrder = 3
 	slots.CanvasSize = UDim2.new(0, 0, 0, 0)
 	slots.AutomaticCanvasSize = Enum.AutomaticSize.X
 	slots.ScrollingDirection = Enum.ScrollingDirection.X
@@ -2776,7 +3078,7 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	return panel, slots, selectedLabel
 end
 
-local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLabel, TextButton, TextButton)
+local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLabel, TextButton, TextButton, TextButton)
 	local panel = Instance.new("Frame")
 	panel.Name = "BuildBar"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
@@ -2868,12 +3170,12 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 
 	local rotateButton = makeButton(actions, {
 		Name = "RotateButton",
-		Size = UDim2.fromOffset(136, 36),
+		Size = UDim2.fromOffset(100, 36),
 		LayoutOrder = 1,
 		BackgroundColor3 = SAGE,
 		Text = "ROTATE 0° [R]",
 		TextColor3 = CREAM,
-		TextSize = 11,
+		TextSize = 10,
 	})
 	addCorner(rotateButton, 10)
 	addHover(rotateButton, SAGE, SAGE_DARK)
@@ -2884,14 +3186,32 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		end
 	end)
 
+	local moveButton = makeButton(actions, {
+		Name = "MoveButton",
+		Size = UDim2.fromOffset(94, 36),
+		LayoutOrder = 2,
+		BackgroundColor3 = SAND,
+		Text = "MOVE [G]",
+		TextColor3 = CHARCOAL,
+		TextSize = 10,
+	})
+	addCorner(moveButton, 10)
+	addHover(moveButton, SAND, Color3.fromRGB(214, 201, 180))
+	moveButton.Activated:Connect(function()
+		local handler = buildMoveHandler
+		if handler then
+			handler()
+		end
+	end)
+
 	local pickupButton = makeButton(actions, {
 		Name = "PickupButton",
-		Size = UDim2.fromOffset(136, 36),
-		LayoutOrder = 2,
+		Size = UDim2.fromOffset(104, 36),
+		LayoutOrder = 3,
 		BackgroundColor3 = SAND,
 		Text = "PICK UP [X]",
 		TextColor3 = CHARCOAL,
-		TextSize = 11,
+		TextSize = 10,
 	})
 	addCorner(pickupButton, 10)
 	addHover(pickupButton, SAND, Color3.fromRGB(214, 201, 180))
@@ -2904,12 +3224,12 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 
 	local doneButton = makeButton(actions, {
 		Name = "DoneButton",
-		Size = UDim2.fromOffset(124, 36),
-		LayoutOrder = 3,
+		Size = UDim2.fromOffset(92, 36),
+		LayoutOrder = 4,
 		BackgroundColor3 = SAND,
 		Text = "DONE [B]",
 		TextColor3 = CHARCOAL,
-		TextSize = 11,
+		TextSize = 10,
 	})
 	addCorner(doneButton, 10)
 	addStroke(doneButton, SAND, 1)
@@ -2920,7 +3240,7 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		end
 	end)
 
-	return panel, slots, capacity, rotateButton, pickupButton
+	return panel, slots, capacity, rotateButton, moveButton, pickupButton
 end
 
 local function buildHud(screenGui: ScreenGui): (
@@ -3123,6 +3443,28 @@ local function buildHud(screenGui: ScreenGui): (
 	addCorner(menuButton, 12)
 	addStroke(menuButton, SAGE_DARK, 1)
 
+	local guideButton = makeButton(screenGui, {
+		Name = "GuideButton",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -206, 0, 202),
+		Size = UDim2.fromOffset(38, 38),
+		BackgroundColor3 = CREAM,
+		Text = "?",
+		TextColor3 = SAGE_DARK,
+		TextSize = 16,
+		ZIndex = 5,
+	})
+	addCorner(guideButton, 19)
+	addStroke(guideButton, SAND, 1)
+	guideButton.Activated:Connect(function()
+		local ui = refs
+		if modalOpen and ui and ui.guidePanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Guide")
+		end
+	end)
+
 	local menuBadge = Instance.new("Frame")
 	menuBadge.Name = "MenuBadge"
 	menuBadge.AnchorPoint = Vector2.new(1, 0)
@@ -3137,9 +3479,14 @@ local function buildHud(screenGui: ScreenGui): (
 
 	local function setMenuOpen(open: boolean)
 		menuOpen = open
+		hudMenuOpen = open
 		menuPanel.Visible = open
 		menuButton.Text = if open then "CLOSE" else "MENU"
 		menuButton.BackgroundColor3 = if open then SAGE_DARK else SAGE
+		local refresh = refreshOnboardingHook
+		if refresh then
+			refresh()
+		end
 	end
 	hideHudMenu = function()
 		setMenuOpen(false)
@@ -3577,6 +3924,196 @@ local function buildToastContainer(screenGui: ScreenGui): Frame
 	return container
 end
 
+-- Settings panel state is updated in place so an open panel keeps its scroll
+-- position and the passcode box keeps focus while toggles change.
+local function refreshSettings()
+	for key, button in settingsButtons do
+		local enabled = SettingsController.getBoolean(key)
+		button.Text = if enabled then "ON" else "OFF"
+		button.BackgroundColor3 = if enabled then SAGE else SAND
+		button.TextColor3 = if enabled then CREAM else MUTED
+	end
+	for key, slider in settingsSliders do
+		local value = math.clamp(SettingsController.getNumber(key), 0, 1)
+		slider.Fill.Size = UDim2.fromScale(value, 1)
+		slider.Thumb.Position = UDim2.fromScale(value, 0.5)
+		slider.Value.Text = `{math.round(value * 100)}%`
+	end
+	local quality = SettingsController.getString("GraphicsQuality")
+	for name, button in settingsQualityButtons do
+		local active = name == quality
+		button.BackgroundColor3 = if active then SAGE else SAND
+		button.TextColor3 = if active then CREAM else MUTED
+	end
+	local ui = refs
+	if not ui then
+		return
+	end
+	if adminActive then
+		ui.settingsAdminStatus.Text = "Admin active — unlimited Coins and faster walking"
+		ui.settingsAdminStatus.TextColor3 = SAGE
+	else
+		ui.settingsAdminStatus.Text = "Locked"
+		ui.settingsAdminStatus.TextColor3 = MUTED
+	end
+end
+
+local function syncAdminFromAttribute()
+	local localPlayer = Players.LocalPlayer
+	local value = localPlayer and localPlayer:GetAttribute("AdminMode")
+	if typeof(value) == "boolean" then
+		adminActive = value
+	end
+end
+
+local function addGuideLine(parent: Instance, keyText: string, description: string, order: number)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 24)
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.LayoutOrder = order
+	row.Parent = parent
+
+	local keyLabel = makeLabel(row, {
+		Size = UDim2.fromOffset(58, 20),
+		Position = UDim2.fromOffset(0, 2),
+		Text = keyText,
+		BackgroundColor3 = SAND,
+		BackgroundTransparency = 0,
+		TextColor3 = CHARCOAL,
+		TextSize = 10,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	addCorner(keyLabel, 7)
+
+	makeLabel(row, {
+		Size = UDim2.new(1, -68, 0, 20),
+		Position = UDim2.fromOffset(66, 2),
+		Text = description,
+		TextColor3 = CHARCOAL,
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+end
+
+local function addGuideTip(parent: Instance, title: string, body: string, order: number)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 58)
+	card.BackgroundColor3 = Color3.fromRGB(244, 237, 224)
+	card.BorderSizePixel = 0
+	card.LayoutOrder = order
+	addCorner(card, 10)
+	card.Parent = parent
+
+	makeLabel(card, {
+		Size = UDim2.new(1, -16, 0, 16),
+		Position = UDim2.fromOffset(8, 5),
+		Text = title,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextColor3 = SAGE_DARK,
+	})
+	makeLabel(card, {
+		Size = UDim2.new(1, -16, 0, 34),
+		Position = UDim2.fromOffset(8, 20),
+		Text = body,
+		Font = Enum.Font.Gotham,
+		TextSize = 10,
+		TextColor3 = MUTED,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+end
+
+local function fillGuide(list: ScrollingFrame)
+	local touch = UserInputService.TouchEnabled
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, -8, 0, 430)
+	card.BackgroundTransparency = 1
+	card.BorderSizePixel = 0
+	card.LayoutOrder = 1
+	card.Parent = list
+
+	local left = Instance.new("Frame")
+	left.Size = UDim2.new(0.5, -8, 1, 0)
+	left.BackgroundTransparency = 1
+	left.BorderSizePixel = 0
+	left.Parent = card
+	local leftLayout = Instance.new("UIListLayout")
+	leftLayout.Padding = UDim.new(0, 2)
+	leftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	leftLayout.Parent = left
+
+	local right = Instance.new("Frame")
+	right.Position = UDim2.new(0.5, 8, 0, 0)
+	right.Size = UDim2.new(0.5, -8, 1, 0)
+	right.BackgroundTransparency = 1
+	right.BorderSizePixel = 0
+	right.Parent = card
+	local rightLayout = Instance.new("UIListLayout")
+	rightLayout.Padding = UDim.new(0, 5)
+	rightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rightLayout.Parent = right
+
+	makeLabel(left, {
+		Size = UDim2.new(1, 0, 0, 24),
+		Text = if touch then "TOUCH CONTROLS" else "CONTROLS",
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = CHARCOAL,
+		LayoutOrder = 0,
+	})
+
+	local lines: { { Key: string, Text: string } }
+	if touch then
+		lines = {
+			{ Key = "TAP", Text = "Satchel slot, plot, or button" },
+			{ Key = "DRAG", Text = "Scroll the satchel or lists" },
+			{ Key = "BUILD", Text = "Rotate · Move · Pick up · Done" },
+			{ Key = "MENU", Text = "Journal, Travel, Workshop, Social" },
+			{ Key = "TAP", Text = "Ferryman pill to sail to the pier" },
+			{ Key = "?", Text = "Open this guide any time" },
+		}
+	else
+		lines = {
+			{ Key = "1–9", Text = "Select a satchel slot" },
+			{ Key = "E", Text = "Tend · plant · water · harvest" },
+			{ Key = "B", Text = "Build Mode on / off" },
+			{ Key = "R", Text = "Rotate the ghost" },
+			{ Key = "G", Text = "Move placed furniture" },
+			{ Key = "X", Text = "Pick up · cancel move" },
+			{ Key = "J", Text = "Discovery Journal" },
+			{ Key = "T", Text = "Fast Travel" },
+			{ Key = "U", Text = "Workshop" },
+			{ Key = "V", Text = "Social & guestbook" },
+			{ Key = "P", Text = "First / third person" },
+			{ Key = "M", Text = "Music on / off" },
+			{ Key = "H", Text = "This guide" },
+		}
+	end
+	for index, line in lines do
+		addGuideLine(left, line.Key, line.Text, index)
+	end
+
+	makeLabel(right, {
+		Size = UDim2.new(1, 0, 0, 24),
+		Text = "COVE TIPS",
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = CHARCOAL,
+		LayoutOrder = 0,
+	})
+	addGuideTip(right, "Mutations", "Mutated harvests sell for 2.5× (or more). A violet glow marks them.", 1)
+	addGuideTip(right, "Coin reserve", "Keep 75 coins in reserve; travel and many upgrades check it.", 2)
+	addGuideTip(right, "Serenity", "Rest at your shelter. Comfort raises the tier and the buffs.", 3)
+	addGuideTip(right, "Ferryman", "Docks on a schedule. The amber pill shows his countdown and [Go].", 4)
+	addGuideTip(right, "Brass can", "Tier 3 waters a 13-stud radius around the aimed plot.", 5)
+	addGuideTip(right, "Quality", "Lite halves rain, mist, and world motion. Settings has the switch.", 6)
+end
+
 local function buildUi(): UiRefs
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SaltpineCoveUI"
@@ -3644,8 +4181,32 @@ local function buildUi(): UiRefs
 		PerspectiveController.toggle()
 	end)
 
+	local settingsButton = makeButton(menuPanel, {
+		Name = "SettingsButton",
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = CREAM,
+		Text = "SETTINGS",
+		TextColor3 = CHARCOAL,
+		TextSize = 12,
+		LayoutOrder = 7,
+		ZIndex = 6,
+	})
+	addCorner(settingsButton, 12)
+	addStroke(settingsButton, SAND, 1)
+	settingsButton.Activated:Connect(function()
+		if hideHudMenu then
+			hideHudMenu()
+		end
+		local ui = getRefs()
+		if modalOpen and ui.settingsPanel.Visible then
+			UIController.closePanel()
+		else
+			UIController.openPanel("Settings")
+		end
+	end)
+
 	local satchelPanel, slots, selectedLabel = buildHotbar(screenGui)
-	local buildBar, buildSlots, buildCapacityLabel, rotateButton, pickupButton = buildBuildBar(screenGui)
+	local buildBar, buildSlots, buildCapacityLabel, rotateButton, moveButton, pickupButton = buildBuildBar(screenGui)
 	local toastContainer = buildToastContainer(screenGui)
 	local nowPlaying, musicDisc, musicTitle, musicArtist = buildNowPlaying(screenGui)
 
@@ -3780,6 +4341,322 @@ local function buildUi(): UiRefs
 	socialPanel.Size = UDim2.fromOffset(620, 560)
 	socialList.Size = UDim2.new(1, -40, 0, 410)
 
+	local settingsPanel, settingsList = makePanel(
+		modal,
+		"Settings",
+		"Tune music, ambience, weather, and camera.",
+		430
+	)
+
+	local settingsOrder = 0
+	for _, entry in SETTING_ROWS do
+		settingsOrder += 1
+		local key = entry.Key
+		local row = makeRow(settingsList, 74, settingsOrder)
+		makeLabel(row, {
+			Size = UDim2.new(1, -140, 0, 20),
+			Position = UDim2.fromOffset(14, 9),
+			Text = entry.Label,
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+			TextColor3 = CHARCOAL,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		makeLabel(row, {
+			Size = UDim2.new(1, -140, 0, 16),
+			Position = UDim2.fromOffset(14, 31),
+			Text = entry.Description,
+			Font = Enum.Font.Gotham,
+			TextSize = 11,
+			TextColor3 = MUTED,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		local toggle = makeButton(row, {
+			Position = UDim2.new(1, -12, 0, 22),
+			AnchorPoint = Vector2.new(1, 0),
+			Size = UDim2.fromOffset(96, 30),
+			BackgroundColor3 = SAGE,
+			Text = "ON",
+			TextColor3 = CREAM,
+			TextSize = 12,
+		})
+		addCorner(toggle, 9)
+		toggle.Activated:Connect(function()
+			SettingsController.set(key, not SettingsController.get(key))
+			refreshSettings()
+		end)
+		settingsButtons[key] = toggle
+	end
+
+	local function addSectionHeading(text: string, color: Color3)
+		settingsOrder += 1
+		local row = makeRow(settingsList, 34, settingsOrder)
+		makeLabel(row, {
+			Size = UDim2.new(1, -24, 0, 20),
+			Position = UDim2.fromOffset(14, 8),
+			Text = text,
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = color,
+		})
+	end
+
+	local function addSliderRow(key: string, label: string)
+		settingsOrder += 1
+		local row = makeRow(settingsList, 64, settingsOrder)
+		makeLabel(row, {
+			Size = UDim2.new(1, -140, 0, 18),
+			Position = UDim2.fromOffset(14, 7),
+			Text = label,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = CHARCOAL,
+		})
+
+		local track = makeButton(row, {
+			Position = UDim2.fromOffset(14, 38),
+			Size = UDim2.new(1, -160, 0, 10),
+			BackgroundColor3 = SAND,
+			Text = "",
+			AutoButtonColor = false,
+		})
+		addCorner(track, 5)
+
+		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.Size = UDim2.fromScale(0.7, 1)
+		fill.BackgroundColor3 = SAGE
+		fill.BorderSizePixel = 0
+		addCorner(fill, 5)
+		fill.Parent = track
+
+		local thumb = Instance.new("Frame")
+		thumb.Name = "Thumb"
+		thumb.AnchorPoint = Vector2.new(0.5, 0.5)
+		thumb.Position = UDim2.fromScale(0.7, 0.5)
+		thumb.Size = UDim2.fromOffset(16, 16)
+		thumb.BackgroundColor3 = CREAM
+		thumb.BorderSizePixel = 0
+		addCorner(thumb, 8)
+		addStroke(thumb, SAGE_DARK, 2)
+		thumb.Parent = track
+
+		local minus = makeButton(row, {
+			Position = UDim2.new(1, -122, 0, 27),
+			Size = UDim2.fromOffset(30, 26),
+			BackgroundColor3 = SAND,
+			Text = "-",
+			TextColor3 = CHARCOAL,
+			TextSize = 14,
+		})
+		addCorner(minus, 8)
+		local plus = makeButton(row, {
+			Position = UDim2.new(1, -86, 0, 27),
+			Size = UDim2.fromOffset(30, 26),
+			BackgroundColor3 = SAND,
+			Text = "+",
+			TextColor3 = CHARCOAL,
+			TextSize = 14,
+		})
+		addCorner(plus, 8)
+		local value = makeLabel(row, {
+			Size = UDim2.fromOffset(42, 26),
+			Position = UDim2.new(1, -50, 0, 27),
+			Text = "70%",
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = SAGE_DARK,
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+
+		local function setFromPosition(position: Vector2)
+			local origin = track.AbsolutePosition
+			local width = math.max(1, track.AbsoluteSize.X)
+			SettingsController.set(key, math.clamp((position.X - origin.X) / width, 0, 1))
+		end
+
+		local dragConnection: RBXScriptConnection? = nil
+		local endConnection: RBXScriptConnection? = nil
+		local function stopDrag()
+			if dragConnection then
+				dragConnection:Disconnect()
+				dragConnection = nil
+			end
+			if endConnection then
+				endConnection:Disconnect()
+				endConnection = nil
+			end
+		end
+
+		track.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1
+				and input.UserInputType ~= Enum.UserInputType.Touch
+			then
+				return
+			end
+			setFromPosition(Vector2.new(input.Position.X, input.Position.Y))
+			stopDrag()
+			dragConnection = UserInputService.InputChanged:Connect(function(changed: InputObject)
+				if changed.UserInputType == Enum.UserInputType.MouseMovement
+					or changed.UserInputType == Enum.UserInputType.Touch
+				then
+					setFromPosition(Vector2.new(changed.Position.X, changed.Position.Y))
+				end
+			end)
+			endConnection = UserInputService.InputEnded:Connect(function(ended: InputObject)
+				if ended.UserInputType == Enum.UserInputType.MouseButton1
+					or ended.UserInputType == Enum.UserInputType.Touch
+				then
+					stopDrag()
+				end
+			end)
+		end)
+
+		minus.Activated:Connect(function()
+			SettingsController.set(key, math.clamp(SettingsController.getNumber(key) - 0.05, 0, 1))
+		end)
+		plus.Activated:Connect(function()
+			SettingsController.set(key, math.clamp(SettingsController.getNumber(key) + 0.05, 0, 1))
+		end)
+
+		settingsSliders[key] = {
+			Track = track,
+			Fill = fill,
+			Thumb = thumb,
+			Value = value,
+			Minus = minus,
+			Plus = plus,
+		}
+	end
+
+	addSectionHeading("AUDIO", SAGE_DARK)
+	addSliderRow("MusicVolume", "Music Volume")
+	addSliderRow("AmbienceVolume", "Ambience Volume")
+	addSliderRow("SfxVolume", "SFX Volume")
+
+	addSectionHeading("VISUAL QUALITY", SAGE_DARK)
+	settingsOrder += 1
+	local qualityRow = makeRow(settingsList, 60, settingsOrder)
+	local highButton = makeButton(qualityRow, {
+		Position = UDim2.fromOffset(14, 14),
+		Size = UDim2.fromOffset(136, 32),
+		BackgroundColor3 = SAGE,
+		Text = "COZY HIGH",
+		TextColor3 = CREAM,
+		TextSize = 11,
+	})
+	addCorner(highButton, 9)
+	local liteButton = makeButton(qualityRow, {
+		Position = UDim2.fromOffset(158, 14),
+		Size = UDim2.fromOffset(96, 32),
+		BackgroundColor3 = SAND,
+		Text = "LITE",
+		TextColor3 = MUTED,
+		TextSize = 11,
+	})
+	addCorner(liteButton, 9)
+	settingsQualityButtons = { High = highButton, Lite = liteButton }
+	highButton.Activated:Connect(function()
+		SettingsController.set("GraphicsQuality", "High")
+	end)
+	liteButton.Activated:Connect(function()
+		SettingsController.set("GraphicsQuality", "Lite")
+	end)
+	makeLabel(qualityRow, {
+		Size = UDim2.new(1, -280, 0, 32),
+		Position = UDim2.fromOffset(266, 14),
+		Text = "Lite halves rain, mist, and world flourishes.",
+		Font = Enum.Font.Gotham,
+		TextSize = 10,
+		TextColor3 = MUTED,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+
+	settingsOrder += 1
+	local adminHeading = makeRow(settingsList, 40, settingsOrder)
+	makeLabel(adminHeading, {
+		Size = UDim2.new(1, -24, 0, 20),
+		Position = UDim2.fromOffset(14, 10),
+		Text = "ADMIN PASS",
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = GOLD,
+	})
+
+	settingsOrder += 1
+	local adminDescription = makeRow(settingsList, 34, settingsOrder)
+	makeLabel(adminDescription, {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(14, 8),
+		Text = "Testing pass for unlimited Coins and faster walking.",
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextColor3 = MUTED,
+	})
+
+	settingsOrder += 1
+	local adminInputRow = makeRow(settingsList, 62, settingsOrder)
+	local passBox = Instance.new("TextBox")
+	passBox.Name = "AdminPasscode"
+	passBox.Position = UDim2.fromOffset(12, 14)
+	passBox.Size = UDim2.new(1, -136, 0, 34)
+	passBox.BackgroundColor3 = CREAM
+	passBox.BorderSizePixel = 0
+	passBox.Font = Enum.Font.Gotham
+	passBox.Text = ""
+	passBox.PlaceholderText = "Enter passcode"
+	passBox.PlaceholderColor3 = MUTED
+	passBox.TextColor3 = CHARCOAL
+	passBox.TextSize = 13
+	passBox.TextXAlignment = Enum.TextXAlignment.Left
+	passBox.ClearTextOnFocus = false
+	passBox.Parent = adminInputRow
+	addCorner(passBox, 8)
+	addStroke(passBox, SAND, 1)
+	addPadding(passBox, 10, 0, 10, 0)
+
+	local unlockButton = makeButton(adminInputRow, {
+		Position = UDim2.new(1, -12, 0, 14),
+		AnchorPoint = Vector2.new(1, 0),
+		Size = UDim2.fromOffset(108, 34),
+		BackgroundColor3 = GOLD,
+		Text = "UNLOCK",
+		TextColor3 = CREAM,
+		TextSize = 12,
+	})
+	addCorner(unlockButton, 8)
+	addHover(unlockButton, GOLD, Color3.fromRGB(168, 133, 55))
+
+	settingsOrder += 1
+	local adminStatusRow = makeRow(settingsList, 40, settingsOrder)
+	local settingsAdminStatus = makeLabel(adminStatusRow, {
+		Size = UDim2.new(1, -24, 0, 20),
+		Position = UDim2.fromOffset(14, 10),
+		Text = "Locked",
+		Font = Enum.Font.GothamMedium,
+		TextSize = 12,
+		TextColor3 = MUTED,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+
+	local function submitAdminPass()
+		local code = passBox.Text:match("^%s*(.-)%s*$") or ""
+		if code == "" then
+			return
+		end
+		Net.fireServer(Net.Events.AdminUnlock, code)
+		passBox.Text = ""
+		settingsAdminStatus.Text = "Checking..."
+		settingsAdminStatus.TextColor3 = MUTED
+	end
+	unlockButton.Activated:Connect(submitAdminPass)
+	passBox.FocusLost:Connect(function(enterPressed: boolean)
+		if enterPressed then
+			submitAdminPass()
+		end
+	end)
+
 	local furnitureTab = makeButton(shelterPanel, {
 		Size = UDim2.fromOffset(150, 30),
 		Position = UDim2.fromOffset(20, 84),
@@ -3811,12 +4688,12 @@ local function buildUi(): UiRefs
 	end)
 
 	local sellAllButton = makeButton(sellPanel, {
-		Position = UDim2.new(0, 20, 1, -72),
-		Size = UDim2.new(1, -40, 0, 50),
+		Position = UDim2.new(0, 228, 1, -72),
+		Size = UDim2.new(1, -248, 0, 50),
 		BackgroundColor3 = GOLD,
 		Text = "Sell All Goods",
 		TextColor3 = CREAM,
-		TextSize = 15,
+		TextSize = 14,
 		ZIndex = 3,
 	})
 	addCorner(sellAllButton, 12)
@@ -3824,6 +4701,165 @@ local function buildUi(): UiRefs
 	sellAllButton.Activated:Connect(function()
 		Net.fireServer(Net.Events.SellAll)
 	end)
+
+	local sellProtectChip = makeButton(sellPanel, {
+		Name = "SellProtectChip",
+		Position = UDim2.new(0, 20, 1, -72),
+		Size = UDim2.fromOffset(200, 50),
+		BackgroundColor3 = SAGE,
+		Text = "PROTECT UPGRADES: ON",
+		TextColor3 = CREAM,
+		TextSize = 10,
+		ZIndex = 3,
+	})
+	addCorner(sellProtectChip, 12)
+	sellProtectChip.Activated:Connect(function()
+		SettingsController.set(
+			"ProtectUpgradeMaterials",
+			not SettingsController.getBoolean("ProtectUpgradeMaterials")
+		)
+	end)
+
+	-- World awareness: docked Ferryman pill under the weather chip.
+	local ferryPill = makeButton(screenGui, {
+		Name = "FerryPill",
+		Position = UDim2.fromOffset(22, 90),
+		Size = UDim2.fromOffset(200, 34),
+		BackgroundColor3 = Color3.fromRGB(222, 172, 74),
+		Text = "",
+		Visible = false,
+		ZIndex = 5,
+	})
+	addCorner(ferryPill, 17)
+	addStroke(ferryPill, Color3.fromRGB(168, 133, 55), 1)
+	local ferryLabel = makeLabel(ferryPill, {
+		Size = UDim2.new(1, -20, 1, 0),
+		Position = UDim2.fromOffset(10, 0),
+		Text = "Ferryman Docked",
+		TextColor3 = CHARCOAL,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
+	ferryPill.Activated:Connect(function()
+		Net.fireServer(Net.Events.TeleportRequest, "ferry")
+	end)
+
+	-- Live comfort preview shown just above the Build bar while placing.
+	local comfortPreview = Instance.new("Frame")
+	comfortPreview.Name = "ComfortPreview"
+	comfortPreview.AnchorPoint = Vector2.new(0.5, 1)
+	comfortPreview.Position = UDim2.new(0.5, 0, 1, -196)
+	comfortPreview.Size = UDim2.fromOffset(0, 28)
+	comfortPreview.AutomaticSize = Enum.AutomaticSize.X
+	comfortPreview.BackgroundColor3 = GOLD
+	comfortPreview.BackgroundTransparency = 0.05
+	comfortPreview.BorderSizePixel = 0
+	comfortPreview.Visible = false
+	comfortPreview.ZIndex = 6
+	addCorner(comfortPreview, 14)
+	addPadding(comfortPreview, 12, 0, 12, 0)
+	comfortPreview.Parent = screenGui
+	local comfortPreviewLabel = makeLabel(comfortPreview, {
+		Size = UDim2.fromOffset(0, 28),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Text = "",
+		TextColor3 = CREAM,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
+
+	-- Starter checklist, tucked under the menu button column.
+	local onboardingFrame = Instance.new("Frame")
+	onboardingFrame.Name = "OnboardingCard"
+	onboardingFrame.AnchorPoint = Vector2.new(1, 0)
+	onboardingFrame.Position = UDim2.new(1, -22, 0, 246)
+	onboardingFrame.Size = UDim2.fromOffset(244, 0)
+	onboardingFrame.AutomaticSize = Enum.AutomaticSize.Y
+	onboardingFrame.BackgroundColor3 = CREAM
+	onboardingFrame.BackgroundTransparency = 0.03
+	onboardingFrame.BorderSizePixel = 0
+	onboardingFrame.Visible = false
+	onboardingFrame.ZIndex = 5
+	addCorner(onboardingFrame, 16)
+	addStroke(onboardingFrame, SAND, 1)
+	addPadding(onboardingFrame, 10, 8, 10, 10)
+	onboardingFrame.Parent = screenGui
+
+	local onboardingLayout = Instance.new("UIListLayout")
+	onboardingLayout.Padding = UDim.new(0, 6)
+	onboardingLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	onboardingLayout.Parent = onboardingFrame
+
+	local onboardingHeader = Instance.new("Frame")
+	onboardingHeader.Size = UDim2.new(1, 0, 0, 26)
+	onboardingHeader.BackgroundTransparency = 1
+	onboardingHeader.BorderSizePixel = 0
+	onboardingHeader.LayoutOrder = 1
+	onboardingHeader.Parent = onboardingFrame
+
+	local onboardingTitle = makeLabel(onboardingHeader, {
+		Size = UDim2.new(1, -58, 1, 0),
+		Text = "STARTER CHECKLIST  0/5",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = SAGE_DARK,
+	})
+	local onboardingToggle = makeButton(onboardingHeader, {
+		Position = UDim2.new(1, -50, 0, 2),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = SAND,
+		Text = "-",
+		TextColor3 = CHARCOAL,
+		TextSize = 11,
+	})
+	addCorner(onboardingToggle, 7)
+	local onboardingDismiss = makeButton(onboardingHeader, {
+		Position = UDim2.new(1, -22, 0, 2),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = SAND,
+		Text = "X",
+		TextColor3 = CHARCOAL,
+		TextSize = 9,
+	})
+	addCorner(onboardingDismiss, 7)
+
+	local onboardingBody = Instance.new("Frame")
+	onboardingBody.Name = "Steps"
+	onboardingBody.Size = UDim2.new(1, 0, 0, 0)
+	onboardingBody.AutomaticSize = Enum.AutomaticSize.Y
+	onboardingBody.BackgroundTransparency = 1
+	onboardingBody.BorderSizePixel = 0
+	onboardingBody.LayoutOrder = 2
+	onboardingBody.Parent = onboardingFrame
+	local onboardingBodyLayout = Instance.new("UIListLayout")
+	onboardingBodyLayout.Padding = UDim.new(0, 5)
+	onboardingBodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	onboardingBodyLayout.Parent = onboardingBody
+
+	onboardingToggle.Activated:Connect(function()
+		onboardingCollapsed = not onboardingCollapsed
+		local refresh = refreshOnboardingHook
+		if refresh then
+			refresh()
+		end
+	end)
+	onboardingDismiss.Activated:Connect(function()
+		Net.fireServer(Net.Events.OnboardingDismiss)
+	end)
+
+	-- Controls & guide card.
+	local guidePanel, guideList = makePanel(
+		modal,
+		"Controls & Guide",
+		"Every active keybind, plus a few gentle cove tips.",
+		446
+	)
+	guidePanel.Size = UDim2.fromOffset(620, 560)
+	guideList.Size = UDim2.new(1, -40, 0, 446)
+	fillGuide(guideList)
 
 	return {
 		screenGui = screenGui,
@@ -3838,8 +4874,12 @@ local function buildUi(): UiRefs
 		buildSlots = buildSlots,
 		buildCapacityLabel = buildCapacityLabel,
 		rotateButton = rotateButton,
+		moveButton = moveButton,
 		pickupButton = pickupButton,
+		comfortPreview = comfortPreview,
+		comfortPreviewLabel = comfortPreviewLabel,
 		modal = modal,
+		backdrop = backdrop,
 		shopPanel = shopPanel,
 		sellPanel = sellPanel,
 		shelterPanel = shelterPanel,
@@ -3873,6 +4913,17 @@ local function buildUi(): UiRefs
 		menuBadge = menuBadge,
 		socialPanel = socialPanel,
 		socialList = socialList,
+		settingsPanel = settingsPanel,
+		settingsList = settingsList,
+		settingsAdminStatus = settingsAdminStatus,
+		ferryPill = ferryPill,
+		ferryLabel = ferryLabel,
+		sellProtectChip = sellProtectChip,
+		onboardingFrame = onboardingFrame,
+		onboardingTitle = onboardingTitle,
+		onboardingBody = onboardingBody,
+		onboardingToggle = onboardingToggle,
+		guidePanel = guidePanel,
 		weatherLabel = weatherLabel,
 		weatherDetail = weatherDetail,
 		serenityValue = serenityValue,
@@ -3901,6 +4952,118 @@ local function applyShelterState(state: Types.ShelterState)
 	end
 end
 
+local function updateReadyCrops(): boolean
+	local count = maturePlotCount()
+	local changed = count ~= lastMatureCount
+	lastMatureCount = count
+	local ui = refs
+	if ui then
+		ui.travelButton.Text = if count > 0 then `TRAVEL [T] · {count} Ready` else "TRAVEL [T]"
+		ui.travelButton.BackgroundColor3 = if count > 0 then SAGE else CREAM
+		ui.travelButton.TextColor3 = if count > 0 then CREAM else CHARCOAL
+	end
+	return changed
+end
+
+local function updateFerryPill()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local state = merchantState
+	if typeof(state) ~= "table" or state.Docked ~= true then
+		ui.ferryPill.Visible = false
+		return
+	end
+	local remaining = 0
+	if typeof(state.DepartAt) == "number" then
+		remaining = math.max(0, state.DepartAt - os.time())
+	elseif typeof(state.SecondsRemaining) == "number" then
+		remaining = math.max(0, state.SecondsRemaining)
+	end
+	ui.ferryPill.Visible = true
+	ui.ferryLabel.Text = if remaining > 0
+		then `Ferryman Docked · {formatCountdown(remaining)}  [Go]`
+		else "Ferryman Docked  [Go]"
+end
+
+local function refreshOnboarding()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local state = snapshot.Onboarding
+	local completed = 0
+	local claimed = 0
+	for _, step in OnboardingConfig.Steps do
+		if state.Steps[step.Id] == true then
+			completed += 1
+		end
+		if state.Claimed[step.Id] == true then
+			claimed += 1
+		end
+	end
+	onboardingEligible = state.Dismissed ~= true and claimed < #OnboardingConfig.Steps
+	ui.onboardingFrame.Visible = onboardingEligible and not hudMenuOpen
+	ui.onboardingTitle.Text = `STARTER CHECKLIST  {completed}/{#OnboardingConfig.Steps}`
+	ui.onboardingToggle.Text = if onboardingCollapsed then "+" else "-"
+	clearGuiChildren(ui.onboardingBody)
+	if onboardingCollapsed or not onboardingEligible then
+		return
+	end
+	for index, step in OnboardingConfig.Steps do
+		local done = state.Steps[step.Id] == true
+		local isClaimed = state.Claimed[step.Id] == true
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 42)
+		row.BackgroundColor3 = if isClaimed
+			then Color3.fromRGB(236, 242, 232)
+			elseif done then Color3.fromRGB(250, 242, 220)
+			else Color3.fromRGB(244, 237, 224)
+		row.BorderSizePixel = 0
+		row.LayoutOrder = index
+		addCorner(row, 9)
+		row.Parent = ui.onboardingBody
+
+		makeLabel(row, {
+			Size = UDim2.new(1, -78, 0, 14),
+			Position = UDim2.fromOffset(8, 4),
+			Text = step.Title,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextColor3 = if done then SAGE_DARK else CHARCOAL,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		makeLabel(row, {
+			Size = UDim2.new(1, -78, 0, 24),
+			Position = UDim2.fromOffset(8, 18),
+			Text = step.Description,
+			Font = Enum.Font.Gotham,
+			TextSize = 9,
+			TextColor3 = MUTED,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+
+		local action = makeButton(row, {
+			Position = UDim2.new(1, -8, 0, 10),
+			AnchorPoint = Vector2.new(1, 0),
+			Size = UDim2.fromOffset(66, 22),
+			BackgroundColor3 = if isClaimed then SAGE elseif done then GOLD else SAND,
+			Text = if isClaimed then "CLAIMED" elseif done then `Claim +{step.Reward}` else `{step.Reward}c`,
+			TextColor3 = if isClaimed or done then CREAM else MUTED,
+			TextSize = 8,
+		})
+		addCorner(action, 7)
+		if done and not isClaimed then
+			action.Activated:Connect(function()
+				Net.fireServer(Net.Events.OnboardingClaim, step.Id)
+			end)
+		end
+	end
+end
+refreshOnboardingHook = refreshOnboarding
+
 local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: boolean)
 	snapshot = {
 		Coins = nextSnapshot.Coins or 0,
@@ -3912,7 +5075,10 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 		UnlockedZones = nextSnapshot.UnlockedZones or {},
 		Settings = nextSnapshot.Settings or { Privacy = "Everyone" },
 		Guestbook = nextSnapshot.Guestbook or {},
+		LockedItems = nextSnapshot.LockedItems or {},
+		Onboarding = nextSnapshot.Onboarding or { Steps = {}, Claimed = {}, Dismissed = false },
 	}
+	SettingsController.apply(snapshot.Settings)
 	toolsState = { Tiers = snapshot.Tools }
 	zonesState = { Unlocked = snapshot.UnlockedZones }
 	applyClaimedFences()
@@ -3921,6 +5087,11 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 	refreshHotbar()
 	applyShelterState(snapshot.Shelter)
 	updateJournalHud()
+	updateReadyCrops()
+	local refreshChecklist = refreshOnboardingHook
+	if refreshChecklist then
+		refreshChecklist()
+	end
 	if modalOpen then
 		refreshShop()
 		refreshSell()
@@ -3935,6 +5106,9 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 		end
 		if refs and getRefs().socialPanel.Visible then
 			refreshSocial()
+		end
+		if refs and getRefs().travelPanel.Visible then
+			refreshTravel()
 		end
 	end
 end
@@ -3951,6 +5125,7 @@ function UIController.start()
 	end)
 
 	refs = buildUi()
+	refreshSettings()
 	updateResponsiveScale()
 	local camera = workspace.CurrentCamera
 	if camera then
@@ -3970,6 +5145,9 @@ function UIController.start()
 	updateJournalHud()
 	updateAtmosphereHud()
 	updateSerenityHud(nil)
+	updateReadyCrops()
+	updateFerryPill()
+	refreshOnboarding()
 
 	PerspectiveController.onChanged(function(firstPerson: boolean)
 		local ui = refs
@@ -3978,6 +5156,34 @@ function UIController.start()
 				then "VIEW: FIRST [P]"
 				else "VIEW: THIRD [P]"
 		end
+	end)
+
+	-- One shared refresh handler per setting keeps the open Settings panel in
+	-- sync with hotkeys and with values arriving from the server snapshot.
+	local function onSettingChanged()
+		local ui = refs
+		if ui then
+			if ui.settingsPanel.Visible then
+				refreshSettings()
+			end
+			if ui.sellPanel.Visible then
+				refreshSell()
+			end
+		end
+	end
+	for _, entry in SETTING_ROWS do
+		SettingsController.onChanged(entry.Key, onSettingChanged)
+	end
+	for _, key in { "MusicVolume", "AmbienceVolume", "SfxVolume", "GraphicsQuality", "AudioMuted" } do
+		SettingsController.onChanged(key, onSettingChanged)
+	end
+
+	Net.on(Net.Events.AdminStateSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		adminActive = payload.Admin == true
+		refreshSettings()
 	end)
 
 	-- The record turns only while the now-playing chip is on screen.
@@ -4076,6 +5282,33 @@ function UIController.start()
 		if typeof(state.Id) == "string" then
 			snapshot.Plots[state.Id] = state
 		end
+		if updateReadyCrops() and modalOpen and getRefs().travelPanel.Visible then
+			refreshTravel()
+		end
+	end)
+
+	Net.on(Net.Events.LockedItemsSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		local locked: { [string]: boolean } = {}
+		for itemId, value in payload do
+			if typeof(itemId) == "string" and value == true then
+				locked[itemId] = true
+			end
+		end
+		snapshot.LockedItems = locked
+		if modalOpen and getRefs().sellPanel.Visible then
+			refreshSell()
+		end
+	end)
+
+	Net.on(Net.Events.OnboardingSync, function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		snapshot.Onboarding = payload :: Types.OnboardingState
+		refreshOnboarding()
 	end)
 
 	Net.on(Net.Events.JournalSync, function(journal: any)
@@ -4129,6 +5362,7 @@ function UIController.start()
 			return
 		end
 		merchantState = payload
+		updateFerryPill()
 		local ui = getRefs()
 		if modalOpen and ui.merchantPanel.Visible then
 			if payload.Docked then
@@ -4174,6 +5408,19 @@ function UIController.start()
 		socialState = payload :: Types.SocialState
 		local state = payload :: Types.SocialState
 		local ui = getRefs()
+
+		-- Host left / visit ended: drop guestbook state and any Social modal so
+		-- the guest can't keep interacting with stale host data.
+		if previousVisitingUserId ~= nil and state.VisitingUserId == nil then
+			guestbookDraft = ""
+			guestbookDraftHost = nil
+			if modalOpen and ui.socialPanel.Visible then
+				UIController.closePanel()
+				showToast("You returned home. The visit ended.", "info")
+			end
+		end
+		previousVisitingUserId = state.VisitingUserId
+
 		if state.VisitingUserId then
 			ui.socialButton.Text = "VISITING [V]"
 			ui.socialButton.BackgroundColor3 = SAGE_DARK
@@ -4244,6 +5491,8 @@ function UIController.start()
 			UIController.openPanel("Merchant")
 		elseif panel == "Social" or panel == "social" then
 			UIController.openPanel("Social")
+		elseif panel == "Settings" or panel == "settings" then
+			UIController.openPanel("Settings")
 		end
 	end)
 
@@ -4333,6 +5582,36 @@ function UIController.start()
 		end
 	end)
 
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or input.KeyCode ~= Enum.KeyCode.H then
+			return
+		end
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+		local ui = getRefs()
+		if modalOpen then
+			if ui.guidePanel.Visible then
+				UIController.closePanel()
+			else
+				UIController.openPanel("Guide")
+			end
+		else
+			UIController.openPanel("Guide")
+		end
+	end)
+
+	-- Escape / X close any modal; X stays pickup in Build Mode because that
+	-- path only runs when no panel is open.
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or not modalOpen then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.X then
+			UIController.closePanel()
+		end
+	end)
+
 	-- Single 1 Hz UI tick: clock readout plus the merchant countdown while its
 	-- panel is open.
 	task.spawn(function()
@@ -4340,6 +5619,7 @@ function UIController.start()
 			task.wait(1)
 			if refs then
 				updateAtmosphereHud()
+				updateFerryPill()
 				if merchantState and merchantState.Docked and modalOpen and getRefs().merchantPanel.Visible then
 					updateMerchantSubtitle()
 				end
@@ -4357,23 +5637,142 @@ function UIController.start()
 	end)
 end
 
-function UIController.openPanel(kind: Types.PanelKind)
+local function findUiScale(guiObject: GuiObject): UIScale?
+	for _, child in guiObject:GetChildren() do
+		if child:IsA("UIScale") then
+			return child
+		end
+	end
+	return nil
+end
+
+local function panelForKind(ui: UiRefs, kind: PanelKind): Frame?
+	if kind == "Shop" then
+		return ui.shopPanel
+	elseif kind == "Sell" then
+		return ui.sellPanel
+	elseif kind == "Shelter" then
+		return ui.shelterPanel
+	elseif kind == "Journal" then
+		return ui.journalPanel
+	elseif kind == "Travel" then
+		return ui.travelPanel
+	elseif kind == "Workshop" then
+		return ui.workshopPanel
+	elseif kind == "Land" then
+		return ui.landPanel
+	elseif kind == "Merchant" then
+		return ui.merchantPanel
+	elseif kind == "Social" then
+		return ui.socialPanel
+	elseif kind == "Settings" then
+		return ui.settingsPanel
+	elseif kind == "Guide" then
+		return ui.guidePanel
+	end
+	return nil
+end
+
+local function allPanels(ui: UiRefs): { Frame }
+	return {
+		ui.shopPanel,
+		ui.sellPanel,
+		ui.shelterPanel,
+		ui.journalPanel,
+		ui.travelPanel,
+		ui.workshopPanel,
+		ui.landPanel,
+		ui.merchantPanel,
+		ui.socialPanel,
+		ui.settingsPanel,
+		ui.guidePanel,
+	}
+end
+
+local function nextScaleToken(scale: UIScale): number
+	local token = (scaleTokens[scale] or 0) + 1
+	scaleTokens[scale] = token
+	return token
+end
+
+local function animatePanelIn(panel: GuiObject)
+	local scale = findUiScale(panel)
+	if not scale then
+		return
+	end
+	local base = responsiveScaleFactor
+	local token = nextScaleToken(scale)
+	animatingScales[scale] = true
+	scale.Scale = base * 0.94
+	local tween = TweenService:Create(
+		scale,
+		TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+		{ Scale = base }
+	)
+	tween:Play()
+	tween.Completed:Once(function()
+		if scaleTokens[scale] ~= token then
+			return
+		end
+		animatingScales[scale] = nil
+		scale.Scale = responsiveScaleFactor
+	end)
+end
+
+local function animatePanelOut(panel: GuiObject, token: number)
+	local scale = findUiScale(panel)
+	if not scale then
+		panel.Visible = false
+		return
+	end
+	local base = responsiveScaleFactor
+	local scaleToken = nextScaleToken(scale)
+	animatingScales[scale] = true
+	local tween = TweenService:Create(
+		scale,
+		TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+		{ Scale = base * 0.94 }
+	)
+	tween:Play()
+	tween.Completed:Once(function()
+		if scaleTokens[scale] ~= scaleToken then
+			return
+		end
+		animatingScales[scale] = nil
+		scale.Scale = responsiveScaleFactor
+		if modalToken == token then
+			panel.Visible = false
+		end
+	end)
+end
+
+function UIController.openPanel(kind: PanelKind)
 	local ui = getRefs()
 	if hideHudMenu then
 		hideHudMenu()
 	end
+	modalToken += 1
+	local token = modalToken
 	modalOpen = true
 	currentPanel = kind
 	ui.modal.Visible = true
-	ui.shopPanel.Visible = kind == "Shop"
-	ui.sellPanel.Visible = kind == "Sell"
-	ui.shelterPanel.Visible = kind == "Shelter"
-	ui.journalPanel.Visible = kind == "Journal"
-	ui.travelPanel.Visible = kind == "Travel"
-	ui.workshopPanel.Visible = kind == "Workshop"
-	ui.landPanel.Visible = kind == "Land"
-	ui.merchantPanel.Visible = kind == "Merchant"
-	ui.socialPanel.Visible = kind == "Social"
+
+	for _, panel in allPanels(ui) do
+		panel.Visible = false
+	end
+	local target = panelForKind(ui, kind)
+	if target then
+		target.Visible = true
+		target.Active = true
+		animatePanelIn(target)
+	end
+	ui.backdrop.BackgroundTransparency = 1
+	TweenService:Create(
+		ui.backdrop,
+		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ BackgroundTransparency = 0.45 }
+	):Play()
+	SoundController.play("UiOpen")
 
 	if kind == "Shop" then
 		refreshShop()
@@ -4404,27 +5803,59 @@ function UIController.openPanel(kind: Types.PanelKind)
 		Net.fireServer(Net.Events.SocialRequest)
 		refreshSocial()
 		ui.socialList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Settings" then
+		syncAdminFromAttribute()
+		refreshSettings()
+		ui.settingsList.CanvasPosition = Vector2.new(0, 0)
+	elseif kind == "Guide" then
+		-- Static card; nothing to rebuild.
 	else
 		shelterTab = "Furniture"
 		refreshShelter()
 		ui.shelterList.CanvasPosition = Vector2.new(0, 0)
 	end
+
+	-- Token guard: a rapid reopen must not be closed by this open's animation.
+	if modalToken ~= token then
+		return
+	end
 end
 
 function UIController.closePanel()
 	local ui = getRefs()
+	if not modalOpen and not ui.modal.Visible then
+		return
+	end
 	modalOpen = false
+	modalToken += 1
+	local token = modalToken
+	local kind = currentPanel
 	currentPanel = nil
-	ui.modal.Visible = false
-	ui.shopPanel.Visible = false
-	ui.sellPanel.Visible = false
-	ui.shelterPanel.Visible = false
-	ui.journalPanel.Visible = false
-	ui.travelPanel.Visible = false
-	ui.workshopPanel.Visible = false
-	ui.landPanel.Visible = false
-	ui.merchantPanel.Visible = false
-	ui.socialPanel.Visible = false
+	local target = if kind then panelForKind(ui, kind :: PanelKind) else nil
+	if target then
+		target.Active = false
+	end
+	for _, panel in allPanels(ui) do
+		if panel ~= target then
+			panel.Visible = false
+		end
+	end
+	TweenService:Create(
+		ui.backdrop,
+		TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ BackgroundTransparency = 1 }
+	):Play()
+	SoundController.play("UiClose")
+	if target and target.Visible then
+		animatePanelOut(target, token)
+		task.delay(0.19, function()
+			if modalToken == token then
+				ui.modal.Visible = false
+			end
+		end)
+	else
+		ui.modal.Visible = false
+	end
 end
 
 function UIController.isModalOpen(): boolean
@@ -4443,6 +5874,10 @@ function UIController.setBuildPickupHandler(handler: () -> ())
 	buildPickupHandler = handler
 end
 
+function UIController.setBuildMoveHandler(handler: () -> ())
+	buildMoveHandler = handler
+end
+
 function UIController.setBuildRotation(rotationSteps: number)
 	buildActionRotation = ((math.floor(rotationSteps) % 4) + 4) % 4
 	refreshBuildActionButtons()
@@ -4451,6 +5886,27 @@ end
 function UIController.setBuildPickupActive(isPickup: boolean)
 	buildPickupActiveUi = isPickup
 	refreshBuildActionButtons()
+end
+
+function UIController.setBuildMoveActive(isMove: boolean)
+	buildMoveActiveUi = isMove
+	refreshBuildActionButtons()
+end
+
+function UIController.setBuildComfortPreview(text: string?)
+	local ui = refs
+	if not ui then
+		return
+	end
+	local show = text ~= nil and text ~= "" and buildMode
+	ui.comfortPreview.Visible = show
+	if show then
+		ui.comfortPreviewLabel.Text = text :: string
+	end
+	if buildMode then
+		-- The pill sits just above the Build bar, so lift toasts above it.
+		ui.toasts.Position = if show then UDim2.new(0.5, 0, 1, -240) else UDim2.new(0.5, 0, 1, -202)
+	end
 end
 
 function UIController.setBuildMode(active: boolean)
@@ -4467,6 +5923,8 @@ function UIController.setBuildMode(active: boolean)
 
 	if active then
 		refreshBuildBar()
+	else
+		ui.comfortPreview.Visible = false
 	end
 end
 
@@ -4484,6 +5942,18 @@ end
 
 function UIController.getSelectedItemId(): string?
 	return selectedItemId
+end
+
+function UIController.getToolsTiers(): { [string]: number }
+	local state = toolsState
+	if typeof(state) == "table" and typeof(state.Tiers) == "table" then
+		return state.Tiers :: { [string]: number }
+	end
+	return snapshot.Tools
+end
+
+function UIController.getToolTier(line: string): number
+	return UIController.getToolsTiers()[line] or 0
 end
 
 function UIController.getPlot(plotId: string): Types.PlotState?

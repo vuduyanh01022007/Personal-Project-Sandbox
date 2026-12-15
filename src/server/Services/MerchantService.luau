@@ -336,6 +336,15 @@ local function nearMerchant(player: Player): boolean
 	return Proximity.isNear(player, MerchantConfig.NpcPosition, MerchantConfig.PromptRadius + 6)
 end
 
+local function feedbackPosition(player: Player): Vector3
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return root.Position + Vector3.new(0, 3, 0)
+	end
+	return MerchantConfig.NpcPosition + Vector3.new(0, 4, 0)
+end
+
 local function sellOne(player: Player, itemId: any, quantity: any)
 	if not docked then
 		Net.fireClient(player, Net.Events.Toast, "The Ferryman has already departed.", "error")
@@ -350,6 +359,10 @@ local function sellOne(player: Player, itemId: any, quantity: any)
 	end
 	local data = DataService.getData(player)
 	if not data then
+		return
+	end
+	if EconomyService.isItemLocked(player, itemId) then
+		Net.fireClient(player, Net.Events.Toast, "Unlock this item first to sell it.", "info")
 		return
 	end
 	local price = salePrice(itemId)
@@ -376,6 +389,7 @@ local function sellOne(player: Player, itemId: any, quantity: any)
 		return
 	end
 	Net.fireClient(player, Net.Events.Toast, `Sold {amount}x for {price * amount} Coins.`, "success")
+	EconomyService.fireWorldFeedback(player, feedbackPosition(player), "CoinClink", `+{price * amount} Coins`, "#f2c75c")
 end
 
 local function sellAllFeatured(player: Player)
@@ -391,20 +405,42 @@ local function sellAllFeatured(player: Player)
 	if not data then
 		return
 	end
+	local protectMaterials = data.Settings.ProtectUpgradeMaterials ~= false
 	local total = 0
+	local protectedCount = 0
 	for _, entry in featured do
 		local owned = InventoryService.count(player, entry.ItemId)
-		if owned > 0 and InventoryService.remove(player, entry.ItemId, owned, false) then
-			total += entry.Price * owned
+		if owned > 0 then
+			local locked = EconomyService.isItemLocked(player, entry.ItemId)
+			local protectedMaterial = protectMaterials and EconomyService.isUpgradeMaterial(entry.ItemId)
+			if locked or protectedMaterial then
+				protectedCount += owned
+			elseif InventoryService.remove(player, entry.ItemId, owned, false) then
+				total += entry.Price * owned
+			end
 		end
 	end
 	if total <= 0 then
-		Net.fireClient(player, Net.Events.Toast, "You have no featured goods to sell.", "info")
+		if protectedCount > 0 then
+			Net.fireClient(
+				player,
+				Net.Events.Toast,
+				"All sellable goods are locked or protected. Unlock them or turn off protection in the Selling Stand.",
+				"info"
+			)
+		else
+			Net.fireClient(player, Net.Events.Toast, "You have no featured goods to sell.", "info")
+		end
 		return
 	end
 	InventoryService.sync(player)
 	if EconomyService.addCoins(player, total) then
-		Net.fireClient(player, Net.Events.Toast, `Sold all featured goods for {total} Coins.`, "success")
+		local message = `Sold all featured goods for {total} Coins`
+		if protectedCount > 0 then
+			message ..= ` ({protectedCount} protected items kept)`
+		end
+		Net.fireClient(player, Net.Events.Toast, message .. ".", "success")
+		EconomyService.fireWorldFeedback(player, feedbackPosition(player), "CoinClink", `+{total} Coins`, "#f2c75c")
 	end
 end
 

@@ -22,6 +22,7 @@ local InventoryService = require(script.Parent.InventoryService)
 local ToolService = require(script.Parent.ToolService)
 local JournalService = require(script.Parent.JournalService)
 local EnvironmentService = require(script.Parent.EnvironmentService)
+local OnboardingService = require(script.Parent.OnboardingService)
 local ZONE_FOLDER = "ExplorationZones"
 local ZONE_VERSION = 1
 local FORAGE_DISTANCE = 16
@@ -202,7 +203,7 @@ local function buildSea(folder: Folder, baseY: number)
 	end
 end
 
-local function buildPine(parent: Instance, x: number, z: number, height: number, radius: number)
+local function _buildPine(parent: Instance, x: number, z: number, height: number, radius: number)
 	local gy = groundYAt(x, z, false)
 	local model = Instance.new("Model")
 	model.Name = "MountainPine"
@@ -236,7 +237,7 @@ local function buildPine(parent: Instance, x: number, z: number, height: number,
 	model.Parent = parent
 end
 
-local function buildRock(parent: Instance, x: number, z: number, size: number)
+local function _buildRock(parent: Instance, x: number, z: number, size: number)
 	local gy = groundYAt(x, z, false)
 	addSphere(
 		parent,
@@ -249,7 +250,7 @@ local function buildRock(parent: Instance, x: number, z: number, size: number)
 	)
 end
 
-local function buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
+local function _buildBroadleaf(parent: Instance, position: Vector3, rng: Random)
 	local gy = groundYAt(position.X, position.Z, false)
 	local model = Instance.new("Model")
 	model.Name = "MountainBroadleaf"
@@ -353,7 +354,7 @@ local function buildSignpost(parent: Instance, x: number, z: number, title: stri
 	label.Parent = surface
 end
 
-local ROCK_FORMATIONS = {
+local _ROCK_FORMATIONS = {
 	{ X = -150, Z = 20, Width = 100, Depth = 80, Height = 50, Levels = 3, Seed = 11 },
 	{ X = -215, Z = 95, Width = 60, Depth = 50, Height = 30, Levels = 2, Seed = 12 },
 	{ X = -205, Z = -55, Width = 55, Depth = 45, Height = 26, Levels = 2, Seed = 13 },
@@ -394,7 +395,7 @@ local function buildRockPart(
 	return makePart(parent, name, size, cframe, color, material, nil, canCollide ~= false, canQuery ~= false)
 end
 
-local function buildBush(parent: Instance, x: number, z: number, size: number)
+local function _buildBush(parent: Instance, x: number, z: number, size: number)
 	local gy = groundYAt(x, z, false)
 	for index = 1, 3 do
 		local angle = index * 2.1
@@ -414,7 +415,7 @@ local function buildBush(parent: Instance, x: number, z: number, size: number)
 	end
 end
 
-local function buildRockFormation(
+local function _buildRockFormation(
 	parent: Instance,
 	formation: any,
 	baseY: number,
@@ -663,7 +664,7 @@ local function buildRockFormation(
 	return tiers
 end
 
-local function buildDirtApproach(parent: Instance, baseY: number)
+local function _buildDirtApproach(parent: Instance, baseY: number)
 	local points = {
 		Vector3.new(-35, 0, 17),
 		Vector3.new(-52, 0, 19),
@@ -693,7 +694,7 @@ local function buildDirtApproach(parent: Instance, baseY: number)
 	end
 end
 
-local function buildWaterfall(parent: Instance, baseY: number)
+local function _buildWaterfall(parent: Instance, baseY: number)
 	local fallHeight = 17
 	local fallX = -98.4
 	local fallZ = 45
@@ -1708,15 +1709,173 @@ local function buildMountain(folder: Folder)
 	buildReferenceCliff(folder)
 end
 
+-- Beach dressing -------------------------------------------------------
+
+local function buildDriftwood(parent: Instance, x: number, z: number, yaw: number, length: number)
+	local gy = groundYAt(x, z, false)
+	local base = CFrame.new(x, gy + 0.36, z) * CFrame.Angles(0, math.rad(yaw), math.rad(3))
+	makePart(
+		parent,
+		"DriftwoodLog",
+		Vector3.new(length, 0.7, 0.7),
+		base,
+		Color3.fromRGB(172, 148, 116),
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder,
+		false,
+		false
+	)
+	makePart(
+		parent,
+		"DriftwoodStub",
+		Vector3.new(0.26, 0.26, 1.5),
+		base * CFrame.new(length * 0.18, 0.18, 0.45) * CFrame.Angles(math.rad(-16), math.rad(38), 0),
+		Color3.fromRGB(150, 126, 96),
+		Enum.Material.Wood,
+		nil,
+		false,
+		false
+	)
+end
+
+local function buildBeachBoulder(parent: Instance, x: number, z: number, size: number, rng: Random)
+	local gy = groundYAt(x, z, false)
+	addSphere(
+		parent,
+		"BeachBoulder",
+		Vector3.new(size, size * 0.62, size * 0.88),
+		CFrame.new(x, gy + size * 0.28, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.08, 0.08)),
+		Color3.fromRGB(132, 130, 120),
+		Enum.Material.Slate
+	)
+end
+
+local function buildBeachShell(parent: Instance, x: number, z: number, rng: Random)
+	local gy = groundYAt(x, z, false)
+	addSphere(
+		parent,
+		"BeachShell",
+		Vector3.new(rng:NextNumber(0.6, 1.1), 0.3, rng:NextNumber(0.5, 0.9)),
+		CFrame.new(x, gy + 0.15, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+		if rng:NextNumber() < 0.5 then Color3.fromRGB(238, 224, 202) else Color3.fromRGB(246, 238, 222),
+		Enum.Material.SmoothPlastic
+	)
+end
+
+local function buildBeachMat(parent: Instance, x: number, z: number, yaw: number)
+	local gy = groundYAt(x, z, false)
+	local base = CFrame.new(x, gy + 0.05, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	makePart(parent, "BeachMat", Vector3.new(7, 0.08, 4.2), base, Color3.fromRGB(238, 228, 205), Enum.Material.Fabric, nil, false, false)
+	makePart(
+		parent,
+		"BeachMatTrim",
+		Vector3.new(7.2, 0.05, 4.4),
+		base * CFrame.new(0, -0.02, 0),
+		Color3.fromRGB(196, 150, 110),
+		Enum.Material.Fabric,
+		nil,
+		false,
+		false
+	)
+	makePart(
+		parent,
+		"UmbrellaPole",
+		Vector3.new(0.18, 6, 0.18),
+		base * CFrame.new(2.1, 3, 0),
+		Color3.fromRGB(122, 91, 62),
+		Enum.Material.Wood,
+		nil,
+		false,
+		false
+	)
+	-- Thin stacked discs read as a low-poly parasol without a mesh asset.
+	local canopy = base * CFrame.new(2.1, 5.9, 0) * CFrame.Angles(0, 0, math.rad(90))
+	makePart(
+		parent,
+		"UmbrellaCanopy",
+		Vector3.new(0.16, 6.4, 6.4),
+		canopy,
+		Color3.fromRGB(238, 228, 205),
+		Enum.Material.Fabric,
+		Enum.PartType.Cylinder,
+		false,
+		false
+	)
+	makePart(
+		parent,
+		"UmbrellaCap",
+		Vector3.new(0.16, 3.2, 3.2),
+		canopy * CFrame.new(0.3, 0, 0),
+		Color3.fromRGB(226, 208, 172),
+		Enum.Material.Fabric,
+		Enum.PartType.Cylinder,
+		false,
+		false
+	)
+end
+
+local function buildBeachLantern(parent: Instance, x: number, z: number)
+	local gy = groundYAt(x, z, false)
+	makePart(
+		parent,
+		"BeachLanternBase",
+		Vector3.new(0.95, 0.22, 0.95),
+		CFrame.new(x, gy + 0.11, z),
+		Color3.fromRGB(136, 133, 122),
+		Enum.Material.Slate,
+		nil,
+		true,
+		false
+	)
+	makePart(
+		parent,
+		"BeachLanternPost",
+		Vector3.new(0.26, 2.9, 0.26),
+		CFrame.new(x, gy + 1.62, z),
+		Color3.fromRGB(122, 91, 62),
+		Enum.Material.WoodPlanks,
+		nil,
+		true,
+		false
+	)
+	makePart(parent, "BeachLanternTray", Vector3.new(0.7, 0.1, 0.7), CFrame.new(x, gy + 3.02, z), Color3.fromRGB(72, 68, 60), Enum.Material.Metal)
+	makePart(
+		parent,
+		"BeachLanternGlass",
+		Vector3.new(0.54, 0.58, 0.54),
+		CFrame.new(x, gy + 3.34, z),
+		EnvironmentConfig.LampOffColor,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false,
+		false
+	)
+	makePart(parent, "BeachLanternCap", Vector3.new(0.78, 0.12, 0.78), CFrame.new(x, gy + 3.68, z), Color3.fromRGB(72, 68, 60), Enum.Material.Metal)
+end
 
 local function buildCoast(folder: Folder)
 	local baseY = groundYAt(0, -150, true)
 
+	-- The sand runs 460 studs along the shore, but the west end steps seaward
+	-- around the South Crag so it does not bury the crag's stairs and pass
+	-- trail. The sea edge (z=-163) stays fixed so wet sand, foam, pier, sea
+	-- shelves, and the ferry landing keep their alignment.
 	makePart(
 		folder,
 		"Beach",
-		Vector3.new(180, 0.6, 55),
-		CFrame.new(0, baseY + 0.3, -135),
+		Vector3.new(380, 0.6, 68),
+		CFrame.new(40, baseY + 0.3, -129),
+		Color3.fromRGB(226, 208, 172),
+		Enum.Material.SmoothPlastic,
+		nil,
+		true,
+		true
+	)
+	makePart(
+		folder,
+		"BeachWest",
+		Vector3.new(80, 0.6, 33),
+		CFrame.new(-190, baseY + 0.3, -146.5),
 		Color3.fromRGB(226, 208, 172),
 		Enum.Material.SmoothPlastic,
 		nil,
@@ -1726,7 +1885,7 @@ local function buildCoast(folder: Folder)
 	makePart(
 		folder,
 		"WetSand",
-		Vector3.new(180, 0.03, 8),
+		Vector3.new(460, 0.03, 8),
 		CFrame.new(0, baseY + 0.615, -158.5),
 		Color3.fromRGB(198, 178, 140),
 		Enum.Material.SmoothPlastic,
@@ -1742,7 +1901,7 @@ local function buildCoast(folder: Folder)
 	local foam = makePart(
 		folder,
 		"ShoreFoam",
-		Vector3.new(180, 0.025, 2.2),
+		Vector3.new(460, 0.025, 2.2),
 		CFrame.new(0, baseY + 0.46, -163.0),
 		Color3.fromRGB(235, 246, 244),
 		Enum.Material.SmoothPlastic,
@@ -1758,7 +1917,7 @@ local function buildCoast(folder: Folder)
 	makePart(
 		folder,
 		"ShoreFoamInset",
-		Vector3.new(170, 0.03, 1.0),
+		Vector3.new(460, 0.03, 1.0),
 		CFrame.new(0, baseY + 0.5, -164.6),
 		Color3.fromRGB(245, 251, 248),
 		Enum.Material.SmoothPlastic,
@@ -1767,35 +1926,42 @@ local function buildCoast(folder: Folder)
 		false
 	).Transparency = 0.76
 
-	-- Breakers that run in toward the swash line. The client drives their
-	-- motion; these are the spawn anchors.
+	-- Breakers that run in toward the swash line, in two staggered rows so the
+	-- widened shore keeps its rhythm. The client drives their motion; these are
+	-- the spawn anchors.
 	local waveRng = Random.new(20261216)
 	local waveIndex = 0
-	for x = -84, 84, 12 do
-		waveIndex += 1
-		local breaker = makePart(
-			folder,
-			"ShoreWave",
-			Vector3.new(11.5, 0.22, 0.9),
-			CFrame.new(x + waveRng:NextNumber(-1.2, 1.2), baseY + 0.43, -171 - waveRng:NextNumber(0, 4)),
-			Color3.fromRGB(224, 242, 246),
-			Enum.Material.SmoothPlastic,
-			nil,
-			false,
-			false
-		)
-		breaker.Transparency = 0.76
-		breaker.CastShadow = false
-		breaker:SetAttribute("WavePhase", (waveIndex % 7) / 7)
-		breaker:SetAttribute("WaveSpeed", waveRng:NextNumber(0.85, 1.2))
-		breaker:SetAttribute("WaveTravel", waveRng:NextNumber(5, 9))
+	for row = 0, 1 do
+		for x = -216, 216, 12 do
+			waveIndex += 1
+			local breaker = makePart(
+				folder,
+				"ShoreWave",
+				Vector3.new(11.5, 0.22, 0.9),
+				CFrame.new(
+					x + waveRng:NextNumber(-1.2, 1.2),
+					baseY + 0.43,
+					-171 - row * 8 - waveRng:NextNumber(0, 4)
+				),
+				Color3.fromRGB(224, 242, 246),
+				Enum.Material.SmoothPlastic,
+				nil,
+				false,
+				false
+			)
+			breaker.Transparency = 0.76
+			breaker.CastShadow = false
+			breaker:SetAttribute("WavePhase", (waveIndex % 7) / 7 + row * 0.11)
+			breaker:SetAttribute("WaveSpeed", waveRng:NextNumber(0.85, 1.2))
+			breaker:SetAttribute("WaveTravel", waveRng:NextNumber(5, 9))
+		end
 	end
 
 	-- Distant whitecaps so the open water reads as moving sea instead of a
 	-- painted sheet. The client drifts and fades these.
 	local rippleIndex = 0
 	for pass = 1, 4 do
-		for x = -84, 84, 24 do
+		for x = -216, 216, 24 do
 			rippleIndex += 1
 			local ripple = makePart(
 				folder,
@@ -1860,48 +2026,141 @@ local function buildCoast(folder: Folder)
 		)
 	end
 
-	-- A few decorative shells on the sand.
-	for index = 1, 6 do
-		local x = -75 + index * 24
-		local z = -120 - (index % 3) * 8
-		addSphere(
-			folder,
-			"BeachShell",
-			Vector3.new(0.8, 0.3, 0.6),
-			CFrame.new(x, groundYAt(x, z, false) + 0.15, z),
-			Color3.fromRGB(238, 224, 202),
-			Enum.Material.SmoothPlastic
-		)
-	end
-
-	-- Coastal palms and low shrubs. Kept off the central pier walkway.
+	-- The wider sand carries shells, driftwood, boulders, tucked mats, and
+	-- lanterns. Everything stays off the central pier walkway and clear of
+	-- the expansion farm fronts.
 	local coastRng = Random.new(20261206)
 	for _, point in {
-		{ x = -84, z = -122 },
-		{ x = -62, z = -122 },
-		{ x = -40, z = -122 },
-		{ x = 40, z = -122 },
-		{ x = 62, z = -122 },
-		{ x = 84, z = -122 },
-		{ x = -72, z = -146 },
-		{ x = -48, z = -146 },
-		{ x = 48, z = -146 },
-		{ x = 72, z = -146 },
+		{ x = -82, z = -118 },
+		{ x = -66, z = -136 },
+		{ x = -50, z = -120 },
+		{ x = -34, z = -148 },
+		{ x = -104, z = -142 },
+		{ x = -128, z = -120 },
+		{ x = -152, z = -132 },
+		{ x = -176, z = -146 },
+		{ x = -200, z = -134 },
+		{ x = -218, z = -150 },
+		{ x = 38, z = -118 },
+		{ x = 54, z = -138 },
+		{ x = 70, z = -126 },
+		{ x = 86, z = -148 },
+		{ x = 110, z = -132 },
+		{ x = 134, z = -122 },
+		{ x = 158, z = -144 },
+		{ x = 182, z = -130 },
+		{ x = 206, z = -146 },
+		{ x = 222, z = -126 },
+		{ x = -18, z = -118 },
+		{ x = 18, z = -124 },
+		{ x = -16, z = -160 },
+		{ x = 24, z = -158 },
 	} do
+		buildBeachShell(folder, point.x, point.z, coastRng)
+	end
+
+	for _, point in {
+		{ x = -140, z = -152, yaw = 18, length = 5.0 },
+		{ x = -84, z = -150, yaw = -12, length = 4.2 },
+		{ x = -30, z = -122, yaw = 62, length = 3.6 },
+		{ x = 48, z = -152, yaw = 8, length = 4.4 },
+		{ x = 118, z = -150, yaw = -24, length = 5.0 },
+		{ x = 172, z = -152, yaw = 32, length = 4.0 },
+		{ x = 210, z = -138, yaw = -8, length = 3.6 },
+		{ x = -206, z = -158, yaw = 14, length = 4.2 },
+		{ x = -228, z = -136, yaw = -30, length = 3.8 },
+	} do
+		buildDriftwood(folder, point.x, point.z, point.yaw, point.length)
+	end
+
+	for _, point in {
+		{ x = -116, z = -150, size = 2.4 },
+		{ x = -68, z = -132, size = 1.8 },
+		{ x = -24, z = -156, size = 2.8 },
+		{ x = 64, z = -130, size = 2.1 },
+		{ x = 102, z = -152, size = 2.6 },
+		{ x = 150, z = -136, size = 1.7 },
+		{ x = 196, z = -150, size = 2.3 },
+		{ x = -186, z = -136, size = 2.0 },
+		{ x = 228, z = -152, size = 2.0 },
+	} do
+		buildBeachBoulder(folder, point.x, point.z, point.size, coastRng)
+	end
+
+	buildBeachMat(folder, -132, -150, 12)
+	buildBeachMat(folder, 128, -150, -18)
+	for _, point in {
+		{ x = -124, z = -152 },
+		{ x = 136, z = -152 },
+		{ x = -200, z = -148 },
+		{ x = 200, z = -148 },
+	} do
+		buildBeachLantern(folder, point.x, point.z)
+	end
+
+	-- Coastal palms in two loose rows. The west end steps seaward around the
+	-- south crag, and a clear lane is left in front of each expansion farm.
+	local palmPoints: { { x: number, z: number } } = {
+		{ x = -100, z = -120 },
+		{ x = -128, z = -108 },
+		{ x = -142, z = -128 },
+		{ x = -176, z = -134 },
+		{ x = -204, z = -136 },
+		{ x = -220, z = -148 },
+		{ x = -120, z = -142 },
+		{ x = -148, z = -146 },
+		{ x = -72, z = -140 },
+		{ x = -44, z = -146 },
+		{ x = -28, z = -136 },
+		{ x = 36, z = -120 },
+		{ x = 66, z = -128 },
+		{ x = 100, z = -120 },
+		{ x = 120, z = -120 },
+		{ x = 150, z = -120 },
+		{ x = 174, z = -120 },
+		{ x = 198, z = -118 },
+		{ x = 220, z = -122 },
+		{ x = 48, z = -146 },
+		{ x = 92, z = -140 },
+		{ x = 140, z = -146 },
+		{ x = 188, z = -142 },
+		{ x = 212, z = -148 },
+	}
+	for _, point in palmPoints do
 		local gy = groundYAt(point.x, point.z, false)
 		TreeModels.spawn(folder, Vector3.new(point.x, gy, point.z), coastRng, "palm")
 	end
 
-	for _, point in {
-		{ x = -78, z = -110 },
-		{ x = -55, z = -110 },
-		{ x = 55, z = -110 },
-		{ x = 78, z = -110 },
-		{ x = -30, z = -152 },
-		{ x = 30, z = -152 },
-	} do
+	local scrubPoints: { { x: number, z: number, kind: TreeModels.TreeKind } } = {
+		{ x = -88, z = -108, kind = "bush" },
+		{ x = -92, z = -128, kind = "fern" },
+		{ x = -112, z = -132, kind = "bush" },
+		{ x = -136, z = -126, kind = "fern" },
+		{ x = -164, z = -142, kind = "bush" },
+		{ x = -188, z = -150, kind = "fern" },
+		{ x = -216, z = -152, kind = "bush" },
+		{ x = -72, z = -126, kind = "fern" },
+		{ x = -36, z = -128, kind = "bush" },
+		{ x = -16, z = -152, kind = "fern" },
+		{ x = 12, z = -146, kind = "bush" },
+		{ x = 36, z = -132, kind = "fern" },
+		{ x = 72, z = -134, kind = "bush" },
+		{ x = 96, z = -126, kind = "fern" },
+		{ x = 120, z = -136, kind = "bush" },
+		{ x = 144, z = -128, kind = "fern" },
+		{ x = 168, z = -136, kind = "bush" },
+		{ x = 192, z = -128, kind = "fern" },
+		{ x = 216, z = -132, kind = "bush" },
+		{ x = -108, z = -152, kind = "fern" },
+		{ x = -52, z = -154, kind = "bush" },
+		{ x = 60, z = -154, kind = "fern" },
+		{ x = 108, z = -150, kind = "bush" },
+		{ x = 156, z = -154, kind = "fern" },
+		{ x = 204, z = -154, kind = "bush" },
+	}
+	for _, point in scrubPoints do
 		local gy = groundYAt(point.x, point.z, false)
-		TreeModels.spawnMixed(folder, Vector3.new(point.x, gy, point.z), coastRng, "coast")
+		TreeModels.spawn(folder, Vector3.new(point.x, gy, point.z), coastRng, point.kind)
 	end
 end
 
@@ -1980,9 +2239,25 @@ local function buildTrailLamp(parent: Instance, x: number, z: number)
 end
 
 local function buildTrailLamps(folder: Folder)
-	-- A tidy promenade row along the top of the beach.
-	for _, x in { -84, -60, -36, -12, 12, 36, 60, 84 } do
+	-- A tidy promenade row along the top of the beach. The west end steps
+	-- seaward so the lanterns stay off the south crag, and the middle is left
+	-- open for the pier approach.
+	for x = -120, -24, 24 do
 		buildTrailLamp(folder, x, -112)
+	end
+	for x = 24, 144, 24 do
+		buildTrailLamp(folder, x, -112)
+	end
+	for _, point in {
+		{ x = -144, z = -116 },
+		{ x = -168, z = -132 },
+		{ x = -192, z = -136 },
+		{ x = -216, z = -140 },
+		{ x = 168, z = -112 },
+		{ x = 192, z = -112 },
+		{ x = 216, z = -112 },
+	} do
+		buildTrailLamp(folder, point.x, point.z)
 	end
 
 	-- Paired lanterns down the pier.
@@ -2314,6 +2589,20 @@ local function handleForageRequest(player: Player, nodeId: any)
 		local rarity = if item.Rarity then ` ({item.Rarity})` else ""
 		Net.fireClient(player, Net.Events.Toast, `Found {item.DisplayName}{rarity}.`, "success")
 	end
+
+	local accentHex = if item.Rarity == "Mythic"
+		then "#c989ea"
+		elseif item.Rarity == "Rare" then "#f2c75c"
+		else "#a8d08d"
+	Net.fireClient(
+		player,
+		Net.Events.WorldFeedback,
+		runtime.Anchor.Position + Vector3.new(0, 2.5, 0),
+		"ForagePick",
+		`+{item.DisplayName}`,
+		accentHex
+	)
+	OnboardingService.markStep(player, "explore_the_cove")
 
 	clearVisual(runtime)
 

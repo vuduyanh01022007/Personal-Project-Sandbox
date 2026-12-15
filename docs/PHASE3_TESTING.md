@@ -40,7 +40,7 @@ Press **Play (F5)**. The Output should include:
 - The beach and sea should look smooth (no noisy Sand/Slate ripple texture), with
   a wet-sand strip and a soft foam line at the shoreline.
 - There should be **8 forage nodes** on the mountain and **5** on the coast/pier.
-- Confirm the organized lantern rows: 8 along the beach promenade and 6 on the pier.
+- Confirm the organized lantern rows: 18 along the beach promenade and 6 on the pier.
   At night they glow and the glass turns warm.
 - The zones should be clear of random Phase 1/2 trees.
 
