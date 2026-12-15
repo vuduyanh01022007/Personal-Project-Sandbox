@@ -4,6 +4,8 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -38,12 +40,14 @@ local CANCEL_DISTANCE = FishingConfig.CancelDistance
 local active = false
 local biting = false
 local markerT = 0
-local markerDirection = 1
 local markerSpeed = 0.6
+local markerStartedAt = 0
 local sweetSpotCenter = 0.5
 local sweetSpotSize = 0.25
 local lastCastAt = 0
 local started = false
+
+local shownPrompts: { [ProximityPrompt]: boolean } = {}
 
 local promptButton: TextButton? = nil
 local minigamePanel: Frame? = nil
@@ -52,6 +56,7 @@ local markerFrame: Frame? = nil
 local minigameTitle: TextLabel? = nil
 
 local bobber: BasePart? = nil
+local bobberBand: BasePart? = nil
 local ripple: BasePart? = nil
 local handAttachment: Attachment? = nil
 local bobberAttachment: Attachment? = nil
@@ -273,6 +278,37 @@ local function canCast(): boolean
 	return distance ~= nil and distance <= CAST_DISTANCE
 end
 
+-- GetGuiObjectsAtPosition uses Gui coordinates: strip the top inset first.
+-- (Rays below keep their own coordinate space: mouse is viewport, touch is
+-- screen, and neither strips the inset.)
+local function isGuiButtonAt(position: Vector2): boolean
+	local inset = GuiService:GetGuiInset()
+	for _, object in playerGui:GetGuiObjectsAtPosition(position.X - inset.X, position.Y - inset.Y) do
+		if object:IsA("GuiButton") and object.Visible then
+			return true
+		end
+	end
+	return false
+end
+
+-- E is also the default prompt activation key, so an E cast must not fire
+-- while a ProximityPrompt is on screen near the player.
+local function hasVisiblePrompt(): boolean
+	local found = false
+	local stale: { ProximityPrompt } = {}
+	for prompt in shownPrompts do
+		if prompt.Parent and prompt.Enabled then
+			found = true
+		else
+			table.insert(stale, prompt)
+		end
+	end
+	for _, prompt in stale do
+		shownPrompts[prompt] = nil
+	end
+	return found
+end
+
 local function ensureFishingFolder(): Folder
 	local existing = Workspace:FindFirstChild("SaltpineFishingLocal")
 	if existing and existing:IsA("Folder") then
@@ -287,7 +323,11 @@ local function ensureFishingFolder(): Folder
 	return folder
 end
 
-local function findCastPoint(): Vector3?
+-- Pointer casts aim where the player clicked/tapped; with no pointer (E key,
+-- cast prompt button) the cast goes through the screen centre crosshair.
+-- Mouse positions are viewport coordinates, touch positions are screen
+-- coordinates, hence the two ray constructors.
+local function findCastPoint(pointer: Vector2?, isScreenPoint: boolean?): Vector3?
 	local root = getRoot()
 	if not root then
 		return nil
@@ -310,7 +350,14 @@ local function findCastPoint(): Vector3?
 		table.insert(ignore, localFishing)
 	end
 
-	local ray = camera:ViewportPointToRay(camera.ViewportSize.X * 0.5, camera.ViewportSize.Y * 0.5)
+	local ray: Ray
+	if pointer and isScreenPoint then
+		ray = camera:ScreenPointToRay(pointer.X, pointer.Y)
+	elseif pointer then
+		ray = camera:ViewportPointToRay(pointer.X, pointer.Y)
+	else
+		ray = camera:ViewportPointToRay(camera.ViewportSize.X * 0.5, camera.ViewportSize.Y * 0.5)
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
@@ -337,6 +384,7 @@ local function cleanupBobber()
 		fishingFolder = nil
 	end
 	bobber = nil
+	bobberBand = nil
 	ripple = nil
 	bobberAttachment = nil
 end
@@ -376,6 +424,7 @@ local function createBobber(point: Vector3)
 	band.Material = Enum.Material.SmoothPlastic
 	band.Color = CREAM
 	band.Parent = fishingFolder
+	bobberBand = band
 
 	local ring = Instance.new("Part")
 	ring.Name = "Ripple"
@@ -398,15 +447,31 @@ local function createBobber(point: Vector3)
 	bobAtt.Parent = bob
 	bobberAttachment = bobAtt
 
-	local hand = character:FindFirstChild("RightHand")
-		or character:FindFirstChild("Right Arm")
-		or character:FindFirstChild("HumanoidRootPart")
+	local lineStart: BasePart? = nil
+	local lineOffset = Vector3.zero
+	for _, child in character:GetChildren() do
+		if child:IsA("Tool") then
+			local rodTip = child:FindFirstChild("RodUpper")
+			if rodTip and rodTip:IsA("BasePart") then
+				lineStart = rodTip
+				-- Cylinder long axis is local X; the far tip is half its length.
+				lineOffset = Vector3.new(rodTip.Size.X * 0.5, 0, 0)
+				break
+			end
+		end
+	end
+	if not lineStart then
+		lineStart = character:FindFirstChild("RightHand")
+			or character:FindFirstChild("Right Arm")
+			or character:FindFirstChild("HumanoidRootPart")
+		lineOffset = Vector3.new(0, -0.4, -0.2)
+	end
 	local handAtt: Attachment? = nil
-	if hand and hand:IsA("BasePart") then
+	if lineStart and lineStart:IsA("BasePart") then
 		local createdHand: Attachment = Instance.new("Attachment") :: Attachment
-		createdHand.Name = "SaltpineHandGrip"
-		createdHand.Position = Vector3.new(0, -0.4, -0.2)
-		createdHand.Parent = hand
+		createdHand.Name = "SaltpineLineStart"
+		createdHand.Position = lineOffset
+		createdHand.Parent = lineStart
 		handAtt = createdHand
 		handAttachment = createdHand
 	end
@@ -464,18 +529,14 @@ local function finishCast(message: string?, success: boolean)
 	end
 end
 
-local function updateMarker(deltaTime: number)
+local function updateMarker(_deltaTime: number)
 	if not biting or not markerFrame then
 		return
 	end
-	markerT += markerDirection * deltaTime * markerSpeed
-	if markerT >= 1 then
-		markerT = 1
-		markerDirection = -1
-	elseif markerT <= 0 then
-		markerT = 0
-		markerDirection = 1
-	end
+	-- Same closed-form triangle wave as the server, so the two markers cannot
+	-- drift apart after several bounces.
+	local cycle = ((os.clock() - markerStartedAt) * markerSpeed) % 2
+	markerT = if cycle <= 1 then cycle else 2 - cycle
 	markerFrame.Position = UDim2.fromScale(markerT, -0.18)
 end
 
@@ -489,7 +550,7 @@ function FishingController.reel()
 	Net.fireServer(Net.Events.FishingReelResult)
 end
 
-function FishingController.cast()
+function FishingController.cast(pointer: Vector2?, isScreenPoint: boolean?)
 	local now = os.clock()
 	if now - lastCastAt < 0.35 then
 		return
@@ -497,7 +558,7 @@ function FishingController.cast()
 	if not canCast() then
 		return
 	end
-	local point = findCastPoint()
+	local point = findCastPoint(pointer, isScreenPoint)
 	if not point then
 		UIController.toast("Aim at open water to cast.", "info")
 		return
@@ -521,7 +582,7 @@ local function showMinigame(params: { [string]: any })
 	sweetSpotCenter = math.clamp(center, sweetSpotSize * 0.5, 1 - sweetSpotSize * 0.5)
 	markerSpeed = if typeof(params.MarkerSpeed) == "number" then math.clamp(params.MarkerSpeed, 0.2, 2) else 0.6
 	markerT = 0
-	markerDirection = 1
+	markerStartedAt = os.clock()
 
 	if sweetSpotFrame then
 		sweetSpotFrame.Position = UDim2.fromScale(sweetSpotCenter - sweetSpotSize * 0.5, 0)
@@ -557,12 +618,20 @@ local function animateBite()
 		return
 	end
 	local original = bobber.Position
+	local band = bobberBand
+	local bandOriginal = if band then band.Position else nil
 	local down = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local up = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(bobber, down, { Position = original - Vector3.new(0, 0.38, 0) }):Play()
+	if band and bandOriginal then
+		TweenService:Create(band, down, { Position = bandOriginal - Vector3.new(0, 0.38, 0) }):Play()
+	end
 	task.delay(0.2, function()
 		if bobber then
 			TweenService:Create(bobber, up, { Position = original }):Play()
+		end
+		if bobberBand and bandOriginal then
+			TweenService:Create(bobberBand, up, { Position = bandOriginal }):Play()
 		end
 	end)
 
@@ -582,6 +651,13 @@ function FishingController.start()
 	started = true
 
 	buildGui()
+
+	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
+		shownPrompts[prompt] = true
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		shownPrompts[prompt] = nil
+	end)
 
 	Net.on(Net.Events.FishingBite, function(params: any)
 		if not active or typeof(params) ~= "table" then
@@ -620,16 +696,22 @@ function FishingController.start()
 		if UserInputService:GetFocusedTextBox() then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.E and canCast() then
+		if input.KeyCode == Enum.KeyCode.E and canCast() and not hasVisiblePrompt() then
+			-- E casts through the crosshair; blocked while a prompt is shown
+			-- because E activates that prompt (mouse/touch aims stay available).
 			FishingController.cast()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 and canCast() then
 			local position = UserInputService:GetMouseLocation()
-			for _, object in playerGui:GetGuiObjectsAtPosition(position.X, position.Y) do
-				if object:IsA("GuiButton") and object.Visible then
-					return
-				end
+			if isGuiButtonAt(position) then
+				return
 			end
-			FishingController.cast()
+			FishingController.cast(position, false)
+		elseif input.UserInputType == Enum.UserInputType.Touch and canCast() then
+			local position = Vector2.new(input.Position.X, input.Position.Y)
+			if isGuiButtonAt(position) then
+				return
+			end
+			FishingController.cast(position, true)
 		end
 	end)
 

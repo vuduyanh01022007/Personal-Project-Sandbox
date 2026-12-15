@@ -67,24 +67,15 @@ local function ensureLightingEffects()
 		grade = created
 	end
 
-	local existingAtmosphere = Lighting:FindFirstChild("SaltpineAtmosphere")
-	if existingAtmosphere and existingAtmosphere:IsA("Atmosphere") then
-		atmosphere = existingAtmosphere
-	else
-		if existingAtmosphere then
-			existingAtmosphere:Destroy()
+	-- An Atmosphere object overrides Lighting.FogStart/FogEnd, which are the
+	-- backbone of every weather preset. Remove it so sea mist and storms can
+	-- use real fog again instead of washing the screen out with density.
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") then
+			child:Destroy()
 		end
-		local created = Instance.new("Atmosphere")
-		created.Name = "SaltpineAtmosphere"
-		created.Density = 0.28
-		created.Offset = 0.1
-		created.Color = Color3.fromRGB(199, 210, 214)
-		created.Decay = Color3.fromRGB(106, 112, 125)
-		created.Glare = 0.16
-		created.Haze = 1.4
-		created.Parent = Lighting
-		atmosphere = created
 	end
+	atmosphere = nil
 
 	local terrain = Workspace:FindFirstChildOfClass("Terrain")
 	local existingClouds = if terrain then terrain:FindFirstChild("SaltpineClouds") else nil

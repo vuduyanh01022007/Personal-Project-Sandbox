@@ -21,6 +21,7 @@ local TravelConfig = require(Config:WaitForChild("TravelConfig"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local LandConfig = require(Config:WaitForChild("LandConfig"))
 local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
+local EconomyConfig = require(Config:WaitForChild("EconomyConfig"))
 local PerspectiveController = require(script.Parent.PerspectiveController)
 
 local player = Players.LocalPlayer
@@ -55,11 +56,13 @@ type UiRefs = {
 	comfortValue: TextLabel,
 	buildButton: TextButton,
 	satchelPanel: Frame,
-	slots: Frame,
+	slots: ScrollingFrame,
 	selectedLabel: TextLabel,
 	buildBar: Frame,
-	buildSlots: Frame,
+	buildSlots: ScrollingFrame,
 	buildCapacityLabel: TextLabel,
+	rotateButton: TextButton,
+	pickupButton: TextButton,
 	modal: Frame,
 	shopPanel: Frame,
 	sellPanel: Frame,
@@ -89,7 +92,7 @@ type UiRefs = {
 	landList: ScrollingFrame,
 	merchantPanel: Frame,
 	merchantList: ScrollingFrame,
-	merchantSubtitle: TextLabel,
+	merchantSubtitle: TextLabel?,
 	socialButton: TextButton,
 	menuBadge: Frame,
 	socialPanel: Frame,
@@ -165,6 +168,13 @@ local buildMode = false
 local buildItems: { Types.ItemDef } = {}
 local selectedBuildItemId: string? = nil
 local buildToggleHandler: (() -> ())? = nil
+local buildRotateHandler: (() -> ())? = nil
+local buildPickupHandler: (() -> ())? = nil
+local buildActionRotation = 0
+local buildPickupActiveUi = false
+local responsiveScales: { UIScale } = {}
+local responsiveScaleFactor = 1
+local lastHotbarScrollSelection: string? = nil
 local hideHudMenu: (() -> ())? = nil
 local shelterTab: "Furniture" | "Upgrade" = "Furniture"
 local journalTab: Types.JournalTab = "Mountain"
@@ -255,6 +265,57 @@ local function addHover(button: TextButton, normal: Color3, hover: Color3)
 	end)
 end
 
+-- Responsive scaling is applied per modal panel (see makePanel) rather than to
+-- the whole ScreenGui, so HUD chips, the satchel and touch targets keep their
+-- readable/tappable size on small screens while the 500-620x500-560 panels fit.
+local function addResponsiveScale(guiObject: GuiObject): UIScale
+	for _, child in guiObject:GetChildren() do
+		if child:IsA("UIScale") and child.Name == "ResponsiveScale" then
+			return child
+		end
+	end
+	local scale = Instance.new("UIScale")
+	scale.Name = "ResponsiveScale"
+	scale.Scale = responsiveScaleFactor
+	scale.Parent = guiObject
+	table.insert(responsiveScales, scale)
+	return scale
+end
+
+local function updateResponsiveScale()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local viewport = camera.ViewportSize
+	-- Design box: widest panel (620) and tallest panel (560) plus margins.
+	-- Scale is capped at 1, so desktop (>=684x624) looks exactly as before.
+	local scale = math.min(1, (viewport.X - 24) / 660, (viewport.Y - 24) / 600)
+	scale = math.clamp(scale, 0.5, 1)
+	responsiveScaleFactor = scale
+	for _, responsiveScale in responsiveScales do
+		responsiveScale.Scale = scale
+	end
+end
+
+local function prettyPhaseName(value: string): string
+	return (value:gsub("(%u)(%u%l)", "%1 %2"):gsub("(%l)(%u)", "%1 %2"))
+end
+
+local function boundedTextWidth(text: string, font: Enum.Font, textSize: number, maxWidth: number): number
+	if text == "" then
+		return 0
+	end
+	local natural = TextService:GetTextSize(text, font, textSize, Vector2.new(100000, 1000)).X
+	return math.clamp(math.min(natural, maxWidth), 1, maxWidth)
+end
+
+local function maxOverlayTextWidth(cap: number): number
+	local camera = workspace.CurrentCamera
+	local viewportX = if camera then camera.ViewportSize.X else 1280
+	return math.clamp(viewportX - 96, 180, cap)
+end
+
 local function clearGuiChildren(parent: Instance)
 	for _, child in parent:GetChildren() do
 		if child:IsA("GuiObject") then
@@ -321,6 +382,23 @@ local function getRefs(): UiRefs
 	return current
 end
 
+-- The locked fence is shared world geometry, so ownership is hidden locally
+-- instead of deleting it for every player on the server.
+local function applyClaimedFences()
+	local folder = workspace:FindFirstChild("ExpansionZones")
+	if not folder then
+		return
+	end
+	for _, zoneModel in folder:GetChildren() do
+		if snapshot.UnlockedZones[zoneModel.Name] then
+			local barrier = zoneModel:FindFirstChild("LockedBarrier")
+			if barrier then
+				barrier:Destroy()
+			end
+		end
+	end
+end
+
 local function updateAtmosphereHud()
 	local ui = refs
 	local state = atmosphereState
@@ -332,7 +410,7 @@ local function updateAtmosphereHud()
 	local phase = AtmosphereConfig.phaseAt(clock)
 	local night = AtmosphereConfig.isNightAt(clock)
 	ui.weatherLabel.Text = formatClock(clock)
-	ui.weatherDetail.Text = `{state.WeatherName} · {phase}`
+	ui.weatherDetail.Text = `{prettyPhaseName(state.WeatherName)} · {prettyPhaseName(phase)}`
 	ui.weatherDetail.TextColor3 = if night then Color3.fromRGB(127, 158, 196) else MUTED
 end
 
@@ -379,6 +457,10 @@ local function showToast(message: string, tone: Types.ToastTone?)
 	}
 	local resolvedTone: Types.ToastTone = if tone == "success" or tone == "error" then tone else "info"
 
+	-- Cap toast width to the viewport and wrap instead of running off screen.
+	local maxTextWidth = maxOverlayTextWidth(520)
+	local textWidth = boundedTextWidth(message, Enum.Font.GothamMedium, 14, maxTextWidth)
+
 	local frame = Instance.new("Frame")
 	frame.AutomaticSize = Enum.AutomaticSize.XY
 	frame.BackgroundColor3 = colors[resolvedTone]
@@ -387,14 +469,18 @@ local function showToast(message: string, tone: Types.ToastTone?)
 	frame.Size = UDim2.fromOffset(0, 0)
 	addCorner(frame, 10)
 	addPadding(frame, 14, 8, 14, 8)
+	local frameConstraint = Instance.new("UISizeConstraint")
+	frameConstraint.MaxSize = Vector2.new(textWidth + 28, 10000)
+	frameConstraint.Parent = frame
 
 	local label = Instance.new("TextLabel")
-	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.Font = Enum.Font.GothamMedium
-	label.Size = UDim2.fromOffset(0, 0)
+	label.Size = UDim2.fromOffset(textWidth, 0)
 	label.Text = message
+	label.TextWrapped = true
 	label.TextColor3 = CREAM
 	label.TextSize = 14
 	label.TextTransparency = 1
@@ -441,12 +527,20 @@ local function showDiscoveryBanner(payload: { [string]: any })
 	addStroke(title, rarityColor, 2)
 	addPadding(title, 18, 10, 18, 10)
 
+	local bannerText = `New Discovery: {payload.DisplayName or "Unknown"} ({rarity or "Common"})`
+	local bannerTextWidth = boundedTextWidth(bannerText, Enum.Font.GothamBold, 14, maxOverlayTextWidth(560))
+	local bannerConstraint = Instance.new("UISizeConstraint")
+	bannerConstraint.MaxSize = Vector2.new(bannerTextWidth + 36, 10000)
+	bannerConstraint.Parent = title
+
 	local label = Instance.new("TextLabel")
-	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.Font = Enum.Font.GothamBold
-	label.Text = `New Discovery: {payload.DisplayName or "Unknown"} ({rarity or "Common"})`
+	label.Size = UDim2.fromOffset(bannerTextWidth, 0)
+	label.Text = bannerText
+	label.TextWrapped = true
 	label.TextColor3 = CHARCOAL
 	label.TextSize = 14
 	label.TextTransparency = 1
@@ -665,9 +759,32 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 	return bubble
 end
 
+local function barSlotsContentWidth(count: number): number
+	if count <= 0 then
+		return 360
+	end
+	return count * 70 + (count - 1) * 8
+end
+
+-- Satchel/build slots live in horizontal ScrollingFrames (unscaled, so touch
+-- targets stay full size). Cap their width to the viewport minus margins;
+-- the panels are AutomaticSize.X, so this also caps the panel itself.
+local function updateBarWidths()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local viewportX = if camera then camera.ViewportSize.X else 1280
+	local maxSlotsWidth = math.max(240, viewportX - 64)
+	ui.slots.Size = UDim2.fromOffset(math.min(barSlotsContentWidth(#hotbarItems), maxSlotsWidth), 82)
+	ui.buildSlots.Size = UDim2.fromOffset(math.min(barSlotsContentWidth(#buildItems), maxSlotsWidth), 82)
+end
+
 local function refreshHotbar()
 	local ui = getRefs()
 	ensureSelection()
+	local previousCanvasX = ui.slots.CanvasPosition.X
 
 	for _, child in ui.slots:GetChildren() do
 		if child:IsA("GuiObject") then
@@ -769,6 +886,34 @@ local function refreshHotbar()
 		end
 	end
 
+	updateBarWidths()
+
+	-- Keep the user's scroll place across rebuilds, but reveal the newly
+	-- selected slot when selection changes (e.g. number keys past the edge).
+	local selectionChanged = selectedItemId ~= lastHotbarScrollSelection
+	lastHotbarScrollSelection = selectedItemId
+	local targetCanvasX = previousCanvasX
+	if selectionChanged and selectedItemId then
+		for index, item in hotbarItems do
+			if item.Id == selectedItemId then
+				local left = (index - 1) * 78
+				local right = left + 70
+				local viewWidth = ui.slots.Size.X.Offset
+				if left < previousCanvasX then
+					targetCanvasX = left
+				elseif right > previousCanvasX + viewWidth then
+					targetCanvasX = right - viewWidth
+				end
+				break
+			end
+		end
+	end
+	task.defer(function()
+		if ui.slots.Parent then
+			ui.slots.CanvasPosition = Vector2.new(math.max(0, targetCanvasX), 0)
+		end
+	end)
+
 	local selected = if selectedItemId then ItemsConfig.get(selectedItemId) else nil
 	ui.selectedLabel.Text = if selected then `Selected  ·  {selected.DisplayName}` else "Select an item"
 	syncHeldItem()
@@ -786,6 +931,7 @@ end
 
 local function refreshBuildBar()
 	local ui = getRefs()
+	local previousCanvasX = ui.buildSlots.CanvasPosition.X
 	for _, child in ui.buildSlots:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -882,8 +1028,29 @@ local function refreshBuildBar()
 		end
 	end
 
+	updateBarWidths()
+	task.defer(function()
+		if ui.buildSlots.Parent then
+			ui.buildSlots.CanvasPosition = Vector2.new(math.max(0, previousCanvasX), 0)
+		end
+	end)
+
 	local state = snapshot.Shelter
 	ui.buildCapacityLabel.Text = `Placed: {state.PlacedCount} / {state.MaxFurniture}`
+end
+
+local function refreshBuildActionButtons()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local pickup = buildPickupActiveUi
+	ui.rotateButton.Text = `ROTATE {buildActionRotation * 90}° [R]`
+	ui.rotateButton.BackgroundColor3 = if pickup then SAND else SAGE
+	ui.rotateButton.TextColor3 = if pickup then MUTED else CREAM
+	ui.pickupButton.Text = if pickup then "PLACING [X]" else "PICK UP [X]"
+	ui.pickupButton.BackgroundColor3 = if pickup then BRICK else SAND
+	ui.pickupButton.TextColor3 = if pickup then CREAM else CHARCOAL
 end
 
 local function selectBuildIndex(index: number)
@@ -908,6 +1075,7 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 	addCorner(panel, 20)
 	addStroke(panel, SAND, 2)
 	panel.Parent = parent
+	addResponsiveScale(panel)
 
 	makeLabel(panel, {
 		Size = UDim2.new(1, -100, 0, 30),
@@ -1357,7 +1525,9 @@ local function refreshShelter()
 	if shelterTab == "Furniture" then
 		for index, def in FurnitureConfig.getAll() do
 			local item = ItemsConfig.get(def.ItemId)
-			if item then
+			-- Ferryman exclusives are sold only at the pier; never show a Buy
+			-- button the server will always reject.
+			if item and not (def :: any).MerchantOnly and not item.MerchantOnly then
 				local row = makeRow(ui.shelterList, 88, index)
 				makeIconBubble(row, item, 42, UDim2.fromOffset(12, 18))
 
@@ -1788,7 +1958,8 @@ local function refreshWorkshop()
 				TextColor3 = MUTED,
 			})
 
-			local canAfford = snapshot.Coins >= nextDef.Cost
+			local reserve = EconomyConfig.MinimumCoins
+			local canAfford = snapshot.Coins - nextDef.Cost >= reserve
 			local hasMats = true
 			for itemId, needed in nextDef.Materials do
 				if ownedCount(itemId) < needed then
@@ -1879,7 +2050,7 @@ local function refreshLand()
 				hasMats = false
 			end
 		end
-		local canClaim = snapshot.Coins >= zone.Cost and hasMats
+		local canClaim = snapshot.Coins - zone.Cost >= EconomyConfig.MinimumCoins and hasMats
 		local button = makeButton(row, {
 			Position = UDim2.new(1, -16, 0, 52),
 			AnchorPoint = Vector2.new(1, 0),
@@ -1904,15 +2075,30 @@ local function refreshLand()
 	end
 end
 
-local function refreshMerchant()
-	local ui = getRefs()
-	clearGuiChildren(ui.merchantList)
+-- Only the subtitle changes between full merchant rebuilds, so the 1 Hz tick
+-- can refresh the departure countdown without destroying the buttons.
+local function updateMerchantSubtitle()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local label = ui.merchantSubtitle
+	if not label then
+		return
+	end
 	local docked = merchantState and merchantState.Docked == true
 	local remaining = if merchantState and merchantState.DepartAt and merchantState.DepartAt > 0
 		then math.max(0, merchantState.DepartAt - os.time())
 		else 0
-	ui.merchantSubtitle.Text = if docked then `Departing in {formatGrowth(remaining)} · High demand today` else "The ferry is away. He returns soon."
-	ui.merchantSubtitle.TextColor3 = if docked then SAGE else MUTED
+	label.Text = if docked then `Departing in {formatGrowth(remaining)} · High demand today` else "The ferry is away. He returns soon."
+	label.TextColor3 = if docked then SAGE else MUTED
+end
+
+local function refreshMerchant()
+	local ui = getRefs()
+	clearGuiChildren(ui.merchantList)
+	updateMerchantSubtitle()
+	local docked = merchantState and merchantState.Docked == true
 
 	local rowIndex = 0
 	local tabRow = makeRow(ui.merchantList, 48, rowIndex)
@@ -2043,7 +2229,7 @@ local function refreshMerchant()
 	else
 		local list = if merchantState and merchantState.Rare then merchantState.Rare else {}
 		for _, offer in list do
-			local row = makeRow(ui.merchantList, 80, rowIndex)
+			local row = makeRow(ui.merchantList, 96, rowIndex)
 			rowIndex += 1
 			local item = ItemsConfig.get(offer.ItemId)
 			makeLabel(row, {
@@ -2055,24 +2241,25 @@ local function refreshMerchant()
 				TextColor3 = CHARCOAL,
 			})
 			makeLabel(row, {
-				Size = UDim2.new(1, -210, 0, 36),
+				Size = UDim2.new(1, -210, 0, 28),
 				Position = UDim2.fromOffset(16, 34),
 				Text = if item then item.Description else "Ferryman exclusive",
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
 				TextColor3 = MUTED,
 				TextWrapped = true,
+				TextYAlignment = Enum.TextYAlignment.Top,
 			})
 			makeLabel(row, {
-				Size = UDim2.fromOffset(130, 18),
-				Position = UDim2.fromOffset(16, 58),
+				Size = UDim2.fromOffset(170, 18),
+				Position = UDim2.fromOffset(16, 66),
 				Text = `{offer.Price} Coins · {offer.Remaining}/{offer.StockLimit} left`,
 				Font = Enum.Font.GothamBold,
 				TextSize = 11,
 				TextColor3 = GOLD,
 			})
 			local buy = makeButton(row, {
-				Position = UDim2.new(1, -16, 0, 24),
+				Position = UDim2.new(1, -16, 0, 31),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(84, 34),
 				BackgroundColor3 = if offer.Remaining > 0 then SAGE else SAND,
@@ -2101,6 +2288,7 @@ local function refreshSocial()
 		GuestbookOwnerUserId = player.UserId,
 		GuestbookOwnerName = player.DisplayName,
 		Guestbook = {},
+		BlockedPlayers = {},
 		CanSign = false,
 		IsOwnGuestbook = true,
 	}
@@ -2385,7 +2573,7 @@ local function refreshSocial()
 				if neighbors then
 					for _, neighbor in neighbors do
 						if neighbor.UserId == entry.AuthorUserId then
-							blocked = neighbor.Blocked == true
+							blocked = neighbor.BlockedByMe == true
 							break
 						end
 					end
@@ -2450,10 +2638,65 @@ local function refreshSocial()
 				TextWrapped = true,
 			})
 		end
+
+		local blocked = state.BlockedPlayers or {}
+		local heading = makeRow(ui.socialList, 40, rowIndex)
+		rowIndex += 1
+		makeLabel(heading, {
+			Size = UDim2.new(1, -32, 0, 26),
+			Position = UDim2.fromOffset(16, 8),
+			Text = if #blocked > 0
+				then `BLOCKED PLAYERS ({#blocked})`
+				else "BLOCKED PLAYERS",
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextColor3 = MUTED,
+		})
+		if #blocked == 0 then
+			local empty = makeRow(ui.socialList, 48, rowIndex)
+			rowIndex += 1
+			makeLabel(empty, {
+				Size = UDim2.new(1, -32, 0, 32),
+				Position = UDim2.fromOffset(16, 8),
+				Text = "No one is blocked. Block a guestbook author to stop visits and notes.",
+				Font = Enum.Font.Gotham,
+				TextSize = 11,
+				TextColor3 = MUTED,
+				TextWrapped = true,
+			})
+		else
+			for index = 1, #blocked do
+				local playerInfo = blocked[index]
+				local row = makeRow(ui.socialList, 54, rowIndex)
+				rowIndex += 1
+				makeLabel(row, {
+					Size = UDim2.new(1, -150, 0, 30),
+					Position = UDim2.fromOffset(16, 12),
+					Text = playerInfo.DisplayName,
+					Font = Enum.Font.GothamBold,
+					TextSize = 12,
+					TextColor3 = CHARCOAL,
+				})
+				local unblock = makeButton(row, {
+					Position = UDim2.new(1, -14, 0, 13),
+					AnchorPoint = Vector2.new(1, 0),
+					Size = UDim2.fromOffset(110, 28),
+					BackgroundColor3 = SAND,
+					Text = "UNBLOCK",
+					TextSize = 9,
+					TextColor3 = CHARCOAL,
+					ZIndex = 4,
+				})
+				addCorner(unblock, 7)
+				unblock.Activated:Connect(function()
+					Net.fireServer(Net.Events.GuestbookBlock, playerInfo.UserId)
+				end)
+			end
+		end
 	end
 end
 
-local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
+local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLabel)
 	local panel = Instance.new("Frame")
 	panel.Name = "Satchel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
@@ -2504,31 +2747,41 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
-	local slots = Instance.new("Frame")
+	-- Horizontal ScrollingFrame: updateBarWidths caps its width to the viewport
+	-- and it shrink-wraps content below that, so a few slots look unchanged
+	-- while many slots scroll instead of growing past the screen edges.
+	local slots = Instance.new("ScrollingFrame")
 	slots.Name = "Slots"
-	slots.Size = UDim2.new(0, 0, 0, 82)
-	slots.AutomaticSize = Enum.AutomaticSize.X
+	slots.Size = UDim2.fromOffset(390, 82)
 	slots.BackgroundTransparency = 1
 	slots.BorderSizePixel = 0
 	slots.LayoutOrder = 2
+	slots.CanvasSize = UDim2.new(0, 0, 0, 0)
+	slots.AutomaticCanvasSize = Enum.AutomaticSize.X
+	slots.ScrollingDirection = Enum.ScrollingDirection.X
+	slots.ScrollBarThickness = 6
+	slots.ScrollBarImageColor3 = SAGE
+	slots.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+	slots.Active = true
 	slots.Parent = panel
 
 	local slotLayout = Instance.new("UIListLayout")
 	slotLayout.FillDirection = Enum.FillDirection.Horizontal
 	slotLayout.Padding = UDim.new(0, 8)
 	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	slotLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	slotLayout.Parent = slots
 
 	return panel, slots, selectedLabel
 end
 
-local function buildBuildBar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
+local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLabel, TextButton, TextButton)
 	local panel = Instance.new("Frame")
 	panel.Name = "BuildBar"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 1, -18)
-	panel.Size = UDim2.new(0, 0, 0, 152)
+	panel.Size = UDim2.new(0, 0, 0, 172)
 	panel.AutomaticSize = Enum.AutomaticSize.X
 	panel.BackgroundColor3 = CREAM
 	panel.BackgroundTransparency = 0.04
@@ -2572,33 +2825,102 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, Frame, TextLabel)
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
 
-	local slots = Instance.new("Frame")
+	local slots = Instance.new("ScrollingFrame")
 	slots.Name = "BuildSlots"
-	slots.Size = UDim2.new(0, 0, 0, 82)
-	slots.AutomaticSize = Enum.AutomaticSize.X
+	slots.Size = UDim2.fromOffset(420, 82)
 	slots.BackgroundTransparency = 1
 	slots.BorderSizePixel = 0
 	slots.LayoutOrder = 2
+	slots.CanvasSize = UDim2.new(0, 0, 0, 0)
+	slots.AutomaticCanvasSize = Enum.AutomaticSize.X
+	slots.ScrollingDirection = Enum.ScrollingDirection.X
+	slots.ScrollBarThickness = 6
+	slots.ScrollBarImageColor3 = SAGE
+	slots.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+	slots.Active = true
 	slots.Parent = panel
 
 	local slotLayout = Instance.new("UIListLayout")
 	slotLayout.FillDirection = Enum.FillDirection.Horizontal
 	slotLayout.Padding = UDim.new(0, 8)
 	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	slotLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	slotLayout.Parent = slots
 
-	makeLabel(panel, {
-		Size = UDim2.fromOffset(420, 16),
-		Text = "[R] Rotate  ·  [X] Pick Up  ·  [B] Done",
-		Font = Enum.Font.GothamMedium,
-		TextSize = 10,
-		TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		LayoutOrder = 3,
-	})
+	-- Touch/gamepad affordances mirroring the R/X/B keyboard actions. The
+	-- handlers are registered by BuildController (avoids a require cycle).
+	local actions = Instance.new("Frame")
+	actions.Name = "BuildActions"
+	actions.Size = UDim2.fromOffset(420, 36)
+	actions.BackgroundTransparency = 1
+	actions.BorderSizePixel = 0
+	actions.LayoutOrder = 3
+	actions.Parent = panel
 
-	return panel, slots, capacity
+	local actionLayout = Instance.new("UIListLayout")
+	actionLayout.FillDirection = Enum.FillDirection.Horizontal
+	actionLayout.Padding = UDim.new(0, 8)
+	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	actionLayout.Parent = actions
+
+	local rotateButton = makeButton(actions, {
+		Name = "RotateButton",
+		Size = UDim2.fromOffset(136, 36),
+		LayoutOrder = 1,
+		BackgroundColor3 = SAGE,
+		Text = "ROTATE 0° [R]",
+		TextColor3 = CREAM,
+		TextSize = 11,
+	})
+	addCorner(rotateButton, 10)
+	addHover(rotateButton, SAGE, SAGE_DARK)
+	rotateButton.Activated:Connect(function()
+		local handler = buildRotateHandler
+		if handler then
+			handler()
+		end
+	end)
+
+	local pickupButton = makeButton(actions, {
+		Name = "PickupButton",
+		Size = UDim2.fromOffset(136, 36),
+		LayoutOrder = 2,
+		BackgroundColor3 = SAND,
+		Text = "PICK UP [X]",
+		TextColor3 = CHARCOAL,
+		TextSize = 11,
+	})
+	addCorner(pickupButton, 10)
+	addHover(pickupButton, SAND, Color3.fromRGB(214, 201, 180))
+	pickupButton.Activated:Connect(function()
+		local handler = buildPickupHandler
+		if handler then
+			handler()
+		end
+	end)
+
+	local doneButton = makeButton(actions, {
+		Name = "DoneButton",
+		Size = UDim2.fromOffset(124, 36),
+		LayoutOrder = 3,
+		BackgroundColor3 = SAND,
+		Text = "DONE [B]",
+		TextColor3 = CHARCOAL,
+		TextSize = 11,
+	})
+	addCorner(doneButton, 10)
+	addStroke(doneButton, SAND, 1)
+	doneButton.Activated:Connect(function()
+		local handler = buildToggleHandler
+		if handler then
+			handler()
+		end
+	end)
+
+	return panel, slots, capacity, rotateButton, pickupButton
 end
 
 local function buildHud(screenGui: ScreenGui): (
@@ -2766,6 +3088,7 @@ local function buildHud(screenGui: ScreenGui): (
 		TextSize = 11,
 		Font = Enum.Font.GothamMedium,
 		TextColor3 = MUTED,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
 	local menuPanel = Instance.new("Frame")
@@ -3234,7 +3557,9 @@ local function buildToastContainer(screenGui: ScreenGui): Frame
 	local container = Instance.new("Frame")
 	container.Name = "Toasts"
 	container.AnchorPoint = Vector2.new(0.5, 1)
-	container.Position = UDim2.new(0.5, 0, 1, -158)
+	-- Sit above the fishing cast prompt (bottom -176, height 42, so its top
+	-- edge is 218 from the bottom) instead of overlapping it.
+	container.Position = UDim2.new(0.5, 0, 1, -238)
 	container.Size = UDim2.new(0, 600, 0, 0)
 	container.AutomaticSize = Enum.AutomaticSize.Y
 	container.BackgroundTransparency = 1
@@ -3320,7 +3645,7 @@ local function buildUi(): UiRefs
 	end)
 
 	local satchelPanel, slots, selectedLabel = buildHotbar(screenGui)
-	local buildBar, buildSlots, buildCapacityLabel = buildBuildBar(screenGui)
+	local buildBar, buildSlots, buildCapacityLabel, rotateButton, pickupButton = buildBuildBar(screenGui)
 	local toastContainer = buildToastContainer(screenGui)
 	local nowPlaying, musicDisc, musicTitle, musicArtist = buildNowPlaying(screenGui)
 
@@ -3422,13 +3747,15 @@ local function buildUi(): UiRefs
 		refreshJournal()
 	end)
 
-	local travelPanel, travelList = makePanel(modal, "Fast Travel", "Pick a place and the cove will carry you there.", 380)
-	travelPanel.Size = UDim2.fromOffset(520, 500)
-	travelList.Size = UDim2.new(1, -40, 0, 380)
+	-- Full-height lists: 5 travel cards (5*84 + 4*8 = 452) and 3 workshop rows
+	-- (3*132 + 2*8 = 412) now fit without their last row being cut off.
+	local travelPanel, travelList = makePanel(modal, "Fast Travel", "Pick a place and the cove will carry you there.", 452)
+	travelPanel.Size = UDim2.fromOffset(520, 560)
+	travelList.Size = UDim2.new(1, -40, 0, 452)
 
-	local workshopPanel, workshopList = makePanel(modal, "Workshop", "Upgrade your tools with Coins and rare finds.", 380)
-	workshopPanel.Size = UDim2.fromOffset(560, 500)
-	workshopList.Size = UDim2.new(1, -40, 0, 380)
+	local workshopPanel, workshopList = makePanel(modal, "Workshop", "Upgrade your tools with Coins and rare finds.", 452)
+	workshopPanel.Size = UDim2.fromOffset(560, 560)
+	workshopList.Size = UDim2.new(1, -40, 0, 452)
 
 	local landPanel, landList = makePanel(modal, "Land Deeds", "Claim scenic plots beyond the home farm.", 400)
 	landPanel.Size = UDim2.fromOffset(560, 510)
@@ -3510,6 +3837,8 @@ local function buildUi(): UiRefs
 		buildBar = buildBar,
 		buildSlots = buildSlots,
 		buildCapacityLabel = buildCapacityLabel,
+		rotateButton = rotateButton,
+		pickupButton = pickupButton,
 		modal = modal,
 		shopPanel = shopPanel,
 		sellPanel = sellPanel,
@@ -3586,6 +3915,7 @@ local function applySnapshot(nextSnapshot: Types.ClientSnapshot, animateCoins: b
 	}
 	toolsState = { Tiers = snapshot.Tools }
 	zonesState = { Unlocked = snapshot.UnlockedZones }
+	applyClaimedFences()
 	ensureSelection()
 	setCoins(snapshot.Coins, animateCoins)
 	refreshHotbar()
@@ -3621,6 +3951,18 @@ function UIController.start()
 	end)
 
 	refs = buildUi()
+	updateResponsiveScale()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			updateResponsiveScale()
+			updateBarWidths()
+			local ui = refs
+			if ui then
+				resizeNowPlaying(ui, camera.ViewportSize.X)
+			end
+		end)
+	end
 	refreshHotbar()
 	refreshShop()
 	refreshSell()
@@ -3776,6 +4118,7 @@ function UIController.start()
 		end
 		zonesState = payload
 		snapshot.UnlockedZones = payload.Unlocked or snapshot.UnlockedZones
+		applyClaimedFences()
 		if modalOpen and getRefs().landPanel.Visible then
 			refreshLand()
 		end
@@ -3998,7 +4341,7 @@ function UIController.start()
 			if refs then
 				updateAtmosphereHud()
 				if merchantState and merchantState.Docked and modalOpen and getRefs().merchantPanel.Visible then
-					refreshMerchant()
+					updateMerchantSubtitle()
 				end
 			end
 		end
@@ -4092,6 +4435,24 @@ function UIController.setBuildToggleHandler(handler: () -> ())
 	buildToggleHandler = handler
 end
 
+function UIController.setBuildRotateHandler(handler: () -> ())
+	buildRotateHandler = handler
+end
+
+function UIController.setBuildPickupHandler(handler: () -> ())
+	buildPickupHandler = handler
+end
+
+function UIController.setBuildRotation(rotationSteps: number)
+	buildActionRotation = ((math.floor(rotationSteps) % 4) + 4) % 4
+	refreshBuildActionButtons()
+end
+
+function UIController.setBuildPickupActive(isPickup: boolean)
+	buildPickupActiveUi = isPickup
+	refreshBuildActionButtons()
+end
+
 function UIController.setBuildMode(active: boolean)
 	local ui = getRefs()
 	buildMode = active
@@ -4099,7 +4460,10 @@ function UIController.setBuildMode(active: boolean)
 	ui.buildBar.Visible = active
 	ui.buildButton.Text = if active then "DONE [B]" else "BUILD [B]"
 	ui.buildButton.BackgroundColor3 = if active then SAGE_DARK else SAGE
-	ui.toasts.Position = if active then UDim2.new(0.5, 0, 1, -196) else UDim2.new(0.5, 0, 1, -158)
+	-- Build bar top edge is 190 from the bottom; toasts sit just above it.
+	-- Outside build mode they sit above the fishing cast prompt (top 218).
+	ui.toasts.Position = if active then UDim2.new(0.5, 0, 1, -202) else UDim2.new(0.5, 0, 1, -238)
+	refreshBuildActionButtons()
 
 	if active then
 		refreshBuildBar()

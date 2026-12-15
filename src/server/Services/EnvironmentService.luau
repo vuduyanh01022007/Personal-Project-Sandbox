@@ -391,7 +391,7 @@ local function buildHangingLamp(
 		BARK_DARK,
 		Enum.Material.Wood
 	)
-	makePart(model, "LampChain", Vector3.new(0.07, 0.7, 0.07), base * CFrame.new(0, 6.6, -2.1), Color3.fromRGB(96, 86, 70), Enum.Material.Metal)
+	makePart(model, "LampChain", Vector3.new(0.07, 1.1, 0.07), base * CFrame.new(0, 6.8, -2.1), Color3.fromRGB(96, 86, 70), Enum.Material.Metal)
 	makePart(model, "LampRoof", Vector3.new(1.6, 0.22, 1.6), base * CFrame.new(0, 6.15, -2.1), Color3.fromRGB(72, 68, 60), Enum.Material.Metal)
 	makePart(model, "LampBottom", Vector3.new(1.25, 0.16, 1.25), base * CFrame.new(0, 5.05, -2.1), Color3.fromRGB(72, 68, 60), Enum.Material.Metal)
 

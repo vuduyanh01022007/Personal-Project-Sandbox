@@ -1580,7 +1580,8 @@ end
 
 local function buildReferenceCliff(folder: Folder)
 	local baseY = groundYAt(-150, 20, true)
-	Workspace.Terrain:Clear()
+	-- Do not clear Workspace.Terrain: the homestead is a saved place and any
+	-- hand-painted terrain should survive a Play session.
 
 	local stoneRng = Random.new(20261210)
 	local tiers: { TierInfo } = {}

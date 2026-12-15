@@ -151,7 +151,7 @@ local function markerHitNoClientTrust(
 	size: number
 ): boolean
 	local half = math.max(0, size) * 0.5
-	local lookback = 0.3
+	local lookback = 0.42
 	local step = 0.02
 	local from = math.max(0, elapsed - lookback)
 	local t = from
@@ -188,9 +188,11 @@ end
 local function cast(player: Player, target: any)
 	local session = getSession(player)
 	if session.State ~= "Idle" then
+		Net.fireClient(player, Net.Events.FishingCancelled, { Message = "" })
 		return
 	end
 	if not DataService.getData(player) then
+		Net.fireClient(player, Net.Events.FishingCancelled, { Message = "" })
 		return
 	end
 	if not hasFishingRod(player) then
@@ -209,6 +211,7 @@ local function cast(player: Player, target: any)
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	if not root or not root:IsA("BasePart") then
+		Net.fireClient(player, Net.Events.FishingCancelled, { Message = "" })
 		return
 	end
 
@@ -309,7 +312,11 @@ local function reelResult(player: Player, _success: any)
 		return
 	end
 
-	local elapsed = os.clock() - session.BiteStartedAt
+	-- The client starts its marker when the bite arrives, one network hop after
+	-- this server timestamp. Remove that hop so a correct press stays correct
+	-- on a high-latency connection.
+	local halfTrip = math.clamp(player:GetNetworkPing() * 0.5, 0, 0.6)
+	local elapsed = math.max(0, os.clock() - session.BiteStartedAt - halfTrip)
 	if elapsed < FishingConfig.MinReelSeconds or elapsed > FishingConfig.MaxReelSeconds then
 		cancelSession(player, true, "The moment passed — the fish slipped away.")
 		return

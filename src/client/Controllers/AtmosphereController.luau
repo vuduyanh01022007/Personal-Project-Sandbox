@@ -63,21 +63,15 @@ local function ensureEffects()
 		colorCorrection = correction
 	end
 
-	local existingAtmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-	if existingAtmosphere then
-		atmosphere = existingAtmosphere
-	else
-		local created = Instance.new("Atmosphere")
-		created.Name = "SaltpineAtmosphere"
-		created.Density = 0.3
-		created.Offset = 0
-		created.Color = Color3.fromRGB(199, 199, 199)
-		created.Decay = Color3.fromRGB(106, 112, 125)
-		created.Glare = 0.1
-		created.Haze = 1.5
-		created.Parent = Lighting
-		atmosphere = created
+	-- Legacy fog and Atmosphere are mutually exclusive: any Atmosphere object
+	-- makes Lighting.FogStart/FogEnd inert. The weather presets are tuned for
+	-- fog, so keep the view free of Atmosphere objects.
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") then
+			child:Destroy()
+		end
 	end
+	atmosphere = nil
 
 	local terrain = Workspace:FindFirstChildOfClass("Terrain")
 	local existingClouds = if terrain then terrain:FindFirstChild("SaltpineClouds") else nil
@@ -265,12 +259,30 @@ end
 local function updateRain(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
 	local active = math.clamp(math.floor(weather.RainParticlesPerSecond / 5), 0, RAIN_DROP_COUNT)
 	local cameraPosition = camera.CFrame.Position
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = {}
+	if rainFolder then
+		table.insert(ignore, rainFolder)
+	end
+	params.FilterDescendantsInstances = ignore
+
+	-- One overhead ray from the camera tells us whether the player is under a
+	-- roof. Indoors the streaks fade right out instead of falling through tents
+	-- and cottages.
+	local sheltered = false
+	if active > 0 then
+		local hit = Workspace:Raycast(cameraPosition, Vector3.new(0, 45, 0), params)
+		sheltered = hit ~= nil
+	end
+	local targetAlpha = if active <= 0 then 1 else if sheltered then 1 else 0.32
+
 	for index, drop in rainDrops do
 		local data = rainDropData[index]
 		if index > active then
 			drop.Transparency = 1
 		else
-			drop.Transparency = 0.32
+			drop.Transparency = targetAlpha
 			data.y -= data.speed * dt
 			data.x += dt * 7
 			if data.y < -27 then

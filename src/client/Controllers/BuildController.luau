@@ -3,6 +3,8 @@
 -- previews, validates locally, and sends placement/pickup intents.
 
 local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -113,10 +115,15 @@ local function padOrigin(pad: BasePart): CFrame
 	return pad.CFrame * CFrame.new(0, pad.Size.Y / 2 + 0.02, 0)
 end
 
-local function getMouseRay(pointer: Vector2?): Ray?
+-- Mouse locations are viewport coordinates; TouchTap positions are screen
+-- coordinates (including the GuiInset), so touches need ScreenPointToRay.
+local function getMouseRay(pointer: Vector2?, isScreenPoint: boolean?): Ray?
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return nil
+	end
+	if pointer and isScreenPoint then
+		return camera:ScreenPointToRay(pointer.X, pointer.Y)
 	end
 	local position = pointer or UserInputService:GetMouseLocation()
 	return camera:ViewportPointToRay(position.X, position.Y)
@@ -283,7 +290,7 @@ local function hideGhost()
 	lastPlacement = nil
 end
 
-local function updatePlacementGhost(pointer: Vector2?)
+local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 	if not active or pickupMode then
 		hideGhost()
 		return
@@ -308,7 +315,7 @@ local function updatePlacementGhost(pointer: Vector2?)
 		return
 	end
 
-	local ray = getMouseRay(pointer)
+	local ray = getMouseRay(pointer, isScreenPoint)
 	if not ray then
 		hideGhost()
 		return
@@ -349,7 +356,7 @@ local function updatePlacementGhost(pointer: Vector2?)
 	}
 end
 
-local function updateHighlight()
+local function updateHighlight(pointer: Vector2?, isScreenPoint: boolean?)
 	if not active or not pickupMode then
 		clearHighlight()
 		return
@@ -361,7 +368,7 @@ local function updateHighlight()
 		return
 	end
 
-	local ray = getMouseRay(nil)
+	local ray = getMouseRay(pointer, isScreenPoint)
 	if not ray then
 		clearHighlight()
 		return
@@ -423,7 +430,10 @@ local function handleClick(pointer: Vector2?)
 	end
 
 	local position = pointer or UserInputService:GetMouseLocation()
-	for _, object in playerGui:GetGuiObjectsAtPosition(position.X, position.Y) do
+	-- GetGuiObjectsAtPosition uses Gui coordinates, so strip the top inset
+	-- (rays above intentionally keep viewport/screen coordinates instead).
+	local inset = GuiService:GetGuiInset()
+	for _, object in playerGui:GetGuiObjectsAtPosition(position.X - inset.X, position.Y - inset.Y) do
 		if object:IsA("GuiButton") and object.Visible then
 			return
 		end
@@ -449,12 +459,44 @@ end
 local function togglePickupMode()
 	pickupMode = not pickupMode
 	clearHighlight()
+	UIController.setBuildPickupActive(pickupMode)
 	if pickupMode then
 		hideGhost()
 		toast("Pickup mode — click furniture to return it.", "info")
 	else
 		toast("Placement mode.", "info")
 		updatePlacementGhost(nil)
+	end
+end
+
+local function rotateGhost()
+	if not active or pickupMode then
+		return
+	end
+	rotationSteps = (rotationSteps + 1) % 4
+	UIController.setBuildRotation(rotationSteps)
+	updatePlacementGhost(nil)
+end
+
+-- Clean actions for the Build bar buttons and gamepad bindings. Keyboard
+-- R/X route through these same functions.
+function BuildController.rotate()
+	rotateGhost()
+end
+
+function BuildController.togglePickup()
+	if active then
+		togglePickupMode()
+	end
+end
+
+function BuildController.pickup()
+	BuildController.togglePickup()
+end
+
+function BuildController.setPickupMode(enabled: boolean)
+	if active and pickupMode ~= enabled then
+		togglePickupMode()
 	end
 end
 
@@ -491,6 +533,7 @@ local function exitBuildMode()
 	currentPad = nil
 	gridCellsX = 0
 	gridCellsZ = 0
+	UIController.setBuildPickupActive(false)
 	UIController.setBuildMode(false)
 	toast("Build Mode closed.", "info")
 end
@@ -512,6 +555,8 @@ local function enterBuildMode()
 	canPlace = false
 	lastPlacement = nil
 	UIController.setBuildMode(true)
+	UIController.setBuildRotation(rotationSteps)
+	UIController.setBuildPickupActive(pickupMode)
 
 	if not refreshZone() then
 		active = false
@@ -570,10 +615,7 @@ local function onInputBegan(input: InputObject, gameProcessed: boolean)
 	end
 
 	if input.KeyCode == Enum.KeyCode.R then
-		if not pickupMode then
-			rotationSteps = (rotationSteps + 1) % 4
-			updatePlacementGhost(nil)
-		end
+		rotateGhost()
 	elseif input.KeyCode == Enum.KeyCode.X then
 		togglePickupMode()
 	elseif input.KeyCode == Enum.KeyCode.Escape then
@@ -588,7 +630,16 @@ local function onTouchTap(positions: { Vector2 })
 		return
 	end
 	local pointer = positions[1]
-	updatePlacementGhost(pointer)
+	if not pointer then
+		return
+	end
+	-- TouchTap positions are screen coordinates: ScreenPointToRay, not the
+	-- viewport-coordinate ray used for the mouse.
+	if pickupMode then
+		updateHighlight(pointer, true)
+	else
+		updatePlacementGhost(pointer, true)
+	end
 	handleClick(pointer)
 end
 
@@ -601,6 +652,26 @@ function BuildController.start()
 	clearFolder(ensureFolder("SaltpineBuildGhost"))
 	clearFolder(ensureFolder("SaltpineBuildGrid"))
 	UIController.setBuildToggleHandler(toggleBuildMode)
+	UIController.setBuildRotateHandler(function()
+		BuildController.rotate()
+	end)
+	UIController.setBuildPickupHandler(function()
+		BuildController.togglePickup()
+	end)
+	ContextActionService:BindAction("SaltpineBuildRotate", function(_name: string, inputState: Enum.UserInputState)
+		if inputState ~= Enum.UserInputState.Begin or not active or UIController.isModalOpen() then
+			return Enum.ContextActionResult.Pass
+		end
+		rotateGhost()
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.ButtonR1)
+	ContextActionService:BindAction("SaltpineBuildPickup", function(_name: string, inputState: Enum.UserInputState)
+		if inputState ~= Enum.UserInputState.Begin or not active or UIController.isModalOpen() then
+			return Enum.ContextActionResult.Pass
+		end
+		togglePickupMode()
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.ButtonY)
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.TouchTap:Connect(onTouchTap)
 end

@@ -190,7 +190,7 @@ local function buildChair(model: Model, base: CFrame, _def: Types.FurnitureDef)
 	seat.CFrame = base * CFrame.new(0, 1.0, 0)
 	seat.Anchored = true
 	seat.CanCollide = true
-	seat.CanTouch = false
+	seat.CanTouch = true
 	seat.CanQuery = true
 	seat.Material = Enum.Material.Fabric
 	seat.Color = SAGE
@@ -419,8 +419,9 @@ end
 
 local function buildKoiPond(model: Model, base: CFrame, _def: Types.FurnitureDef)
 	makeRoot(model, base)
-	makePart(model, "PondRim", Vector3.new(8.4, 0.9, 8.4), base * CFrame.new(0, 0.45, 0), Color3.fromRGB(138, 134, 124), Enum.Material.Rock)
-	local water = makePart(model, "PondWater", Vector3.new(7.2, 0.4, 7.2), base * CFrame.new(0, 0.8, 0), Color3.fromRGB(88, 152, 158), Enum.Material.Glass)
+	-- Sized to fit a 2x2 cell footprint after the shared 1.35 visual scale.
+	makePart(model, "PondRim", Vector3.new(6.0, 0.9, 6.0), base * CFrame.new(0, 0.45, 0), Color3.fromRGB(138, 134, 124), Enum.Material.Rock)
+	local water = makePart(model, "PondWater", Vector3.new(5.2, 0.4, 5.2), base * CFrame.new(0, 0.8, 0), Color3.fromRGB(88, 152, 158), Enum.Material.Glass)
 	water.Transparency = 0.25
 	for index = 1, 3 do
 		local angle = (index / 3) * math.pi * 2
@@ -428,13 +429,13 @@ local function buildKoiPond(model: Model, base: CFrame, _def: Types.FurnitureDef
 			model,
 			"LilyPad",
 			Vector3.new(1.4, 0.08, 1.4),
-			base * CFrame.new(math.cos(angle) * 2.1, 1.02, math.sin(angle) * 2.1),
+			base * CFrame.new(math.cos(angle) * 1.45, 1.02, math.sin(angle) * 1.45),
 			Color3.fromRGB(96, 142, 90),
 			Enum.Material.LeafyGrass
 		)
 	end
-	makePart(model, "KoiOrange", Vector3.new(0.9, 0.18, 0.32), base * CFrame.new(1.1, 1.0, 0.8) * CFrame.Angles(0, math.rad(25), 0), Color3.fromRGB(236, 140, 82), Enum.Material.SmoothPlastic)
-	makePart(model, "KoiWhite", Vector3.new(0.8, 0.16, 0.3), base * CFrame.new(-1.4, 1.0, -1.1) * CFrame.Angles(0, math.rad(-40), 0), Color3.fromRGB(244, 240, 228), Enum.Material.SmoothPlastic)
+	makePart(model, "KoiOrange", Vector3.new(0.9, 0.18, 0.32), base * CFrame.new(0.8, 1.0, 0.6) * CFrame.Angles(0, math.rad(25), 0), Color3.fromRGB(236, 140, 82), Enum.Material.SmoothPlastic)
+	makePart(model, "KoiWhite", Vector3.new(0.8, 0.16, 0.3), base * CFrame.new(-1.0, 1.0, -0.8) * CFrame.Angles(0, math.rad(-40), 0), Color3.fromRGB(244, 240, 228), Enum.Material.SmoothPlastic)
 end
 
 function FurnitureModels.build(itemId: string): Model?

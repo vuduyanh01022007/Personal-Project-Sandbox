@@ -3,6 +3,7 @@
 -- materials. The server owns ownership, barriers, and plot registration so a
 -- client can never farm a zone it has not claimed.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -105,14 +106,81 @@ local function spawnPlots(zone: Types.LandZoneDef)
 	end
 end
 
+-- The baseplate top is not guaranteed to be Y=0: the project file places it at
+-- 0 while Studio can report 1. Every platform Y is measured instead of assumed,
+-- because zone.Center only says where the plots go, not where the ground is.
+local function groundYAt(x: number, z: number): number
+	local ignore: { Instance } = {}
+	for _, name in { ZONE_FOLDER_NAME, "SaltpineScenery", "SaltpineTrails" } do
+		local folder = Workspace:FindFirstChild(name)
+		if folder then
+			table.insert(ignore, folder)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignore, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	local result = Workspace:Raycast(Vector3.new(x, 500, z), Vector3.new(0, -1000, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return 0
+end
+
+-- Lowest ground under a footprint, so a solid slab can never leave a floating
+-- corner over uneven terrain.
+local function groundYUnder(x: number, z: number, halfX: number, halfZ: number): number
+	local lowest = groundYAt(x, z)
+	for _, offset in {
+		Vector3.new(-halfX, 0, -halfZ),
+		Vector3.new(halfX, 0, -halfZ),
+		Vector3.new(-halfX, 0, halfZ),
+		Vector3.new(halfX, 0, halfZ),
+	} do
+		lowest = math.min(lowest, groundYAt(x + offset.X, z + offset.Z))
+	end
+	return lowest
+end
+
+-- Keeps a piece's designed top while carrying its bottom down to real ground.
+local function makeGroundedPart(
+	parent: Instance,
+	name: string,
+	width: number,
+	depth: number,
+	topY: number,
+	x: number,
+	z: number,
+	color: Color3,
+	material: Enum.Material,
+	yaw: number?
+)
+	local groundY = groundYAt(x, z)
+	local bottomY = math.min(groundY, topY - 0.1)
+	local cframe = CFrame.new(x, (topY + bottomY) * 0.5, z)
+	if yaw then
+		cframe *= CFrame.Angles(0, yaw, 0)
+	end
+	makePart(parent, name, Vector3.new(width, topY - bottomY, depth), cframe, color, material)
+end
+
 local function buildCliffsidePlatform(model: Model, zone: Types.LandZoneDef)
-	local baseY = 1
-	local topY = zone.Center.Y - 0.5
+	local centerX, centerZ = zone.Center.X, zone.Center.Z
+	local groundY = groundYUnder(centerX, centerZ, 19, 16)
+	-- The walking surface stays where the expansion plots expect it (plot
+	-- centres come from zone.Center), but it never sinks below the ground.
+	local topY = math.max(zone.Center.Y - 0.5, groundY + 0.5)
+	local baseBottom = math.min(groundY, topY - 0.4)
 	makePart(
 		model,
 		"TerraceBase",
-		Vector3.new(38, topY - baseY, 32),
-		CFrame.new(zone.Center.X, baseY + (topY - baseY) / 2, zone.Center.Z),
+		Vector3.new(38, topY - baseBottom, 32),
+		CFrame.new(centerX, (topY + baseBottom) * 0.5, centerZ),
 		STONE,
 		Enum.Material.Cobblestone
 	)
@@ -120,7 +188,7 @@ local function buildCliffsidePlatform(model: Model, zone: Types.LandZoneDef)
 		model,
 		"TerraceGrass",
 		Vector3.new(38.4, 0.6, 32.4),
-		CFrame.new(zone.Center.X, topY - 0.3, zone.Center.Z),
+		CFrame.new(centerX, topY - 0.3, centerZ),
 		GRASS,
 		Enum.Material.Grass
 	)
@@ -130,24 +198,34 @@ local function buildCliffsidePlatform(model: Model, zone: Types.LandZoneDef)
 		Vector3.new(-15.9, 0, 12.9),
 		Vector3.new(15.9, 0, 12.9),
 	} do
-		makePart(
+		-- Corner boulders keep their visible tops but are carried to ground so
+		-- no corner hangs in the air.
+		makeGroundedPart(
 			model,
 			"RimStone",
-			Vector3.new(4.2, 2.4, 4.2),
-			CFrame.new(zone.Center.X + offset.X, topY + 0.4, zone.Center.Z + offset.Z) * CFrame.Angles(0, math.rad(offset.X + offset.Z), 0),
+			4.2,
+			4.2,
+			topY + 1.6,
+			centerX + offset.X,
+			centerZ + offset.Z,
 			Color3.fromRGB(112, 112, 106),
-			Enum.Material.Rock
+			Enum.Material.Rock,
+			math.rad(offset.X + offset.Z)
 		)
 	end
 
-	-- Four broad stone steps so the terrace can be walked up comfortably.
+	-- Four broad stone steps so the terrace can be walked up comfortably. Each
+	-- step is a solid block from the ground, not a slab in the air.
 	for step = 1, 4 do
-		local stepY = baseY + (topY - baseY) * (step / 4)
-		makePart(
+		local stepTop = groundY + (topY - groundY) * (step / 4)
+		makeGroundedPart(
 			model,
 			"TerraceStep",
-			Vector3.new(6.5, 1.2, 2.6),
-			CFrame.new(zone.Center.X - 21.5, stepY, zone.Center.Z - 6 + step * 2.6),
+			6.5,
+			2.6,
+			stepTop,
+			centerX - 21.5,
+			centerZ - 6 + step * 2.6,
 			STONE,
 			Enum.Material.Cobblestone
 		)
@@ -157,44 +235,36 @@ end
 local function buildCoastalPatch(model: Model, zone: Types.LandZoneDef)
 	local width = 44
 	local depth = 28
+	local centerX, centerZ = zone.Center.X, zone.Center.Z
 	local topY = zone.Center.Y - 0.5
+	local groundY = groundYUnder(centerX, centerZ, width * 0.5, depth * 0.5)
+	local soilBottom = math.min(groundY, topY - 0.1)
 	makePart(
 		model,
 		"OrchardSoil",
-		Vector3.new(width, 0.5, depth),
-		CFrame.new(zone.Center.X, 1.05, zone.Center.Z),
+		Vector3.new(width, topY - soilBottom, depth),
+		CFrame.new(centerX, (topY + soilBottom) * 0.5, centerZ),
 		Color3.fromRGB(105, 128, 74),
 		Enum.Material.Grass
 	)
 	-- Low slate curb. After the zone is claimed the rope fence is removed, and
 	-- without this the grass bed reads as part of the baseplate.
 	for _, z in { -depth / 2, depth / 2 } do
-		makePart(
-			model,
-			"OrchardRim",
-			Vector3.new(width + 0.6, 0.5, 0.6),
-			CFrame.new(zone.Center.X, topY + 0.1, zone.Center.Z + z),
-			STONE,
-			Enum.Material.Slate
-		)
+		makeGroundedPart(model, "OrchardRim", width + 0.6, 0.6, topY + 0.35, centerX, centerZ + z, STONE, Enum.Material.Slate)
 	end
 	for _, x in { -width / 2, width / 2 } do
-		makePart(
-			model,
-			"OrchardRim",
-			Vector3.new(0.6, 0.5, depth),
-			CFrame.new(zone.Center.X + x, topY + 0.1, zone.Center.Z),
-			STONE,
-			Enum.Material.Slate
-		)
+		makeGroundedPart(model, "OrchardRim", 0.6, depth, topY + 0.35, centerX + x, centerZ, STONE, Enum.Material.Slate)
 	end
 	for index = 1, 4 do
-		local x = zone.Center.X - 16.5 + (index - 1) * 11
-		makePart(
+		local x = centerX - 16.5 + (index - 1) * 11
+		makeGroundedPart(
 			model,
 			"OrchardStone",
-			Vector3.new(2.2, 1.1, 2.2),
-			CFrame.new(x, 1.5, zone.Center.Z - 12),
+			2.2,
+			2.2,
+			topY + 0.75,
+			x,
+			centerZ - 12,
 			Color3.fromRGB(146, 142, 132),
 			Enum.Material.Rock
 		)
@@ -357,7 +427,7 @@ local function unlock(player: Player, rawZoneId: any)
 		Net.fireClient(player, Net.Events.Toast, "You already own this land.", "info")
 		return
 	end
-	if not Proximity.isNear(player, zone.Center, 24) then
+	if not Proximity.isNear(player, zone.SignPosition, 16) then
 		Net.fireClient(player, Net.Events.Toast, "Walk up to the deed sign to claim this land.", "info")
 		return
 	end
@@ -404,6 +474,13 @@ function LandService.init()
 		return
 	end
 	initialised = true
+
+	-- A place saved during Play can contain duplicate fences, signs, and
+	-- prompts. Rebuild the whole folder once on server start.
+	local stale = Workspace:FindFirstChild(ZONE_FOLDER_NAME)
+	if stale then
+		stale:Destroy()
+	end
 
 	for _, zone in LandConfig.Zones do
 		buildZone(zone)

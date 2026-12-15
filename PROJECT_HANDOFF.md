@@ -8,6 +8,14 @@
 **Status:** Phases 1-5 are implemented, typecheck clean, and build clean. The latest Studio play-test passes with no script errors. Two-player social visits still need a live-server pass.
 **Clean test build:** rebuild with `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`.
 
+### Third bug report fixes
+
+- Economy/save integrity: NaN/infinity guards in `MerchantService`, `InventoryService`, and `EconomyService`; `DataService` no longer steals active session locks, retries loads, releases locks on early leave, and skips autosave while leaving.
+- Shelter/farm/land: spaced shelter rows and filtered shelter ground raycasts; seats touchable; Brass watering radius 13; deed checks use the sign position; claimed fences hide per client; waiting crops auto-restore when a plot frees; rain keeps the owner's can tier; Serenity refreshes MatureAt; furniture hides Ferryman-only goods.
+- Social/fishing: accurate block/unblock state with a Blocked Players list; privacy changes end disallowed visits; walking home ends visits; neighbour guestbook stands open that book; latency-tolerant and synchronized fishing marker; cast always replies; pointer casts; GUI-inset and touch-ray fixes.
+- UI/mobile: responsive panel scaling, scrolling satchel, touch/gamepad rotate and pickup buttons, larger travel/workshop panels, stable Ferryman countdown, fixed rare-row overlap, readable weather phase labels, wrapped/non-overlapping toasts.
+- World visuals: removed Atmosphere so Lighting fog works, rain hides under roofs, resized koi pond, connected lamp chains, solid house gables, smooth palm trunks, proper stretched canopies, corrected held-tool grips and orchid bloom, grounded expansion platforms and spawn pad, removed Terrain:Clear and duplicate ExpansionZones.
+
 ### Expanded valley layout
 
 - Added `shared/Config/WorldLayout.luau` as the single source of truth for the

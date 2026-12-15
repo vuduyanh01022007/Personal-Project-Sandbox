@@ -357,7 +357,11 @@ local function sellOne(player: Player, itemId: any, quantity: any)
 		Net.fireClient(player, Net.Events.Toast, "The Ferryman is not buying that today.", "error")
 		return
 	end
-	local desired = typeof(quantity) == "number" and math.floor(quantity) or 1
+	if typeof(quantity) ~= "number" or quantity ~= quantity or quantity == math.huge or quantity <= 0 then
+		Net.fireClient(player, Net.Events.Toast, "Choose a valid quantity.", "error")
+		return
+	end
+	local desired = math.floor(quantity)
 	local owned = InventoryService.count(player, itemId)
 	if owned <= 0 then
 		Net.fireClient(player, Net.Events.Toast, "You have none to sell.", "error")

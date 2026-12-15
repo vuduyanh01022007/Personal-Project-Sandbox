@@ -101,7 +101,14 @@ local function addSphere(
 	material: Enum.Material,
 	canCollide: boolean?
 ): Part
-	return addPart(parent, name, size, cframe, color, material, Enum.PartType.Ball, canCollide)
+	-- A Ball part is always uniform, so a flattened canopy renders smaller with
+	-- gaps. A Sphere SpecialMesh on a Block keeps the designed non-uniform size.
+	local part = addPart(parent, name, size, cframe, color, material, nil, canCollide)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.Name = "StretchSphere"
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+	return part
 end
 
 local function addTrunk(
@@ -293,11 +300,21 @@ local function buildPalm(parent: Instance, base: Vector3, rng: Random)
 				segmentHeight,
 				leanZ * segmentHeight * (0.2 + index * 0.12)
 			)
+		local delta = nextPoint - current
+		local midpoint = current + delta * 0.5
+		-- Cylinders run along local X, so look down the segment first and yaw
+		-- X onto that direction. Each segment then follows the lean instead of
+		-- stacking as vertical steps. A perfectly vertical segment would make
+		-- lookAt degenerate, so keep the old upright orientation for it.
+		local flat = Vector3.new(delta.X, 0, delta.Z)
+		local segmentCFrame = if flat.Magnitude > 1e-4
+			then CFrame.lookAt(midpoint, nextPoint) * CFrame.Angles(0, math.rad(90), 0)
+			else CFrame.new(midpoint) * CFrame.Angles(0, 0, math.rad(90))
 		addPart(
 			model,
 			"PalmTrunk",
-			Vector3.new(segmentHeight + 0.4, radius * 2, radius * 2),
-			CFrame.new(current + (nextPoint - current) * 0.5) * CFrame.Angles(0, 0, math.rad(90)),
+			Vector3.new(delta.Magnitude + 0.4, radius * 2, radius * 2),
+			segmentCFrame,
 			trunkColor,
 			Enum.Material.Wood,
 			Enum.PartType.Cylinder,

@@ -54,7 +54,8 @@ ToolsConfig.Tiers = {
 			Cost = 500,
 			Materials = { rare_quartz_crystal = 2 },
 			WaterSpeedMultiplier = 2.5,
-			WaterRadius = 10,
+			-- Starter plots are 12 studs apart; 13 reaches the four neighbours.
+			WaterRadius = 13,
 		},
 	},
 	FishingRod = {

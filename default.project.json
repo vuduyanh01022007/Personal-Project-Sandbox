@@ -27,6 +27,7 @@
         "CameraMinZoomDistance": 6,
         "CharacterWalkSpeed": 14,
         "CharacterJumpPower": 45,
+        "CharacterUseJumpPower": true,
         "EnableMouseLockOption": false,
         "AutoJumpEnabled": false
       },
@@ -77,7 +78,7 @@
         "$className": "SpawnLocation",
         "$properties": {
           "Size": [8, 1, 8],
-          "Position": [0, 1, 0],
+          "Position": [0, 0.5, 0],
           "Anchored": true,
           "CanCollide": true,
           "Material": "WoodPlanks",

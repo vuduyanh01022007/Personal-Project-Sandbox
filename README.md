@@ -113,8 +113,8 @@ Enable **Game Settings → Security → Enable Studio Access to API Services** t
 | Select a hotbar slot | Click a slot, or press `1`–`9` |
 | Toggle Build Mode | `B` or the Build HUD button |
 | Place furniture | Left-click / tap with Build Mode active |
-| Rotate placement ghost | `R` |
-| Toggle pickup mode | `X` |
+| Rotate placement ghost | `R`, the **ROTATE** build-bar button, or gamepad `R1` |
+| Toggle pickup mode | `X`, the **PICK UP** build-bar button, or gamepad `Y` |
 | Exit Build Mode | `B` (or `Esc` where available) |
 | Close a modal | `X` or click outside the panel |
 
@@ -350,7 +350,7 @@ A small **now-playing** chip sits in the bottom-right corner: a turning record, 
 | Soft Rain | Rain streaks, drifting POV mist, wet haze, lamps on, auto-waters crops |
 | Coastal Storm | Heavy rain, thicker POV mist, dark clouds, wind, lamps on, occasional lightning |
 
-Weather transitions take **8 seconds** and last roughly 80–240 seconds. Rain auto-waters planted crops while it falls. Daylight rain keeps a brighter, overcast look instead of dropping to night levels; lamps still switch on, at a softer daytime glow.
+Weather transitions take **8 seconds** and last roughly 80–240 seconds. Fog is real Lighting fog (no Atmosphere object overrides it), and rain fades out while the camera is under a roof so shelters stay dry inside. Rain auto-waters planted crops using the owner's watering-can tier while it falls. Daylight rain keeps a brighter, overcast look instead of dropping to night levels; lamps still switch on, at a softer daytime glow.
 
 ### Serenity
 

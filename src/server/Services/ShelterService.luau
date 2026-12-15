@@ -276,6 +276,15 @@ local function addGuestbookStand(runtime: ZoneRuntime)
 	prompt.Parent = book
 	prompt.Triggered:Connect(function(player: Player)
 		if player.Parent then
+			-- Walking up to a neighbour's stand should open that book, not the
+			-- guest's own. The social service reads this while no visit is active.
+			local targetId = runtime.Player.UserId
+			player:SetAttribute("GuestbookTargetUserId", targetId)
+			task.delay(30, function()
+				if player.Parent and player:GetAttribute("GuestbookTargetUserId") == targetId then
+					player:SetAttribute("GuestbookTargetUserId", nil)
+				end
+			end)
 			Net.fireClient(player, Net.Events.OpenPanel, "Social")
 		end
 	end)
@@ -428,28 +437,25 @@ local function removeOccupancy(runtime: ZoneRuntime, placed: Types.PlacedItemDat
 	end
 end
 
-local function allocateLane(userId: number): number
+local function allocateLane(userId: number): number?
 	local existing = laneByUserId[userId]
 	if existing ~= nil then
 		return existing
 	end
-	-- Reuse the lowest free lane so a long-running server does not keep
-	-- marching shelters past the edge of the baseplate.
 	local used: { [number]: boolean } = {}
 	for _, lane in laneByUserId do
 		used[lane] = true
 	end
-	local lane = 0
-	-- All twelve lots sharing one neighbourhood: fall back to lane 0 only if
-	-- the server is somehow full, and keep the build off another player's pad.
-	while used[lane] and lane < MAX_SHELTER_LANES - 1 do
-		lane += 1
+	for lane = 0, MAX_SHELTER_LANES - 1 do
+		if not used[lane] then
+			laneByUserId[userId] = lane
+			if lane >= nextLane then
+				nextLane = lane + 1
+			end
+			return lane
+		end
 	end
-	laneByUserId[userId] = lane
-	if lane >= nextLane then
-		nextLane = lane + 1
-	end
-	return lane
+	return nil
 end
 
 local function rebuildZone(player: Player, data: Types.PlayerData)
@@ -466,6 +472,11 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 	end
 
 	local lane = allocateLane(player.UserId)
+	if not lane then
+		warn(`[SaltpineCove][Shelter] No free lots for {player.Name}; shelter not built.`)
+		toast(player, "This cove's shelter lots are full. Your yard will be ready on another server.", "info")
+		return
+	end
 	local tierDef = getTierDef(data.Shelter.Tier)
 	-- Lanes wrap into a 3-wide neighbourhood of nine flat lots. The shared
 	-- layout keeps this grid, the terrain exclusion, and the trail in sync.

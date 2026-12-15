@@ -248,7 +248,8 @@ local function ensureWorkshopBench()
 		makePart(folder, "BenchLeg", Vector3.new(0.8, 3.2, 4.2), CFrame.new(WORKSHOP_POSITION.X + x, groundY + 1.4, WORKSHOP_POSITION.Z), Color3.fromRGB(104, 76, 50), Enum.Material.Wood)
 	end
 	makePart(folder, "Vise", Vector3.new(1.4, 1.2, 1.2), CFrame.new(WORKSHOP_POSITION.X - 2.8, groundY + 3.3, WORKSHOP_POSITION.Z), Color3.fromRGB(88, 92, 98), Enum.Material.Metal)
-	makePart(folder, "ToolRack", Vector3.new(8, 2.6, 0.4), CFrame.new(WORKSHOP_POSITION.X, groundY + 5.4, WORKSHOP_POSITION.Z - 2.4), Color3.fromRGB(150, 116, 80), Enum.Material.Wood)
+	-- Rack bottom rests on the bench top (bench top is groundY + 3.0).
+	makePart(folder, "ToolRack", Vector3.new(8, 2.6, 0.4), CFrame.new(WORKSHOP_POSITION.X, groundY + 4.3, WORKSHOP_POSITION.Z - 2.4), Color3.fromRGB(150, 116, 80), Enum.Material.Wood)
 	makePart(folder, "BenchLantern", Vector3.new(0.8, 1.4, 0.8), CFrame.new(WORKSHOP_POSITION.X + 3.6, groundY + 4.3, WORKSHOP_POSITION.Z), Color3.fromRGB(240, 204, 132), Enum.Material.Neon)
 
 	local prompt = Instance.new("ProximityPrompt")

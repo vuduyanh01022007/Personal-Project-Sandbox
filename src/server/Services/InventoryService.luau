@@ -65,8 +65,12 @@ function InventoryService.sync(player: Player)
 end
 
 function InventoryService.add(player: Player, itemId: string, quantity: number, shouldSync: boolean?): boolean
+	-- Positive-form guard rejects NaN, infinity, zero, and negatives in one test.
+	if not (quantity > 0) or quantity == math.huge then
+		return false
+	end
 	local amount = math.floor(quantity)
-	if amount <= 0 or not ItemsConfig.get(itemId) then
+	if not (amount > 0) or not ItemsConfig.get(itemId) then
 		return false
 	end
 
@@ -83,8 +87,11 @@ function InventoryService.add(player: Player, itemId: string, quantity: number, 
 end
 
 function InventoryService.remove(player: Player, itemId: string, quantity: number, shouldSync: boolean?): boolean
+	if not (quantity > 0) or quantity == math.huge then
+		return false
+	end
 	local amount = math.floor(quantity)
-	if amount <= 0 then
+	if not (amount > 0) then
 		return false
 	end
 

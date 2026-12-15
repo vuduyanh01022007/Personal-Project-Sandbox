@@ -3,6 +3,7 @@
 -- and the Carpentry & Shelter stand.
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -63,7 +64,19 @@ local function makePart(
 end
 
 local function groundYAt(x: number, z: number): number
+	local ignore: { Instance } = {}
+	local shelter = Workspace:FindFirstChild("ShelterZone")
+	if shelter then
+		table.insert(ignore, shelter)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignore, player.Character)
+		end
+	end
 	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
 	local result = Workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -400, 0), params)
 	if result then
 		return result.Position.Y
@@ -105,21 +118,53 @@ local function buildTent(model: Model, base: CFrame)
 		DARK_WOOD,
 		Enum.Material.Wood
 	)
-	-- Leave the front open. A dark back wall gives the tent depth without
-	-- blocking the entrance with a black panel.
-	makePart(
-		model,
-		"TentBackWall",
-		Vector3.new(4.8, 2.6, 0.12),
-		base * CFrame.new(0, 1.4, 7.6),
-		Color3.fromRGB(88, 74, 57),
-		Enum.Material.Fabric
-	)
+	-- Leave the front open as the entrance. The old back panel covered only the
+	-- middle, so fill the whole back triangle in canvas courses.
+	local ridgeY = 4.15
+	local eaveY = 0.91
+	local backZ = 7.75
+	local backHalf = 4.2
+	local backSteps = 9
+	local backStepHeight = ridgeY / backSteps
+	for index = 0, backSteps - 1 do
+		local y0 = index * backStepHeight
+		local y1 = y0 + backStepHeight
+		local midY = (y0 + y1) * 0.5
+		-- Below the canvas eave the tent is a vertical skirt; above it the
+		-- width narrows to the ridge.
+		local half = if midY <= eaveY
+			then backHalf
+			else backHalf * math.max(0, 1 - (midY - eaveY) / (ridgeY - eaveY))
+		if half > 0.1 then
+			makePart(
+				model,
+				"TentBackFill",
+				Vector3.new(half * 2, backStepHeight + 0.02, 0.12),
+				base * CFrame.new(0, midY, backZ),
+				CANVAS_DARK,
+				Enum.Material.Fabric
+			)
+		end
+	end
+	-- The sloped canvas stops about a stud above the floor; skirts close that
+	-- gap along both sides.
+	for _, side in { -1, 1 } do
+		makePart(
+			model,
+			"CanvasSkirt",
+			Vector3.new(0.18, 1.0, 8.5),
+			base * CFrame.new(side * 4.2, 0.5, 4),
+			CANVAS,
+			Enum.Material.Fabric
+		)
+	end
+	-- Narrower and higher than before: the old 5.3-wide roll poked through both
+	-- canvas slopes.
 	makePart(
 		model,
 		"TentRolledFlap",
-		Vector3.new(5.3, 0.3, 0.42),
-		base * CFrame.new(0, 2.85, 0.18),
+		Vector3.new(3.2, 0.3, 0.42),
+		base * CFrame.new(0, 2.95, 0.18),
 		CANVAS_DARK,
 		Enum.Material.Fabric
 	)
@@ -143,6 +188,46 @@ end
 local function addCabinWindow(model: Model, base: CFrame, x: number, y: number, z: number)
 	makePart(model, "WindowFrame", Vector3.new(2.5, 1.7, 0.12), base * CFrame.new(x, y, z), DARK_WOOD, Enum.Material.Wood)
 	makePart(model, "WindowGlass", Vector3.new(2.1, 1.35, 0.14), base * CFrame.new(x, y, z - 0.03), WINDOW, Enum.Material.Glass)
+end
+
+-- The roof is a pair of slabs over the Z axis, so its open ends are the left
+-- and right triangles above the side walls. WedgeParts are right triangles, so
+-- fill in thin horizontal courses instead; each course is inset to stay under
+-- the roof line.
+local function addGableFill(
+	model: Model,
+	base: CFrame,
+	sideX: number,
+	wallTopY: number,
+	apexY: number,
+	ridgeZ: number,
+	halfSpanZ: number,
+	thickness: number,
+	color: Color3,
+	material: Enum.Material
+)
+	local rise = apexY - wallTopY
+	if rise <= 0 or halfSpanZ <= 0 then
+		return
+	end
+	local steps = 8
+	local stepHeight = rise / steps
+	for index = 0, steps - 1 do
+		local y0 = wallTopY + index * stepHeight
+		local y1 = y0 + stepHeight
+		local midY = (y0 + y1) * 0.5
+		local span = halfSpanZ * 2 * math.max(0, 1 - (midY - wallTopY) / rise)
+		if span > 0.08 then
+			makePart(
+				model,
+				"GableFill",
+				Vector3.new(thickness, stepHeight + 0.02, span),
+				base * CFrame.new(sideX, midY, ridgeZ),
+				color,
+				material
+			)
+		end
+	end
 end
 
 local function buildCabin(model: Model, base: CFrame)
@@ -190,6 +275,9 @@ local function buildCabin(model: Model, base: CFrame)
 		Enum.Material.Slate
 	)
 	makePart(model, "Chimney", Vector3.new(1.2, 3.0, 1.2), base * CFrame.new(4.1, 5.0, 7.6), STONE, Enum.Material.Slate)
+	-- Close the triangular attic openings above the side walls.
+	addGableFill(model, base, -6, 3.8, 5.13, 5, 4.65, 0.35, LIGHT_WOOD, Enum.Material.WoodPlanks)
+	addGableFill(model, base, 6, 3.8, 5.13, 5, 4.65, 0.35, LIGHT_WOOD, Enum.Material.WoodPlanks)
 
 	model.PrimaryPart = floor
 end
@@ -221,11 +309,8 @@ local function buildCottage(model: Model, base: CFrame)
 	makePart(model, "LeftDeck", Vector3.new(2, 0.3, 12), base * CFrame.new(-8, 0.15, 6), LIGHT_WOOD, Enum.Material.WoodPlanks)
 	makePart(model, "RightDeck", Vector3.new(2, 0.3, 12), base * CFrame.new(8, 0.15, 6), LIGHT_WOOD, Enum.Material.WoodPlanks)
 
-	for _, x in { -6.0, 6.0 } do
-		for _, z in { -3.3, 5.5 } do
-			makePart(model, "DeckPost", Vector3.new(0.18, 3.2, 0.18), base * CFrame.new(x, 1.6, z), DARK_WOOD, Enum.Material.Wood)
-		end
-	end
+	-- The old deck posts stood inside the room (rear pair) or held nothing up
+	-- (front pair); the deck is low enough to walk onto without them.
 
 	makePart(
 		model,
@@ -244,6 +329,8 @@ local function buildCottage(model: Model, base: CFrame)
 		Enum.Material.Slate
 	)
 	makePart(model, "Chimney", Vector3.new(1.4, 3.4, 1.4), base * CFrame.new(5.1, 5.3, 9.5), STONE, Enum.Material.Slate)
+	addGableFill(model, base, -7, 4.0, 5.45, 6, 5.83, 0.35, WHITEWASH, Enum.Material.WoodPlanks)
+	addGableFill(model, base, 7, 4.0, 5.45, 6, 5.83, 0.35, WHITEWASH, Enum.Material.WoodPlanks)
 
 	model.PrimaryPart = floor
 end

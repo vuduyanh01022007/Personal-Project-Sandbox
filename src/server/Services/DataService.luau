@@ -24,6 +24,7 @@ local SCHEMA_VERSION = 6
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
+local LOAD_ATTEMPTS = 25
 local SESSION_TTL = 300
 local STARTING_COINS = EconomyConfig.StartingCoins
 
@@ -40,6 +41,7 @@ end
 
 local profiles: { [Player]: Profile } = {}
 local loading: { [Player]: boolean } = {}
+local leaving: { [Player]: boolean } = {}
 local dataLoadedCallbacks: { (Player, Types.PlayerData) -> () } = {}
 
 local profileStore: DataStore? = nil
@@ -368,20 +370,21 @@ end
 -- final attempt may steal an expired or abandoned lock: Roblox guarantees a
 -- UserId is only present in one server, so a stale lock from a crashed server
 -- must not lock the player out forever.
-local function claimSession(store: DataStore, key: string, sessionId: string, allowSteal: boolean): (boolean, any, string?)
+local function claimSession(store: DataStore, key: string, sessionId: string): (boolean, any, string?)
 	local claimed: any = nil
 	local blocked = false
 
 	local ok, result = pcall(function()
 		return store:UpdateAsync(key, function(existing)
 			local existingTable = if typeof(existing) == "table" then existing :: any else nil
+			-- Never steal a live, unexpired lock. A crashed server is covered by
+			-- the TTL, and the load retry below waits for an active one.
 			if
 				existingTable
 				and typeof(existingTable.__Session) == "string"
 				and existingTable.__Session ~= sessionId
 				and typeof(existingTable.__SessionExpiresAt) == "number"
 				and existingTable.__SessionExpiresAt > os.time()
-				and not allowSteal
 			then
 				blocked = true
 				return existing
@@ -412,22 +415,24 @@ local function loadFromStore(key: string): (boolean, any, string?, string?)
 
 	local sessionId = HttpService:GenerateGUID(false)
 	local lastError = "unknown DataStore error"
-	for attempt = 1, MAX_RETRIES do
-		local ok, stored, err = claimSession(store, key, sessionId, attempt == MAX_RETRIES)
+	for attempt = 1, LOAD_ATTEMPTS do
+		local ok, stored, err = claimSession(store, key, sessionId)
 		if ok then
 			return true, stored, nil, sessionId
 		end
 
 		lastError = err or "unknown DataStore error"
 		if lastError == "__locked" then
-			task.wait(attempt)
+			-- The previous server may still be finishing its save. Wait rather
+			-- than loading stale data and overwriting newer progress.
+			task.wait(1)
 			continue
 		end
 		if isAccessError(lastError) then
 			storeUnavailable = true
 			break
 		end
-		task.wait(attempt * 0.5)
+		task.wait(math.min(attempt * 0.5, 4))
 	end
 
 	return false, nil, lastError, nil
@@ -492,21 +497,20 @@ local function saveProfile(player: Player, profile: Profile): boolean
 	return false
 end
 
--- Clears the session lock after a clean save so a quick rejoin can load
+-- Clears a session lock after a clean save so a quick rejoin can load
 -- immediately instead of waiting for the lock TTL.
-local function releaseSession(player: Player, profile: Profile)
+local function releaseSessionKey(key: string, sessionId: string)
 	local store = ensureStore()
 	if not store then
 		return
 	end
-	local key = `Player_{player.UserId}`
 	pcall(function()
 		store:UpdateAsync(key, function(existing)
 			if typeof(existing) ~= "table" then
 				return existing
 			end
 			local existingTable = existing :: any
-			if existingTable.__Session == profile.SessionId then
+			if existingTable.__Session == sessionId then
 				local released = deepCopy(existingTable)
 				released.__Session = nil
 				released.__SessionExpiresAt = nil
@@ -515,6 +519,10 @@ local function releaseSession(player: Player, profile: Profile)
 			return existing
 		end)
 	end)
+end
+
+local function releaseSession(player: Player, profile: Profile)
+	releaseSessionKey(`Player_{player.UserId}`, profile.SessionId)
 end
 
 local function notifyLoaded(player: Player, data: Types.PlayerData)
@@ -530,10 +538,11 @@ local function notifyLoaded(player: Player, data: Types.PlayerData)
 end
 
 local function loadPlayer(player: Player)
-	if profiles[player] or loading[player] then
+	if profiles[player] or loading[player] or leaving[player] then
 		return
 	end
 	loading[player] = true
+	leaving[player] = nil
 
 	local key = `Player_{player.UserId}`
 	local ok, stored, err, sessionId = loadFromStore(key)
@@ -569,9 +578,13 @@ local function loadPlayer(player: Player)
 		end
 	end
 
-	-- The player may have left while the DataStore request was in flight.
-	if not player:IsDescendantOf(Players) then
+	-- The player may have left while the DataStore request was in flight. Drop
+	-- the claimed lock so they can rejoin immediately.
+	if not player:IsDescendantOf(Players) or leaving[player] then
 		loading[player] = nil
+		if sessionId then
+			releaseSessionKey(key, sessionId)
+		end
 		return
 	end
 
@@ -597,8 +610,11 @@ function DataService.init()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
+		leaving[player] = true
 		local profile = profiles[player]
 		if profile then
+			-- Finish the departing player's save before dropping the lock, and
+			-- stop the autosave loop from writing the lock back afterwards.
 			saveProfile(player, profile)
 			releaseSession(player, profile)
 		end
@@ -628,7 +644,9 @@ function DataService.init()
 		while true do
 			task.wait(AUTOSAVE_INTERVAL)
 			for player, profile in profiles do
-				task.spawn(saveProfile, player, profile)
+				if not leaving[player] then
+					task.spawn(saveProfile, player, profile)
+				end
 			end
 		end
 	end)
@@ -651,7 +669,18 @@ function DataService.getData(player: Player): Types.PlayerData?
 end
 
 function DataService.forEachLoadedPlayer(callback: (Player, Types.PlayerData) -> ())
+	-- Snapshot first: callbacks such as social sync may yield on friend
+	-- lookups, and mutating a table while iterating it is undefined.
+	local snapshot: { any } = {}
 	for player, profile in profiles do
+		local pair: any = {}
+		pair[1] = player
+		pair[2] = profile
+		table.insert(snapshot, pair)
+	end
+	for _, entry in snapshot do
+		local player = entry[1] :: Player
+		local profile = entry[2]
 		if player:IsDescendantOf(Players) then
 			local ok, err = pcall(function()
 				callback(player, profile.Data)

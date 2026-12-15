@@ -287,8 +287,14 @@ export type NeighborInfo = {
 	CanVisit: boolean,
 	IsFriend: boolean,
 	Blocked: boolean?,
+	BlockedByMe: boolean?,
 	VisitingUserId: number?,
 	VisitingName: string?,
+}
+
+export type BlockedPlayerInfo = {
+	UserId: number,
+	DisplayName: string,
 }
 
 export type SocialState = {
@@ -299,6 +305,7 @@ export type SocialState = {
 	GuestbookOwnerUserId: number?,
 	GuestbookOwnerName: string?,
 	Guestbook: { GuestbookEntry },
+	BlockedPlayers: { BlockedPlayerInfo },
 	CanSign: boolean,
 	IsOwnGuestbook: boolean,
 }

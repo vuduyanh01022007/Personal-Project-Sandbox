@@ -892,8 +892,11 @@ function EconomyService.addCoins(player: Player, amount: number): boolean
 	if not data then
 		return false
 	end
+	if not (amount > 0) or amount == math.huge then
+		return false
+	end
 	local delta = math.floor(amount)
-	if delta <= 0 then
+	if not (delta > 0) then
 		return false
 	end
 	data.Coins = math.min(1_000_000_000_000, data.Coins + delta)

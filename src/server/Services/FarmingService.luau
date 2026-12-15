@@ -548,16 +548,6 @@ local function addHarvestGlow(model: Model, crop: Types.CropDef, anchorCFrame: C
 	light.Range = 9
 	light.Shadows = false
 	light.Parent = anchor
-
-	local highlight = Instance.new("Highlight")
-	highlight.Name = "HarvestGlow"
-	highlight.Adornee = model
-	highlight.FillColor = crop.AccentColor
-	highlight.OutlineColor = Color3.fromRGB(255, 246, 210)
-	highlight.FillTransparency = 0.74
-	highlight.OutlineTransparency = 0.08
-	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	highlight.Parent = model
 end
 
 local MUTATION_AURA = Color3.fromRGB(201, 137, 234)
@@ -584,15 +574,25 @@ local function addMutationAura(model: Model, anchorCFrame: CFrame)
 	light.Range = 8
 	light.Shadows = false
 	light.Parent = anchor
+end
 
+local function addCropHighlight(model: Model, crop: Types.CropDef, mutated: boolean)
 	local highlight = Instance.new("Highlight")
-	highlight.Name = "MutationAura"
+	highlight.Name = "CropHighlight"
 	highlight.Adornee = model
-	highlight.FillColor = MUTATION_AURA
-	highlight.OutlineColor = Color3.fromRGB(255, 235, 255)
-	highlight.FillTransparency = 0.78
+	if mutated then
+		highlight.FillColor = MUTATION_AURA
+		highlight.OutlineColor = Color3.fromRGB(255, 235, 255)
+	else
+		highlight.FillColor = crop.AccentColor
+		highlight.OutlineColor = Color3.fromRGB(255, 246, 210)
+	end
+	highlight.FillTransparency = if mutated then 0.78 else 0.74
 	highlight.OutlineTransparency = 0.08
-	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	-- Occluded keeps the aura inside the farm instead of glowing through
+	-- shelter walls and hills, and one Highlight per model respects the
+	-- engine's small per-frame highlight budget.
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Parent = model
 end
 
@@ -627,14 +627,17 @@ local function renderCrop(plotId: string, plot: BasePart, state: Types.PlotState
 		renderFallback(model, base, crop, state.Stage, scale, rng)
 	end
 
-	if state.Stage == "Mature" then
-		local bounds, _ = model:GetBoundingBox()
-		addHarvestGlow(model, crop, CFrame.new(bounds.Position))
-	end
-
-	if state.IsMutated then
-		local bounds, _ = model:GetBoundingBox()
-		addMutationAura(model, CFrame.new(bounds.Position))
+	local mature = state.Stage == "Mature"
+	local mutated = state.IsMutated == true
+	if mature or mutated then
+		local bounds = model:GetBoundingBox()
+		if mature then
+			addHarvestGlow(model, crop, CFrame.new(bounds.Position))
+		end
+		if mutated then
+			addMutationAura(model, CFrame.new(bounds.Position))
+		end
+		addCropHighlight(model, crop, mutated)
 	end
 end
 
@@ -969,6 +972,26 @@ local function restorePlayerPlots(player: Player)
 	end
 end
 
+-- When a shared plot is freed, put the first waiting online owner's saved crop
+-- back instead of leaving them stranded with an invisible save.
+local function restoreWaitingPlot(plotId: string): boolean
+	for _, candidate in Players:GetPlayers() do
+		local data = DataService.getData(candidate)
+		local save = if data then data.Plots[plotId] else nil
+		local crop = if save then ItemsConfig.getCropBySeed(save.SeedId) else nil
+		if save and crop then
+			plotOwners[plotId] = candidate.UserId
+			plotSaves[plotId] = save
+			plotStates[plotId] = buildState(plotId, save, candidate.UserId, crop)
+			updatePlotVisual(plotId)
+			sendPlot(candidate, plotStates[plotId])
+			toast(candidate, `Your saved {crop.DisplayName} is back in the plot.`, "success")
+			return true
+		end
+	end
+	return false
+end
+
 -- Free every plot a leaving player owned so the shared six-plot pool does not
 -- stay locked for the rest of the server's life. The crops live on in
 -- data.Plots and are restored when the player rejoins.
@@ -979,6 +1002,7 @@ local function releasePlayerPlots(player: Player)
 			plotSaves[plotId] = nil
 			plotStates[plotId] = emptyState(plotId)
 			updatePlotVisual(plotId)
+			restoreWaitingPlot(plotId)
 		end
 	end
 end
@@ -1248,6 +1272,7 @@ local function harvest(player: Player, plotId: any)
 	updatePlotVisual(plotId)
 	InventoryService.sync(player)
 	sendPlot(player, plotStates[plotId])
+	restoreWaitingPlot(plotId)
 	if mutated then
 		toast(player, `Harvested {amount}x Mutated {crop.DisplayName}!`, "success")
 	else
@@ -1264,13 +1289,16 @@ local function rainAutoWater()
 		local ownerUserId = plotOwners[plotId]
 		local crop = ItemsConfig.getCropBySeed(save.SeedId)
 		if state and ownerUserId and crop and not save.WateredAt and state.Stage ~= "Mature" then
+			-- Rain should never be worse than the owner's own watering can.
+			local owner = getOwner(plotId)
+			local ownerData = if owner then DataService.getData(owner) else nil
+			local canTier = if ownerData then ownerData.Tools.WateringCan else 1
 			save.WateredAt = os.time()
-			save.WaterMultiplier = effectiveWaterMultiplier(crop, nil)
+			save.WaterMultiplier = effectiveWaterMultiplier(crop, canTier)
 			plotSaves[plotId] = save
 			local newState = buildState(plotId, save, ownerUserId, crop)
 			plotStates[plotId] = newState
 			updatePlotVisual(plotId)
-			local owner = getOwner(plotId)
 			if owner then
 				sendPlot(owner, newState)
 			end
@@ -1298,7 +1326,8 @@ local function growthLoop()
 				-- instead of multiplying elapsed time, so progress never rolls
 				-- backwards when a buff expires.
 				local serenitySpeed = SerenityService.getGrowthMultiplier(ownerUserId)
-				if serenitySpeed > 1 and state.Stage ~= "Mature" then
+				local serenityActive = serenitySpeed > 1 and state.Stage ~= "Mature"
+				if serenityActive then
 					local extra = GROWTH_INTERVAL * (serenitySpeed - 1)
 					save.PlantedAt = math.max(0, save.PlantedAt - extra)
 					if save.WateredAt then
@@ -1311,12 +1340,16 @@ local function growthLoop()
 				local stageChanged = newState.Stage ~= state.Stage
 				plotStates[plotId] = newState
 
-				if stageChanged then
-					updatePlotVisual(plotId)
+				-- While Serenity is speeding growth, refresh the owner's remaining
+				-- time even when the stage has not changed yet.
+				if stageChanged or serenityActive then
+					if stageChanged then
+						updatePlotVisual(plotId)
+					end
 					local owner = getOwner(plotId)
 					if owner then
 						sendPlot(owner, newState)
-						if newState.Stage == "Mature" then
+						if stageChanged and newState.Stage == "Mature" then
 							toast(owner, `Your {crop.DisplayName} is ready to harvest.`, "success")
 						end
 					end

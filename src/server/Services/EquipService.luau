@@ -189,6 +189,29 @@ local function buildSeedBag(item: Types.ItemDef): Tool
 		Enum.Material.SmoothPlastic
 	)
 
+	if item.Id == "seed_moon_orchid" then
+		for index = -1, 1 do
+			addWelded(
+				tool,
+				handle,
+				"OrchidBloom",
+				Vector3.new(0.28, 0.16, 0.28),
+				CFrame.new(index * 0.2, 0.16 + math.abs(index) * 0.04, -0.06),
+				Color3.fromRGB(196, 148, 232),
+				Enum.Material.SmoothPlastic
+			)
+		end
+		addWelded(
+			tool,
+			handle,
+			"OrchidHeart",
+			Vector3.new(0.12, 0.1, 0.12),
+			CFrame.new(0, 0.22, -0.06),
+			Color3.fromRGB(246, 220, 255),
+			Enum.Material.Neon
+		)
+	end
+
 	tool.Grip = CFrame.new()
 	return tool
 end
@@ -426,9 +449,9 @@ local function buildHarvestBundle(item: Types.ItemDef, crop: Types.CropDef?): To
 		light.Parent = handle
 	end
 
-	-- Lower the bundle slightly so it stays at chest height instead of drifting
-	-- toward the avatar's head when the hand is raised.
-	tool.Grip = CFrame.new(0, -0.35, 0)
+	-- Grip is applied inversely, so a positive Y offset drops the bundle away
+	-- from the raised hand instead of lifting it toward the avatar's head.
+	tool.Grip = CFrame.new(0, 0.35, 0)
 	return tool
 end
 
@@ -656,8 +679,9 @@ local function buildForageBasket(item: Types.ItemDef): Tool
 		Enum.Material.Fabric
 	)
 
-	-- Keep the basket at hip height rather than up by the shoulder.
-	tool.Grip = CFrame.new(0, -0.3, 0)
+	-- Grip is applied inversely: positive Y keeps the basket at hip height
+	-- rather than up by the shoulder.
+	tool.Grip = CFrame.new(0, 0.3, 0)
 	return tool
 end
 

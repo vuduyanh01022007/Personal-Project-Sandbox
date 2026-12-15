@@ -169,6 +169,10 @@ local function neighborsFor(player: Player): { Types.NeighborInfo }
 			local blockedByOther = otherData ~= nil
 				and otherData.Settings.BlockedVisitors ~= nil
 				and otherData.Settings.BlockedVisitors[player.UserId] == true
+			local myData = DataService.getData(player)
+			local blockedByMe = myData ~= nil
+				and myData.Settings.BlockedVisitors ~= nil
+				and myData.Settings.BlockedVisitors[other.UserId] == true
 			local otherPrivacy: Types.PrivacySetting = privacyOf(other)
 			-- Only spend an IsFriendsWithAsync web call when the host's privacy
 			-- actually depends on it.
@@ -184,6 +188,7 @@ local function neighborsFor(player: Player): { Types.NeighborInfo }
 				CanVisit = allowed,
 				IsFriend = friendStatus,
 				Blocked = blockedByOther,
+				BlockedByMe = blockedByMe,
 				VisitingUserId = visitingId,
 				VisitingName = visitingName,
 			})
@@ -198,18 +203,40 @@ end
 local function buildSocialState(player: Player): Types.SocialState
 	local data = DataService.getData(player)
 	local host: Player? = visitsByGuest[player]
-	local owner = host or player
+	local rawTarget = player:GetAttribute("GuestbookTargetUserId")
+	local target = if not host and typeof(rawTarget) == "number" and rawTarget ~= player.UserId
+		then Players:GetPlayerByUserId(rawTarget)
+		else nil
+	local owner: Player = host or target or player
 	local ownerData = DataService.getData(owner)
 	local entries: { Types.GuestbookEntry } = if ownerData then sortedGuestbook(ownerData) else {}
+	local blockedPlayers: { Types.BlockedPlayerInfo } = {}
+	if data and data.Settings.BlockedVisitors then
+		for userId, blocked in data.Settings.BlockedVisitors do
+			if blocked then
+				local known = Players:GetPlayerByUserId(userId)
+				table.insert(blockedPlayers, {
+					UserId = userId,
+					DisplayName = if known then known.DisplayName else `Player {userId}`,
+				})
+			end
+		end
+		table.sort(blockedPlayers, function(a: Types.BlockedPlayerInfo, b: Types.BlockedPlayerInfo): boolean
+			return a.DisplayName < b.DisplayName
+		end)
+	end
 	return {
 		Neighbors = neighborsFor(player),
 		Privacy = if data then data.Settings.Privacy else "Nobody",
+		BlockedPlayers = blockedPlayers,
 		VisitingUserId = if host then host.UserId else nil,
 		VisitingName = if host then host.DisplayName else nil,
 		GuestbookOwnerUserId = owner.UserId,
 		GuestbookOwnerName = owner.DisplayName,
 		Guestbook = entries,
-		CanSign = host ~= nil and owner ~= player,
+		-- A neighbour's physical stand can be read and signed without formally
+		-- starting a visit, as long as their gate is open to this player.
+		CanSign = owner ~= player and (host ~= nil or canVisit(player, owner)),
 		IsOwnGuestbook = owner == player,
 	}
 end
@@ -331,6 +358,16 @@ local function setPrivacy(player: Player, raw: any)
 		return
 	end
 	data.Settings.Privacy = raw
+	local guests = guestsByHost[player.UserId]
+	if guests then
+		-- Re-check every current guest against the new gate setting.
+		for guest in guests do
+			local allowed = canVisit(guest, player)
+			if not allowed and visitsByGuest[guest] == player then
+				endVisit(guest, "The host changed their visiting privacy.", true)
+			end
+		end
+	end
 	toast(player, `Visiting privacy set to {raw}.`, "info")
 	syncAll()
 end
@@ -383,7 +420,18 @@ end
 local function signGuestbook(player: Player, rawMessage: any)
 	local host = visitsByGuest[player]
 	if not host then
+		local rawTarget = player:GetAttribute("GuestbookTargetUserId")
+		if typeof(rawTarget) == "number" and rawTarget ~= player.UserId then
+			host = Players:GetPlayerByUserId(rawTarget)
+		end
+	end
+	if not host then
 		toast(player, "Visit a neighbour's shelter to sign their guestbook.", "info")
+		return
+	end
+	local allowed, reason = canVisit(player, host)
+	if not allowed then
+		toast(player, reason, "info")
 		return
 	end
 	local hostData = DataService.getData(host)
@@ -581,6 +629,36 @@ function SocialService.init()
 	for _, existing in Players:GetPlayers() do
 		watchRespawn(existing)
 	end
+
+	-- A guest who walks off the host's lot has gone home; clear the visitor
+	-- flag so their own farm and build tools work again without a menu trip.
+	task.spawn(function()
+		while true do
+			task.wait(3)
+			for guest, host in visitsByGuest do
+				local character = guest.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				if not root or not root:IsA("BasePart") then
+					continue
+				end
+				local hostPos, hostX, hostZ = ShelterService.getRestBounds(host)
+				local ownPos, ownX, ownZ = ShelterService.getRestBounds(guest)
+				local leftHost = false
+				local atHome = false
+				if hostPos then
+					local offset = root.Position - hostPos
+					leftHost = math.abs(offset.X) > hostX + 90 or math.abs(offset.Z) > hostZ + 90
+				end
+				if ownPos then
+					local offset = root.Position - ownPos
+					atHome = math.abs(offset.X) <= ownX + 20 and math.abs(offset.Z) <= ownZ + 20
+				end
+				if leftHost or atHome then
+					endVisit(guest, "You wandered home. Your visit ended.", false)
+				end
+			end
+		end
+	end)
 
 	print("[SaltpineCove][Social] neighbour visits, privacy, and guestbook ready")
 end
