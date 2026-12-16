@@ -203,3 +203,94 @@ and API access on):
       flame off; relighting and rejoining keep the saved lit state.
 - [ ] **Shop light performance:** several lit campfires/lanterns in one yard
       stay smooth, especially on Graphics Quality Lite.
+
+## K. Expansion pass
+
+Automated checks are clean (Luau parse, `luau-lsp analyze`, `rojo build`). The
+world map tracker (`docs/world-map.html` → Tracker tab) mirrors these 14 checks
+and saves your progress locally in the browser.
+
+### Terrain, coast & mountains
+- [ ] **Border mountain ring:** walk the west, south (forest), and east land
+      edges; ridges read as tall continuous walls (~95–130 studs) on those three
+      sides only. The coast and open ocean at −Z remain completely free of
+      mountains. Watch frame rate on a full walkthrough.
+- [ ] **Denser shorter interior peaks:** basin contains the six new 18–24-stud
+      peaks (South-West, North-East, East Basin, North-West, Beachside Crag,
+      Central Basin), all visibly shorter than the border ring and shorter than
+      the 81-stud Main Cliff. Trails, stairs, forage nodes, waterfall, and
+      Cascade Pond stay clear.
+- [ ] **Ocean extension & barriers:** ocean sheets look seamless to the horizon
+      with no gaps or z-fighting. Walking off the wet-sand edge is blocked by
+      invisible walls (no bumpy blocking props); the pier gap (x −6.4..6.4) is
+      open, pier end/sides are closed, and ocean outer limits (±690 / −1100)
+      hold. Water still supports fishing.
+
+### Heartwood Forest, Grove, axe & caches
+- [ ] **Forest:** dense mixed species and heights fill the land outside the
+      flat districts, with no trees inside farms, market, lots, roads, water, or
+      travel clearings; tree positions sit on the hills. Check performance.
+- [ ] **Heartwood Forest travel:** Travel app shows **Heartwood Forest** with
+      the new pine icon (order 7); arrival lands at `(0, 500)` facing into a
+      tree-free clearing and the fades complete normally.
+- [ ] **Heartwood Grove:** follow the straight sandy path to `(70, 545)`; the
+      HEARTWOOD GROVE signpost and standing-stone ring around the glowing
+      Whispering Heartwood are visible. First E inspection grants
+      `rare_heartwood_bloom` (Heartwood Bloom) + 4 Heartwood Plank + 2 Pine
+      Resin and writes the Journal entry; repeat inspections give only a
+      gentle toast with no duplicate; discovery survives rejoin.
+- [ ] **Woodcutter's Axe & choppable trees:** `tool_axe` appears in Satchel
+      (new and migrated saves), renders when equipped, and gates prompts
+      ("Equip your Woodcutter's Axe"). Chopping from within 16 studs consumes
+      the prompt, grants Cedar Timber + possible Heartwood Plank / Forest Fiber
+      / Pine Resin / River Stone, and the tree respawns after 28–50 s.
+- [ ] **Wild Material Caches:** visually distinct cache props scatter through
+      the forest and near districts; E gathers within 14 studs, grants weighted
+      materials, respects the interaction cooldown, and respawns after 26–45 s.
+
+### Crafting, indoor building, bike & admin
+- [ ] **Materials & Carpentry:** Satchel Materials pill shows the five
+      non-sellable materials; Selling Stand Sell All skips them. Carpentry rows
+      show coin fee + owned/needed craft costs; missing materials flag/disable;
+      Craft deducts coins + materials exactly once with a success toast; failed
+      validation rolls back without partial grants or charges.
+- [ ] **New furniture:** Pine Bed (2×3), Pantry Cupboard (2×1), Framed Cove
+      Painting (1×1), and Pine Dining Table (3×2) craft, place, persist across
+      rejoin, and render with the right footprint in yard and interior.
+- [ ] **Indoor Build Mode:** on Tent, Cabin, and Cottage, the interior grid
+      aligns to `InteriorFloorY`; ghost snaps to interior floor and cannot
+      straddle walls/yard/interior. Yard placement still works, and move mode
+      (`G`) moves pieces between yard and interior without dupes/loss; `Esc`
+      cancels without losing the piece.
+- [ ] **Cove Bike:** bike is parked near the farm `(32, 26)`. Ride Bike (E)
+      welds the bike and boosts WalkSpeed to 26 / JumpPower 58; pressing E after
+      the arm delay parks it upright, restores prior speeds, and enables the
+      prompt. Death, respawn, and leaving return it home with no stuck weld.
+- [ ] **Admin materials:** unlock Admin Mode and verify coins and all five
+      materials stay topped up (9,999+ for materials) without chat/toast spam;
+      exit still restores normal behavior; passcode never appears client-side.
+
+### UI & audio
+- [ ] **Pictograms & layout:** Phone apps, Travel bubbles, Satchel pills, and
+      Journal tabs show procedural icons (no letter fallbacks); Materials filter
+      and craft rows fit desktop and mobile widths; new guide entries are
+      readable. Travel Forest uses the pine icon.
+- [ ] **SFXMint audio wiring (after Creator Hub upload):** upload the three WAV
+      files in `src/assets/Sounds/` per `src/assets/Sounds/SOUNDS.md`, fill
+      `SoundConfig.PlantSeed` (currently silent), and optionally add `ChopWood`
+      and `BikeBell` cues. Confirm cues play at gentle volumes and obey the
+      SFX toggle. Never commit the SFXMint API key.
+
+## L. World map & tooling checks
+
+- [ ] Open `docs/world-map.html` in a browser: pan/zoom/fit, hover tooltip,
+      click feature card, search, layer toggles persist on reload, Tracker tab
+      refs jump to features, Studio checklist persists, and `#feature=<id>` deep
+      links work. Check desktop and narrow mobile widths.
+- [ ] Re-run `node scripts/build-world-map.mjs`; confirm `docs/world-map.svg`
+      is valid XML and renders cleanly (no clipped labels/glyphs). Fix any label
+      collisions via the offset maps at the top of the generator.
+- [ ] Keep `docs/world-map-data.js` updated when coordinates, furniture, or
+      tracker statuses change; the poster and interactive viewer share it.
+- [ ] Update the Figma draft if desired (`Figma/README.md`); Obsidian opens
+      the repo root vault with `docs/Home.md` as home note.

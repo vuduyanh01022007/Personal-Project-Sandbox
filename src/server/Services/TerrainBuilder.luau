@@ -172,6 +172,96 @@ local function rawHeight(x: number, z: number): number
 	return math.clamp(height, 0, 44)
 end
 
+-- Border mountain range -----------------------------------------------------
+-- Tall peaks ring the playable map on the three land sides (north, west,
+-- east) just inside EXTENT. They are deliberately much taller than the
+-- mountain district's 81-stud main cliff so the district reads as hills
+-- inside a walled valley: raw peak heights are ~104-142 studs and the tile
+-- smoothing keeps the resulting tops roughly in the 95-130 stud band.
+-- Each peak is an elliptical smoothstep cone plus a broad, low foothill
+-- apron (30% of peak height out to 1.9x the cone radius) so the approaches
+-- climb gradually. East peaks are asymmetric: their west radius is short,
+-- which keeps the cone base outside the shelter district lots (right edge
+-- near x=624) while the range still looms behind them. No border mountain
+-- spawns on the ocean side: everything south of the coast line tapers to
+-- zero by z=-95.
+type BorderPeak = {
+	X: number,
+	Z: number,
+	Height: number,
+	RWest: number,
+	REast: number,
+	RZ: number,
+}
+
+local BORDER_PEAKS: { BorderPeak } = {}
+
+local function addBorderPeak(x: number, z: number, height: number, rWest: number, rEast: number, rZ: number)
+	table.insert(BORDER_PEAKS, {
+		X = x,
+		Z = z,
+		Height = height,
+		RWest = rWest,
+		REast = rEast,
+		RZ = rZ,
+	})
+end
+
+local function peakVariation(index: number): number
+	return 0.5 + 0.5 * math.sin(index * 2.7 + 1.3)
+end
+
+-- North ridge: a row of broad massifs along z~648.
+for index = 0, 10 do
+	local px = -600 + index * 115
+	local pz = 648 + math.noise(px / 170, 0, 7.3) * 20
+	addBorderPeak(px, pz, 112 + peakVariation(index) * 22, 130, 130, 130)
+end
+-- West ridge: down the x~-652 line, tapering out before the coast.
+for index = 0, 6 do
+	local pz = -40 + index * 115
+	local px = -652 + math.noise(0, pz / 170, 3.1) * 16
+	addBorderPeak(px, pz, 106 + peakVariation(index + 20) * 24, 115, 125, 125)
+end
+-- East ridge: centres near x=664 with a short west face so the cone base
+-- stays outside the shelter lots; the long east radius runs off-extent.
+for index = 0, 6 do
+	local pz = -40 + index * 115
+	local px = 664 + math.noise(0, pz / 170, 5.9) * 12
+	addBorderPeak(px, pz, 120 + peakVariation(index + 40) * 22, 50, 115, 105)
+end
+-- Corner massifs closing the north-west and north-east corners.
+addBorderPeak(-615, 618, 130, 140, 140, 140)
+addBorderPeak(615, 618, 130, 140, 140, 140)
+
+local function borderHeightAt(x: number, z: number): number
+	local southTaper = smoothstep((z + 95) / 40)
+	if southTaper <= 0 then
+		return 0
+	end
+	local best = 0
+	for _, peak in BORDER_PEAKS do
+		local dx = x - peak.X
+		local dz = z - peak.Z
+		if math.abs(dx) < 280 and math.abs(dz) < 280 then
+			local rx = if dx < 0 then peak.RWest else peak.REast
+			local norm = math.sqrt((dx / rx) * (dx / rx) + (dz / peak.RZ) * (dz / peak.RZ))
+			if norm < 1 then
+				local t = 1 - norm
+				local profile = t * t * (3 - 2 * t)
+				best = math.max(best, peak.Height * profile)
+			end
+			-- Broad foothill apron: gentle, walkable slopes under the peaks.
+			local apronT = 1 - norm / 1.9
+			if apronT > 0 then
+				local apronProfile = apronT * apronT * (3 - 2 * apronT)
+				best = math.max(best, peak.Height * 0.3 * apronProfile)
+			end
+		end
+	end
+	return best * southTaper
+end
+
 -- Smooth height field used for every tile top and, through the recorded tile
 -- tops below, for all scattered scenery.
 local function heightAt(x: number, z: number, exclusions: { Rect }): number
@@ -180,7 +270,15 @@ local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	-- Sink the outer band so the world edge rolls away instead of ending in a
 	-- square cliff. A wide band avoids a wall of giant steps at the rim.
 	local edge = smoothstep((EXTENT - math.max(math.abs(x), math.abs(z))) / EDGE_SINK)
-	return height * edge
+	local normal = height * edge
+	-- The ocean side stays open water: normal meadow height sinks away south
+	-- of the coast line (under the expanded sea sheets) instead of poking
+	-- through the surface in the south-west / south-east corners.
+	local oceanFade = 1 - smoothstep((-95 - z) / 80)
+	normal *= oceanFade
+	-- The border range overrides the meadow (and its rim sink) on the land
+	-- sides, so the peaks read as a continuous wall just inside the extent.
+	return math.max(normal, borderHeightAt(x, z))
 end
 
 -- Smoothed tile height at a tile centre, plus a slope proxy for colouring.

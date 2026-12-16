@@ -3,9 +3,38 @@
 **Repository:** Saltpine Cove  
 **Remote:** `https://github.com/vuduyanh01022007/Personal-Project-Sandbox.git`  
 **Branch:** `main`  
-**Latest pushed code commit:** post-Phase 6 polish pass on `main` (Phase 6 base `341ca3b`; see `git log`)
+**Latest code commit:** `e05826f` post-Phase 6 polish pass on `main`; the **Expansion Pass** is implemented on top of it in the working tree (uncommitted at the time of writing).
 **Clean test build:** `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`  
-**Status:** Phases 1–6 plus the recording-fix polish pass are implemented; parse, typecheck, and build are clean. Remaining work is the interactive Studio visual pass and the two-player live-server pass listed in `docs/PHASE6_TESTING.md`.
+**Status:** Phases 1-6 plus the Expansion Pass (border mountain ring, denser interior peaks, dense Heartwood Forest with axe chopping and caches, Heartwood Grove discovery, material-cost crafting with four new furniture pieces, indoor Build Mode, Cove Bike, expanded ocean + barriers, admin material top-up, procedural pictogram/UI pass) are implemented; parse, typecheck, and build are clean. Remaining work is the interactive Studio visual/functional pass, two-player live-server pass, and audio asset upload/wiring (see `docs/PHASE6_TESTING.md` and `docs/world-map.html`).
+
+---
+
+## Expansion Pass (implemented, uncommitted)
+
+### World & server
+
+- **Border mountain ring** (`TerrainBuilder.luau`): 27 sample massifs on the west (x ~ -652), forest/south (z ~ 648), and east (x ~ 664, short west face) land edges only; raw heights 104-142, smoothed terrain tops ~95-130 studs. No peaks over the coast/ocean: heights fade to zero by z = -95. Single non-overlapping tiled heightfield preserved.
+- **Denser interior mountains** (`ExplorationService.luau`): six new 18-24-stud peaks (`buildSatellitePeak`) in open basin pockets: South-West Knoll (-243, -143), North-East Knoll (-140, 139), East Basin Peak (-63, 141), North-West Knoll (-245, 149), Beachside Crag (-85, -129), Central Basin Peak (-127, 117). Main Cliff stays 81 studs and all new peaks sit clear of trails, stairs, forage, and Cascade Pond.
+- **Hero forest** (`ForestService.luau`, new): folder `SaltpineForest` with ~410 mixed trees, 105 choppable (`Choppable` attribute + prompt) and 60 wild material caches, respawns (trees 28-50 s, caches 26-45 s), Heartwood Grove at (70, 545) and one-time `rare_heartwood_bloom` discovery + starter bundle (4 Heartwood Plank, 2 Pine Resin). Trees/caches skip clearings (arrival radius 24, grove radius 26), the straight arrival->grove sand path (trees keep 6 studs clear), district exclusions, slopes > 32 studs, and elevation limits. Deterministic seed, random spawn placement with spacing checks; per-player interaction cooldown (`beginInteract`).
+- **Materials** (`MaterialConfig.luau`, new): `mat_wood` Cedar Timber, `mat_hardwood` Heartwood Plank, `mat_fiber` Forest Fiber, `mat_resin` Pine Resin, `mat_stone` River Stone - Category `Material`, non-sellable.
+- **Woodcutter's Axe** (`ItemsConfig`, `EquipService`, `DataService`): standalone `tool_axe` (`ToolKind = "Axe"`), granted to new/default profiles and sanitized into older ones; chopping requires the axe selected and proximity <= 16 studs; yields Cedar Timber (scale-bonused) plus chance rolls for Heartwood Plank, Forest Fiber, Pine Resin, and River Stone.
+- **Furniture crafting** (`FurnitureConfig`, `EconomyService`): every furniture def gains `CraftCost`; `BuyFurniture` validates coins (`Price`) + materials atomically, rolls back partial grants on failure. New items: Pine Bed 2x3, Pantry Cupboard 2x1, Framed Cove Painting 1x1, Pine Dining Table 3x2. Sell All protects `Material` items; `isUpgradeMaterial` also includes `CraftCost` mats.
+- **Indoor building** (`ShelterBuilder`, `ShelterService`, `BuildController`, `GridMath`): interior floor marked `BuildInteriorFloor`; `ShelterState` exposes `InteriorMinX/MaxX/MinZ/MaxZ`, `InteriorFloorY`, `HasInterior`; `GridMath.IsWithinRegion` and BuildController accept placements wholly in yard or wholly in interior; move mode crosses regions; existing `BuildController` anti-spam/action guard preserved.
+- **Cove Bike** (`TransportService.luau`, new): server-only, no persistence, welded mount + WalkSpeed 26/JumpPower 58/JumpHeight 8.6, E parks after 1.5s arm delay, restores previous stats (admin floor 18), death/respawn/leave cleanup and return home to `(32, 26)` (yaw -32 degrees).
+- **Ocean expansion + invisible barriers** (`ExplorationService`): SeaWater shelf/deep sheets and CoastSeaBed/DeepSeaBed enlarged with abutting seams; `OceanBarriers` folder with eight 16-stud, `CanQuery=false` walls: shoreline z=-166 split around pier gap x -6.4..6.4, pier end z=-212 and sides x +/-7, outer limits x +/-690 and z=-1100.
+- **Admin materials** (`AdminService`): `ADMIN_MATERIAL_STOCK = 9999`, 2-second top-up alongside coins (sync only when changed); passcode still only in `AdminService.luau`.
+
+### UI & audio
+
+- `UIController.util`/pictogram rendering: procedural vector-style category icons for Phone apps, Travel bubbles, Satchel filter pills, and Journal tabs (no letter glyphs); new `pine` semantic Travel icon for **Heartwood Forest** (TravelConfig order 7, position (0, 500), yaw 180).
+- Satchel **Materials** filter pill, material labels/tints, Carpentry `CraftCost` owned/needed rows, disabled/flags for missing mats, Craft buttons with live refresh; guide text updated for forest, chopping, caches, crafting, indoor building, Cove Bike.
+- **SFXMint CC0 audio staged** in `src/assets/Sounds/`: `chop-branch-axe-02.wav` (axe chop), `bike-bell-01.wav` (Cove Bike bell), `soft-add-item-pop-67.wav` (soft UI pop for PlantSeed/ForagePick), with `sfxmint-manifest.json` provenance and `SOUNDS.md` wiring steps. Needs Creator Hub upload to become `rbxassetid://` IDs before `SoundConfig.luau` changes; `SFXMINT_API_KEY` is a local env var and never committed.
+
+### Map & desktop tooling
+
+- `docs/world-map-data.js` is the editable world-map source (29 areas incl. 12 lots, 16 paths, 33 peaks, 37 markers, 8 ocean barriers, 9 exclusions, 19 tracker items + 14 Studio checks). `scripts/build-world-map.mjs` generates deterministic `docs/world-map.svg`; `docs/world-map.html` + `world-map.js` + `world-map.css` provide the interactive viewer.
+- Obsidian vault is the repo root; home note is `docs/Home.md`. `.obsidian/` is local workspace state and not committed.
+- Figma Desktop has the poster imported into an editable draft (see `Figma/README.md` and `Figma/figma-import-screenshot.png`).
 
 ---
 

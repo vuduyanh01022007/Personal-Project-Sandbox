@@ -7,6 +7,10 @@
 -- shelter district for when the player's own zone is not ready, and the
 -- server resolves the real arrival per player (see TravelService). Old
 -- clients that still send "shelter" keep working through Aliases below.
+--
+-- Icon is a semantic UI icon key ("sprout", "cottage", "market", "mountain",
+-- "wave", "ferry"), not a literal glyph. The client renderer dispatches on
+-- this key to draw a procedural vector-style icon; it never renders Icon text.
 
 export type Destination = {
 	Id: string,
@@ -24,7 +28,7 @@ local Destinations: { Destination } = {
 		Id = "farm",
 		DisplayName = "Farm",
 		Subtitle = "Crop plots, spawn, and the farmyard",
-		Icon = "F",
+		Icon = "sprout",
 		AccentColor = Color3.fromRGB(99, 132, 79),
 		Position = Vector3.new(0, 0, 20),
 		Yaw = 0,
@@ -34,7 +38,7 @@ local Destinations: { Destination } = {
 		Id = "homestead",
 		DisplayName = "Homestead",
 		Subtitle = "Your shelter, yard, and guestbook",
-		Icon = "H",
+		Icon = "cottage",
 		AccentColor = Color3.fromRGB(121, 150, 112),
 		Position = Vector3.new(222, 0, 0),
 		Yaw = 180,
@@ -44,7 +48,7 @@ local Destinations: { Destination } = {
 		Id = "market",
 		DisplayName = "Market Plaza",
 		Subtitle = "Seed Shop, Selling Stand, and carpentry",
-		Icon = "M",
+		Icon = "market",
 		AccentColor = Color3.fromRGB(195, 158, 72),
 		Position = Vector3.new(0, 0, 150),
 		Yaw = 180,
@@ -54,7 +58,7 @@ local Destinations: { Destination } = {
 		Id = "mountain",
 		DisplayName = "Mountain Cliff",
 		Subtitle = "Terraced peaks, gravel trails, and mountain forage",
-		Icon = "T",
+		Icon = "mountain",
 		AccentColor = Color3.fromRGB(104, 128, 88),
 		Position = Vector3.new(-70, 0, 20),
 		Yaw = 90,
@@ -64,7 +68,7 @@ local Destinations: { Destination } = {
 		Id = "coast",
 		DisplayName = "Coast & Pier",
 		Subtitle = "Beach, lanterns, and the fishing pier",
-		Icon = "C",
+		Icon = "wave",
 		AccentColor = Color3.fromRGB(64, 140, 160),
 		Position = Vector3.new(0, 0, -160),
 		Yaw = 0,
@@ -74,11 +78,21 @@ local Destinations: { Destination } = {
 		Id = "ferry",
 		DisplayName = "Ferry Landing",
 		Subtitle = "The Ferryman berths at the pier end when docked",
-		Icon = "F",
+		Icon = "ferry",
 		AccentColor = Color3.fromRGB(195, 158, 72),
 		Position = Vector3.new(0, 0, -188),
 		Yaw = 0,
 		Order = 6,
+	},
+	{
+		Id = "forest",
+		DisplayName = "Heartwood Forest",
+		Subtitle = "Forest trails, chop-able timber, and a hidden grove",
+		Icon = "pine",
+		AccentColor = Color3.fromRGB(84, 116, 86),
+		Position = Vector3.new(0, 0, 500),
+		Yaw = 180,
+		Order = 7,
 	},
 }
 

@@ -55,6 +55,8 @@ local highlightedUid: string? = nil
 local renderConnection: RBXScriptConnection? = nil
 local currentZone: Model? = nil
 local currentPad: BasePart? = nil
+local currentInteriorFloor: BasePart? = nil
+local interiorSignature = ""
 local gridCellsX = 0
 local gridCellsZ = 0
 local ghostValid: boolean? = nil
@@ -122,6 +124,55 @@ end
 
 local function padOrigin(pad: BasePart): CFrame
 	return pad.CFrame * CFrame.new(0, pad.Size.Y / 2 + 0.02, 0)
+end
+
+-- Interior placement shares the pad's XZ lattice but sits at the house floor
+-- height. The bounds are inclusive-min / exclusive-max cell indices and are
+-- replicated in ShelterState once the server has built the interior.
+type InteriorBounds = {
+	MinX: number,
+	MaxX: number,
+	MinZ: number,
+	MaxZ: number,
+	FloorY: number,
+	Enabled: boolean,
+}
+
+local function readInterior(state: Types.ShelterState): InteriorBounds
+	return {
+		MinX = state.InteriorMinX,
+		MaxX = state.InteriorMaxX,
+		MinZ = state.InteriorMinZ,
+		MaxZ = state.InteriorMaxZ,
+		FloorY = state.InteriorFloorY,
+		Enabled = state.HasInterior,
+	}
+end
+
+local function hasInterior(bounds: InteriorBounds): boolean
+	return bounds.Enabled and bounds.MaxX > bounds.MinX and bounds.MaxZ > bounds.MinZ
+end
+
+local function interiorOrigin(pad: BasePart, bounds: InteriorBounds): CFrame
+	local origin = padOrigin(pad)
+	return origin * CFrame.new(0, bounds.FloorY - origin.Position.Y, 0)
+end
+
+local INTERIOR_FLOOR_NAMES = { "TentFloor", "CabinFloor", "CottageFloor" }
+
+local function findInteriorFloor(zone: Model): BasePart?
+	for _, descendant in zone:GetDescendants() do
+		if descendant:IsA("BasePart") and descendant:GetAttribute("BuildInteriorFloor") == true then
+			return descendant
+		end
+	end
+	for _, name in INTERIOR_FLOOR_NAMES do
+		local found = zone:FindFirstChild(name, true)
+		if found and found:IsA("BasePart") then
+			return found
+		end
+	end
+	return nil
 end
 
 -- Mouse locations are viewport coordinates; TouchTap positions are screen
@@ -301,6 +352,49 @@ local function rebuildGrid(state: Types.ShelterState)
 		line.Transparency = 0.72
 		line.Parent = gridFolder
 	end
+
+	-- Interior overlay: warm gold lines just above the house floor, drawn only
+	-- when the server has replicated a non-empty interior region.
+	local bounds = readInterior(state)
+	if not hasInterior(bounds) then
+		return
+	end
+	local interior = interiorOrigin(currentPad, bounds)
+	local interiorX = (bounds.MaxX - bounds.MinX) * GridMath.GRID_SIZE
+	local interiorZ = (bounds.MaxZ - bounds.MinZ) * GridMath.GRID_SIZE
+	local centerX = (bounds.MinX + bounds.MaxX) / 2 * GridMath.GRID_SIZE
+	local centerZ = (bounds.MinZ + bounds.MaxZ) / 2 * GridMath.GRID_SIZE
+	local interiorTint = Color3.fromRGB(214, 184, 120)
+
+	for index = bounds.MinX, bounds.MaxX do
+		local line = Instance.new("Part")
+		line.Name = "InteriorGridLine"
+		line.Size = Vector3.new(0.045, 0.02, interiorZ + 0.08)
+		line.CFrame = interior * CFrame.new(index * GridMath.GRID_SIZE, 0.015, centerZ)
+		line.Anchored = true
+		line.CanCollide = false
+		line.CanTouch = false
+		line.CanQuery = false
+		line.Material = Enum.Material.Neon
+		line.Color = interiorTint
+		line.Transparency = 0.72
+		line.Parent = gridFolder
+	end
+
+	for index = bounds.MinZ, bounds.MaxZ do
+		local line = Instance.new("Part")
+		line.Name = "InteriorGridLine"
+		line.Size = Vector3.new(interiorX + 0.08, 0.02, 0.045)
+		line.CFrame = interior * CFrame.new(centerX, 0.015, index * GridMath.GRID_SIZE)
+		line.Anchored = true
+		line.CanCollide = false
+		line.CanTouch = false
+		line.CanQuery = false
+		line.Material = Enum.Material.Neon
+		line.Color = interiorTint
+		line.Transparency = 0.72
+		line.Parent = gridFolder
+	end
 end
 
 local function refreshZone(): boolean
@@ -310,6 +404,8 @@ local function refreshZone(): boolean
 	if not zone or not pad then
 		currentZone = nil
 		currentPad = nil
+		currentInteriorFloor = nil
+		interiorSignature = ""
 		gridCellsX = 0
 		gridCellsZ = 0
 		clearMoveState(true)
@@ -319,10 +415,24 @@ local function refreshZone(): boolean
 		return false
 	end
 
-	local changed = currentZone ~= zone or currentPad ~= pad
-	local resized = gridCellsX ~= state.GridCellsX or gridCellsZ ~= state.GridCellsZ
+	local interiorFloor = findInteriorFloor(zone)
+	local bounds = readInterior(state)
+	local signature = string.format(
+		"%d:%d:%d:%d:%.3f",
+		bounds.MinX,
+		bounds.MaxX,
+		bounds.MinZ,
+		bounds.MaxZ,
+		bounds.FloorY
+	)
+	local changed = currentZone ~= zone or currentPad ~= pad or currentInteriorFloor ~= interiorFloor
+	local resized = gridCellsX ~= state.GridCellsX
+		or gridCellsZ ~= state.GridCellsZ
+		or interiorSignature ~= signature
 	currentZone = zone
 	currentPad = pad
+	currentInteriorFloor = interiorFloor
+	interiorSignature = signature
 
 	if changed or resized then
 		gridCellsX = state.GridCellsX
@@ -396,7 +506,11 @@ local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { currentPad }
+	local includeFilter: { Instance } = { currentPad }
+	if currentInteriorFloor then
+		table.insert(includeFilter, currentInteriorFloor)
+	end
+	params.FilterDescendantsInstances = includeFilter
 	local result = Workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
 	if not result then
 		hideGhost()
@@ -405,11 +519,17 @@ local function updatePlacementGhost(pointer: Vector2?, isScreenPoint: boolean?)
 	end
 
 	local state = UIController.getShelterState()
-	local origin = padOrigin(currentPad)
+	local bounds = readInterior(state)
+	local aimingInterior = currentInteriorFloor ~= nil
+		and result.Instance == currentInteriorFloor
+		and hasInterior(bounds)
+	local origin = if aimingInterior then interiorOrigin(currentPad, bounds) else padOrigin(currentPad)
 	local gridX, gridZ = GridMath.WorldToGrid(origin, result.Position)
 	local cells = GridMath.GetOccupiedCells(gridX, gridZ, def.Footprint, rotationSteps)
 	local occupied = buildOccupancy(state, movingUid)
-	local inBounds = GridMath.IsWithinBounds(cells, state.GridCellsX / 2, state.GridCellsZ / 2)
+	local inBounds = if aimingInterior
+		then GridMath.IsWithinRegion(cells, bounds.MinX, bounds.MaxX, bounds.MinZ, bounds.MaxZ)
+		else GridMath.IsWithinBounds(cells, state.GridCellsX / 2, state.GridCellsZ / 2)
 	local overlaps = GridMath.HasOverlap(cells, occupied)
 	local hasCapacity = moveMode or state.PlacedCount < state.MaxFurniture
 	local valid = inBounds and not overlaps and hasCapacity
@@ -738,6 +858,8 @@ exitBuildMode = function()
 	clearFolder(gridFolder)
 	currentZone = nil
 	currentPad = nil
+	currentInteriorFloor = nil
+	interiorSignature = ""
 	gridCellsX = 0
 	gridCellsZ = 0
 	UIController.setBuildPickupActive(false)
@@ -793,7 +915,7 @@ local function enterBuildMode()
 	if root and root:IsA("BasePart") and (pad.Position - root.Position).Magnitude > 34 then
 		toast("Build Mode — your clearing is east of the farm. Walk over and aim at the pad.", "info")
 	else
-		toast("Build Mode — aim at your clearing to place furniture.", "info")
+		toast("Build Mode — aim at your clearing or house floor to place furniture.", "info")
 	end
 end
 

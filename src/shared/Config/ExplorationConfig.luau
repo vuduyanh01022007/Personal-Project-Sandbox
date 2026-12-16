@@ -83,6 +83,20 @@ local Items: { Types.ItemDef } = {
 		JournalTab = "Mountain",
 	},
 	{
+		Id = "rare_heartwood_bloom",
+		DisplayName = "Heartwood Bloom",
+		Category = "RareFind",
+		Description = "A luminous bloom from the ancient Heartwood tree, found only in the hidden grove.",
+		Icon = "H",
+		AccentColor = Color3.fromRGB(240, 190, 90),
+		Order = 5,
+		SellPrice = 250,
+		Rarity = "Mythic",
+		Biome = "Mountain",
+		JournalTab = "Mountain",
+		Forageable = false,
+	},
+	{
 		Id = "rare_quartz_crystal",
 		DisplayName = "Quartz Summit Crystal",
 		Category = "RareFind",
@@ -183,7 +197,7 @@ local function rollForage(biome: Types.Biome, luckMultiplier: number?): Types.It
 	local totalWeight = 0
 
 	for _, item in Items do
-		if item.Biome == biome and item.Rarity then
+		if item.Biome == biome and item.Rarity and item.Forageable ~= false then
 			local weight = adjustedWeight(item.Rarity, luck)
 			if weight > 0 then
 				table.insert(candidates, item)

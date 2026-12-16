@@ -61,6 +61,7 @@ local function defaultData(): Types.PlayerData
 			tool_watering_can = 1,
 			tool_fishing_rod = 1,
 			tool_forage_basket_reed = 1,
+			tool_axe = 1,
 		},
 		Plots = {},
 		Shelter = {
@@ -312,6 +313,13 @@ local function sanitizeData(raw: any): Types.PlayerData
 				data.Inventory[def.ItemId] = 1
 			end
 		end
+	end
+
+	-- Every profile owns a Woodcutter's Axe for chopping forest trees. The axe
+	-- is not an upgradeable tool tier, so it is granted here rather than by the
+	-- tier mirror above and is never removed by it.
+	if (data.Inventory.tool_axe or 0) < 1 then
+		data.Inventory.tool_axe = 1
 	end
 
 	if typeof(raw.UnlockedZones) == "table" then

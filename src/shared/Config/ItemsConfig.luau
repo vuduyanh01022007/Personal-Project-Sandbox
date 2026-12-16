@@ -9,6 +9,7 @@ local FurnitureConfig = require(script.Parent.FurnitureConfig)
 local ExplorationConfig = require(script.Parent.ExplorationConfig)
 local FishingConfig = require(script.Parent.FishingConfig)
 local ToolsConfig = require(script.Parent.ToolsConfig)
+local MaterialConfig = require(script.Parent.MaterialConfig)
 
 type ItemsModule = {
 	Items: { [string]: Types.ItemDef },
@@ -107,6 +108,24 @@ for _, rawLine in ToolsConfig.lines() do
 	end
 end
 
+-- The Woodcutter's Axe is a standalone crafting tool, not an upgradeable
+-- ToolsConfig tier line: every player starts with one and uses it to chop
+-- forest trees for crafting materials.
+items["tool_axe"] = {
+	Id = "tool_axe",
+	DisplayName = "Woodcutter's Axe",
+	Category = "Tool",
+	Description = "A sturdy forest axe. Chop trees for timber and crafting materials.",
+	Icon = "A",
+	AccentColor = Color3.fromRGB(150, 116, 82),
+	Order = 4,
+	ToolKind = "Axe",
+}
+
+for _, item in MaterialConfig.All do
+	items[item.Id] = item
+end
+
 for _, item in ExplorationConfig.Items do
 	items[item.Id] = item
 end
@@ -151,8 +170,9 @@ local CATEGORY_RANK: { [Types.ItemCategory]: number } = {
 	Crop = 3,
 	Forage = 4,
 	Fish = 5,
-	RareFind = 6,
-	Furniture = 7,
+	Material = 6,
+	RareFind = 7,
+	Furniture = 8,
 }
 
 local function sortItems(list: { Types.ItemDef })

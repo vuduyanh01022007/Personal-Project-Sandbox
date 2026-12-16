@@ -765,6 +765,63 @@ local function buildForageBasket(item: Types.ItemDef): Tool
 	return tool
 end
 
+local function buildAxe(item: Types.ItemDef): Tool
+	local tool = newTool(item)
+	local handle = makePart(tool, "Handle", Vector3.new(0.2, 1.9, 0.2), CFrame.new(0, -0.3, 0), Color3.fromRGB(139, 103, 70), Enum.Material.Wood)
+
+	addWelded(
+		tool,
+		handle,
+		"GripWrap",
+		Vector3.new(0.27, 0.55, 0.27),
+		CFrame.new(0, -0.7, 0),
+		Color3.fromRGB(104, 76, 52),
+		Enum.Material.Fabric
+	)
+	-- Steel eye block where the bit meets the haft.
+	addWelded(
+		tool,
+		handle,
+		"AxeEye",
+		Vector3.new(0.34, 0.44, 0.55),
+		CFrame.new(0, 0.45, -0.08),
+		Color3.fromRGB(112, 116, 120),
+		Enum.Material.Metal
+	)
+	-- Wedge-shaped bit flaring toward the cutting edge at the front (-Z).
+	addWelded(
+		tool,
+		handle,
+		"AxeBit",
+		Vector3.new(0.16, 0.85, 1.0),
+		CFrame.new(0, 0.5, -0.7),
+		Color3.fromRGB(148, 152, 156),
+		Enum.Material.Metal,
+		Enum.PartType.Wedge
+	)
+	addWelded(
+		tool,
+		handle,
+		"AxeEdge",
+		Vector3.new(0.18, 0.9, 0.18),
+		CFrame.new(0, 0.5, -1.18),
+		Color3.fromRGB(196, 200, 204),
+		Enum.Material.Metal
+	)
+	addWelded(
+		tool,
+		handle,
+		"AxePoll",
+		Vector3.new(0.3, 0.36, 0.42),
+		CFrame.new(0, 0.45, 0.36),
+		Color3.fromRGB(96, 100, 104),
+		Enum.Material.Metal
+	)
+
+	tool.Grip = CFrame.Angles(math.rad(-24), 0, math.rad(8))
+	return tool
+end
+
 local function buildTool(item: Types.ItemDef): Tool?
 	if item.Category == "Seed" then
 		return buildSeedBag(item)
@@ -778,6 +835,8 @@ local function buildTool(item: Types.ItemDef): Tool?
 		return buildFishingRod(item)
 	elseif item.Category == "Tool" and item.ToolKind == "ForageBasket" then
 		return buildForageBasket(item)
+	elseif item.Category == "Tool" and item.ToolKind == "Axe" then
+		return buildAxe(item)
 	end
 	return nil
 end
@@ -893,6 +952,19 @@ local function hookPlayer(player: Player)
 	player.CharacterRemoving:Connect(function()
 		destroyHeldTool(player)
 	end)
+end
+
+-- Server gameplay checks (e.g. tree chopping) read the currently selected
+-- item through here instead of trusting any client-supplied id.
+function EquipService.getSelectedItemId(player: Player): string?
+	local itemId = selectedItems[player]
+	if not itemId then
+		return nil
+	end
+	if not isStillOwned(player, itemId) then
+		return nil
+	end
+	return itemId
 end
 
 function EquipService.init()

@@ -4,7 +4,7 @@
 
 Farm a small plot by the water, build and furnish a cabin, then wander the pine-covered mountain and the tide line for forage, fish, and rare finds. Saltpine Cove is designed to be a calm place you return to — short, satisfying sessions instead of a grind.
 
-> **Status:** Phases 1–6 are implemented. Automated parsing, type analysis, and `rojo build` are clean. The held-harvest hip cosmetic fix and the two-player live-server visit pass are code-complete and listed for Studio/live verification.
+> **Status:** Phases 1-6 plus the **Expansion Pass** (border mountain ring, denser interior peaks, dense mixed Heartwood Forest with choppable trees, Woodcutter's Axe and wild caches, Heartwood Grove discovery, material-cost furniture crafting, indoor homestead building, Cove Bike, expanded ocean + invisible barriers, admin materials, and the procedural pictogram/UI pass) are implemented in code. Automated parsing, type analysis, and `rojo build` are clean. Uncommitted at the time of writing; the expansion's Studio visual/functional checklist is in [`docs/PHASE6_TESTING.md`](docs/PHASE6_TESTING.md#k-expansion-pass). A visual build tracker and interactive world map live in [`docs/world-map.html`](docs/world-map.html) and [`docs/world-map.svg`](docs/world-map.svg).
 
 ---
 
@@ -22,6 +22,7 @@ Farm a small plot by the water, build and furnish a cabin, then wander the pine-
 - [Atmosphere, serenity & neighbours](#atmosphere-serenity--neighbours)
 - [Quality of life & settings](#quality-of-life--settings)
 - [World layout](#world-layout)
+- [World map & expansion pass](#world-map--expansion-pass)
 - [Architecture](#architecture)
 - [Data schema (v7)](#data-schema-v7)
 - [Project structure](#project-structure)
@@ -409,6 +410,34 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 
 ---
 
+## World map & expansion pass
+
+### World build map (visual tracker)
+
+- **Interactive viewer:** open `docs/world-map.html` (served with the `docs/` folder; no dependencies). Pan/zoom, hover tooltips, click-to-select feature cards, search, layer toggles persisted in localStorage, Explore/Tracker/Layers & Legend tabs, per-feature links (`#feature=<id>`), and a 14-item Studio checklist saved locally.
+- **Static poster:** `docs/world-map.svg` is a standalone 1800x1200 printable atlas generated from the same data. **Editable source of truth:** `docs/world-map-data.js` (coordinates in studs, +X east, +Z down/forest, ocean at top). Rebuild the poster with `node scripts/build-world-map.mjs`.
+- Coordinates/labels use the game's own axes rather than compass north: the ocean is at -Z (top), Heartwood Forest and the border ring are at +Z (bottom).
+- **Shared app folders:** [`Obsidian/README.md`](Obsidian/README.md) (vault home note `docs/Home.md`), [`Figma/README.md`](Figma/README.md) (Figma Desktop import preview and update workflow), [`SFXMint/README.md`](SFXMint/README.md) (CC0 audio provenance in `src/assets/Sounds/`).
+
+### Expansion Pass systems (code-complete, Studio pass pending)
+
+| System | Implementation |
+| --- | --- |
+| **Border mountain ring** | `TerrainBuilder` adds 27 broad border massifs on the west, south, and east land sides (~95-130 stud tops, raw 104-142), with foothill aprons and zero heights on the coast/ocean side (`z < -95`). |
+| **Denser interior peaks** | `ExplorationService` adds six climbable 18-24-stud mountains in open basin pockets (south-west, north-east, east basin, north-west, beach-side crag, central basin); Main Cliff stays 81 studs. |
+| **Heartwood Forest** | `ForestService` spawns ~410 mixed-species trees (105 choppable), 60 wild material caches, and the Heartwood Grove near `(70, 545)`; new travel destination **Heartwood Forest** `(0, 500)`, order 7, yaw 180, icon key `pine`. |
+| **Woodcutter's Axe & chopping** | Standalone `tool_axe` (`ToolKind = "Axe"`, granted/sanitized, not a tool tier). Equip it near a choppable tree for Cedar Timber plus chance rolls of Heartwood Plank, Forest Fiber, Pine Resin, or River Stone; trees respawn (28-50 s). |
+| **Wild Material Caches** | Distinct world props gathered by proximity with cooldown/respawn and weighted material yields (x10 for admins). |
+| **Heartwood Grove discovery** | Inspect the Whispering Heartwood shrine for the unique Mythic `rare_heartwood_bloom` (Heartwood Bloom, sell 250) and a one-time starter bundle (4 Heartwood Plank + 2 Pine Resin); recorded in the Journal, never duplicated on re-inspect. |
+| **Materials & crafting** | `MaterialConfig` defines five non-sellable Material items (Cedar Timber, Heartwood Plank, Forest Fiber, Pine Resin, River Stone). Every furniture definition has `CraftCost`; Carpenter validates coins + materials atomically (rollback on failure). Adds Pine Bed (2x3), Pantry Cupboard (2x1), Framed Cove Painting (1x1), Pine Dining Table (3x2). Sell All protects craft materials. |
+| **Indoor building** | `ShelterBuilder` marks interior floor parts `BuildInteriorFloor`; `ShelterState` syncs `InteriorMinX/MaxX/MinZ/MaxZ`, `InteriorFloorY`, `HasInterior`. `BuildController` raycasts yard + interior floors and accepts furniture only wholly in the yard or wholly in the interior; move mode spans both. |
+| **Cove Bike** | Server-only `TransportService.luau` parks the low-poly Cove Bike near the farm `(32, 26)`. Ride prompt mounts/welds it to the root (WalkSpeed 26, JumpPower 58, JumpHeight 8.6), E parks it on the ground and restores prior stats; death, respawn, and leave clean up and send it home. |
+| **Expanded ocean + barriers** | Larger SeaWater/sea-floor sheets (FishingZone) framed by invisible `OceanBarrier` walls (16 studs tall, CanQuery=false): shoreline at z -166 split around the pier gap (x -6.4..6.4), pier end/side closures, outer perimeter at x +/-690 and z -1100. |
+| **Admin materials** | `AdminService` tops up every MaterialConfig item to 9,999 every 2 seconds for admins (sync only when changed); passcode remains only in `AdminService.luau`. |
+| **UI / audio pass** | Procedural pictograms replace letter glyphs on Phone apps, Travel bubbles, Satchel filter pills (including Materials), and Journal tabs; material tints, CraftCost owned/needed rows + Craft buttons with live refresh; `pine` travel icon; updated guide copy. Three CC0 SFXMint sounds are staged in `src/assets/Sounds/` for Creator Hub upload and `SoundConfig` wiring. |
+
+---
+
 ## Architecture
 
 ### Server-authoritative by design
@@ -694,6 +723,7 @@ Current state: parse clean, type analysis clean, `rojo build` clean.
 | **4** | Tool tiers, land expansion, traveling Ferryman | ✅ Implemented |
 | **5** | Atmosphere, weather, serenity, visits, guestbook | ✅ Implemented |
 | **6** | QoL, settings/admin, audio/feedback polish, onboarding, move mode, held-harvest fix, 2-player hardening, phone menu, terrain/travel/transition/sign polish | ✅ Implemented — Studio/live checklist pending |
+| **Expansion** | Border ring, denser inner peaks, Heartwood Forest + axe/chop + caches, Heartwood Grove, material crafting + 4 furniture pieces, indoor Build Mode, Cove Bike, expanded ocean + barriers, admin materials, procedural pictograms/UI, world map | Implemented in code - uncommitted; Studio checklist pending |
 
 ### Ideas for later
 
@@ -716,7 +746,9 @@ Current state: parse clean, type analysis clean, `rojo build` clean.
 
 - [Jazz playlist and track credits](docs/JAZZ_PLAYLIST.md) · [CSV](docs/JAZZ_PLAYLIST.csv)
 - [Project handoff notes](PROJECT_HANDOFF.md)
-- Phase checklists: [1](docs/PHASE1_TESTING.md) · [2](docs/PHASE2_TESTING.md) · [3](docs/PHASE3_TESTING.md) · [4](docs/PHASE4_TESTING.md) · [5](docs/PHASE5_TESTING.md) · [6](docs/PHASE6_TESTING.md)
+- World map: [interactive](docs/world-map.html) · [static poster](docs/world-map.svg) · [data](docs/world-map-data.js)
+- App folders: [Obsidian](Obsidian/README.md) · [Figma](Figma/README.md) · [SFXMint](SFXMint/README.md)
+- Phase checklists: [1](docs/PHASE1_TESTING.md) · [2](docs/PHASE2_TESTING.md) · [3](docs/PHASE3_TESTING.md) · [4](docs/PHASE4_TESTING.md) · [5](docs/PHASE5_TESTING.md) · [6, including expansion](docs/PHASE6_TESTING.md)
 
 Built with **Roblox**, **Luau**, and **Rojo**. The world, furniture, trees, vendors, and UI are generated procedurally in Luau; the only external content is the public Roblox avatar service and the Creator Store music tracks.
 

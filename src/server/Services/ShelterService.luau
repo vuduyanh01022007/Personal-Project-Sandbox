@@ -35,6 +35,13 @@ type ZoneRuntime = {
 	Furniture: Folder,
 	Occupancy: { [string]: string },
 	Items: { [string]: Model },
+	InteriorFloor: BasePart?,
+	InteriorMinX: number,
+	InteriorMaxX: number,
+	InteriorMinZ: number,
+	InteriorMaxZ: number,
+	InteriorFloorY: number,
+	HasInterior: boolean,
 }
 
 local MAX_SHELTER_LANES = WorldLayout.maxShelterLanes()
@@ -129,6 +136,12 @@ local function defaultState(): Types.ShelterState
 		PlacedCount = 0,
 		ComfortScore = 0,
 		PlacedItems = {},
+		InteriorMinX = 0,
+		InteriorMaxX = 0,
+		InteriorMinZ = 0,
+		InteriorMaxZ = 0,
+		InteriorFloorY = 0,
+		HasInterior = false,
 	}
 end
 
@@ -139,6 +152,9 @@ function ShelterService.getState(player: Player): Types.ShelterState
 	end
 
 	local tierDef = getTierDef(data.Shelter.Tier)
+	-- Interior bounds come from the live zone (measured from the built
+	-- floor); until the zone is ready they report empty, matching defaultState.
+	local runtime = zonesByUserId[player.UserId]
 	return {
 		Tier = tierDef.Tier,
 		TierName = tierDef.Name,
@@ -149,6 +165,12 @@ function ShelterService.getState(player: Player): Types.ShelterState
 		PlacedCount = countPlaced(data),
 		ComfortScore = computeComfort(data),
 		PlacedItems = copyPlacedItems(data.Shelter.PlacedItems),
+		InteriorMinX = if runtime then runtime.InteriorMinX else 0,
+		InteriorMaxX = if runtime then runtime.InteriorMaxX else 0,
+		InteriorMinZ = if runtime then runtime.InteriorMinZ else 0,
+		InteriorMaxZ = if runtime then runtime.InteriorMaxZ else 0,
+		InteriorFloorY = if runtime then runtime.InteriorFloorY else 0,
+		HasInterior = if runtime then runtime.HasInterior else false,
 	}
 end
 
@@ -236,6 +258,47 @@ end
 
 local function placementOrigin(runtime: ZoneRuntime): CFrame
 	return runtime.Pad.CFrame * CFrame.new(0, runtime.Pad.Size.Y / 2 + 0.02, 0)
+end
+
+-- Interior origin shares the pad's XZ lattice but sits on the house floor
+-- top, so GridToWorld lands interior furniture on the floorboards.
+local function interiorOrigin(runtime: ZoneRuntime): CFrame
+	return runtime.Pad.CFrame * CFrame.new(0, runtime.InteriorFloorY - runtime.Pad.Position.Y, 0)
+end
+
+local function cellsInInterior(runtime: ZoneRuntime, cells: { string }): boolean
+	if not runtime.HasInterior then
+		return false
+	end
+	return GridMath.IsWithinRegion(
+		cells,
+		runtime.InteriorMinX,
+		runtime.InteriorMaxX,
+		runtime.InteriorMinZ,
+		runtime.InteriorMaxZ
+	)
+end
+
+-- A placement is valid when every cell lies in the yard grid OR every cell
+-- lies inside the house interior. The two regions are disjoint on the
+-- lattice (the gap between pad edge and house), so occupancy keys can never
+-- collide across regions and pieces can move freely between them.
+local function cellsAreBuildable(
+	runtime: ZoneRuntime,
+	cells: { string },
+	tierDef: Types.ShelterTierDef
+): boolean
+	if GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
+		return true
+	end
+	return cellsInInterior(runtime, cells)
+end
+
+local function originForCells(runtime: ZoneRuntime, cells: { string }): CFrame
+	if cellsInInterior(runtime, cells) then
+		return interiorOrigin(runtime)
+	end
+	return placementOrigin(runtime)
 end
 
 local function makeDecorPart(
@@ -418,7 +481,7 @@ local function spawnFurniture(
 	end
 
 	local cells = GridMath.GetOccupiedCells(placed.GridX, placed.GridZ, def.Footprint, placed.Rotation)
-	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
+	if not cellsAreBuildable(runtime, cells, tierDef) then
 		return nil
 	end
 	if GridMath.HasOverlap(cells, runtime.Occupancy) then
@@ -431,7 +494,7 @@ local function spawnFurniture(
 	end
 
 	local placement = GridMath.GridToWorld(
-		placementOrigin(runtime),
+		originForCells(runtime, cells),
 		placed.GridX,
 		placed.GridZ,
 		def.Footprint,
@@ -514,7 +577,7 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 	-- Lanes wrap into a 3-wide neighbourhood of nine flat lots. The shared
 	-- layout keeps this grid, the terrain exclusion, and the trail in sync.
 	local position = WorldLayout.shelterLanePosition(lane)
-	local zoneModel, pad, furnitureFolder = ShelterBuilder.buildZone(tierDef, position, player.UserId)
+	local zoneModel, pad, furnitureFolder, interior = ShelterBuilder.buildZone(tierDef, position, player.UserId)
 	zoneModel.Parent = folder
 
 	local runtime: ZoneRuntime = {
@@ -524,6 +587,13 @@ local function rebuildZone(player: Player, data: Types.PlayerData)
 		Furniture = furnitureFolder,
 		Occupancy = {},
 		Items = {},
+		InteriorFloor = interior.Floor,
+		InteriorMinX = interior.MinX,
+		InteriorMaxX = interior.MaxX,
+		InteriorMinZ = interior.MinZ,
+		InteriorMaxZ = interior.MaxZ,
+		InteriorFloorY = interior.FloorY,
+		HasInterior = interior.HasInterior,
 	}
 	zonesByUserId[player.UserId] = runtime
 
@@ -614,8 +684,8 @@ local function placeFurniture(player: Player, itemId: any, gridX: any, gridZ: an
 	end
 
 	local cells = GridMath.GetOccupiedCells(x, z, def.Footprint, rotationSteps)
-	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
-		toast(player, "That spot is outside your buildable clearing.", "error")
+	if not cellsAreBuildable(runtime, cells, tierDef) then
+		toast(player, "That spot is outside your buildable yard or house.", "error")
 		return
 	end
 	if GridMath.HasOverlap(cells, runtime.Occupancy) then
@@ -758,8 +828,8 @@ local function moveFurniture(player: Player, uid: any, gridX: any, gridZ: any, r
 
 	local tierDef = getTierDef(data.Shelter.Tier)
 	local cells = GridMath.GetOccupiedCells(x, z, def.Footprint, rotationSteps)
-	if not GridMath.IsWithinBounds(cells, tierDef.GridCellsX / 2, tierDef.GridCellsZ / 2) then
-		toast(player, "That spot is outside your buildable clearing.", "error")
+	if not cellsAreBuildable(runtime, cells, tierDef) then
+		toast(player, "That spot is outside your buildable yard or house.", "error")
 		return
 	end
 	for _, cell in cells do
@@ -792,7 +862,7 @@ local function moveFurniture(player: Player, uid: any, gridX: any, gridZ: any, r
 		end
 	end
 
-	local origin = placementOrigin(runtime)
+	local origin = originForCells(runtime, cells)
 	local worldCFrame = GridMath.GridToWorld(origin, x, z, def.Footprint, rotationSteps)
 	if model then
 		model:PivotTo(worldCFrame)

@@ -18,6 +18,8 @@ local WorldLayout = require(Config:WaitForChild("WorldLayout"))
 local ToolsConfig = require(Config:WaitForChild("ToolsConfig"))
 local LandConfig = require(Config:WaitForChild("LandConfig"))
 local ShelterConfig = require(Config:WaitForChild("ShelterConfig"))
+local FurnitureConfig = require(Config:WaitForChild("FurnitureConfig"))
+local MaterialConfig = require(Config:WaitForChild("MaterialConfig"))
 
 local Utils = Shared:WaitForChild("Utils")
 local Proximity = require(Utils:WaitForChild("Proximity"))
@@ -138,6 +140,18 @@ local function ensureUpgradeMaterials()
 				upgradeMaterials[itemId] = true
 			end
 		end
+	end
+	-- Furniture crafting materials are protected too: Sell All must never
+	-- liquidate the timber earmarked for the next homestead piece.
+	for _, def in FurnitureConfig.All do
+		if def.CraftCost then
+			for itemId in def.CraftCost do
+				upgradeMaterials[itemId] = true
+			end
+		end
+	end
+	for _, item in MaterialConfig.All do
+		upgradeMaterials[item.Id] = true
 	end
 end
 
@@ -645,7 +659,7 @@ local function buyFurniture(player: Player, itemId: any)
 		return
 	end
 	if not Proximity.isNear(player, CARPENTRY_POSITION, STAND_INTERACT_RADIUS) then
-		toast(player, "Visit the carpentry stand to buy furniture.", "info")
+		toast(player, "Visit the carpentry stand to craft furniture.", "info")
 		return
 	end
 
@@ -666,6 +680,38 @@ local function buyFurniture(player: Player, itemId: any)
 		return
 	end
 
+	-- Furniture is now crafted, not just bought: the Coin price is the bench
+	-- fee and the piece also spends its CraftCost materials (timber, fiber,
+	-- resin, stone...) gathered from the forest. Every material is verified
+	-- before anything is deducted, and any later failure refunds in full.
+	local def = FurnitureConfig.get(itemId)
+	local craftCost = if def then def.CraftCost else nil
+	local costIds: { string } = {}
+	if craftCost then
+		for materialId in craftCost do
+			table.insert(costIds, materialId)
+		end
+		table.sort(costIds)
+		local missing: { string } = {}
+		for _, materialId in costIds do
+			local need = craftCost[materialId]
+			local have = InventoryService.count(player, materialId)
+			if have < need then
+				local materialItem = ItemsConfig.get(materialId)
+				local materialName = if materialItem then materialItem.DisplayName else materialId
+				table.insert(missing, `{need - have} more {materialName}`)
+			end
+		end
+		if #missing > 0 then
+			toast(
+				player,
+				`Missing materials for {item.DisplayName}: need {table.concat(missing, ", ")}. Chop trees in the forest for timber and materials.`,
+				"error"
+			)
+			return
+		end
+	end
+
 	if data.Coins < price then
 		toast(player, `Not enough Coins. You need {price} and have {data.Coins}.`, "error")
 		return
@@ -682,15 +728,46 @@ local function buyFurniture(player: Player, itemId: any)
 	data.Coins -= price
 	syncCoins(player, data)
 
-	if not InventoryService.add(player, itemId, 1, false) then
+	local spentMaterials: { string } = {}
+	local materialError = false
+	if craftCost then
+		for _, materialId in costIds do
+			if InventoryService.remove(player, materialId, craftCost[materialId], false) then
+				table.insert(spentMaterials, materialId)
+			else
+				materialError = true
+				break
+			end
+		end
+	end
+	if materialError then
+		if craftCost then
+			for _, materialId in spentMaterials do
+				InventoryService.add(player, materialId, craftCost[materialId], false)
+			end
+		end
 		data.Coins += price
 		syncCoins(player, data)
+		InventoryService.sync(player)
+		toast(player, "Crafting failed — nothing was spent. Please try again.", "error")
+		return
+	end
+
+	if not InventoryService.add(player, itemId, 1, false) then
+		if craftCost then
+			for _, materialId in spentMaterials do
+				InventoryService.add(player, materialId, craftCost[materialId], false)
+			end
+		end
+		data.Coins += price
+		syncCoins(player, data)
+		InventoryService.sync(player)
 		toast(player, "Could not add that furniture to your inventory.", "error")
 		return
 	end
 
 	InventoryService.sync(player)
-	toast(player, `Bought {item.DisplayName} for {price} Coins.`, "success")
+	toast(player, `Crafted {item.DisplayName} for {price} Coins.`, "success")
 end
 
 local function isSellableItem(item: Types.ItemDef?): boolean

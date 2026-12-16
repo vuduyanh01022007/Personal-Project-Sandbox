@@ -14,6 +14,8 @@ local EconomyService = require(script.Services.EconomyService)
 local FarmingService = require(script.Services.FarmingService)
 local EquipService = require(script.Services.EquipService)
 local ShelterService = require(script.Services.ShelterService)
+local ForestService = require(script.Services.ForestService)
+local TransportService = require(script.Services.TransportService)
 local EnvironmentService = require(script.Services.EnvironmentService)
 local JournalService = require(script.Services.JournalService)
 local ExplorationService = require(script.Services.ExplorationService)
@@ -47,9 +49,14 @@ LandService.init()
 MerchantService.init()
 EquipService.init()
 ShelterService.init()
+-- Forest needs AdminService (top-up state) and EquipService (axe checks)
+-- live, plus the terrain ExplorationService built; Shelter zones may exist
+-- by now too, which its ground raycasts exclude.
+ForestService.init()
 AtmosphereService.init()
 SerenityService.init()
 SocialService.init()
+TransportService.init()
 
 local function emptySnapshot(player: Player): Types.ClientSnapshot
 	return {

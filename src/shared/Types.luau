@@ -2,9 +2,9 @@
 -- Shared type definitions for Saltpine Cove.
 -- Keep this module data-only so it can be required from both the server and client.
 
-export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture" | "Forage" | "Fish" | "RareFind"
+export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture" | "Forage" | "Fish" | "RareFind" | "Material"
 
-export type ToolKind = "WateringCan" | "FishingRod" | "ForageBasket"
+export type ToolKind = "WateringCan" | "FishingRod" | "ForageBasket" | "Axe"
 
 export type RarityTier = "Common" | "Uncommon" | "Rare" | "Mythic"
 
@@ -31,6 +31,7 @@ export type ItemDef = {
 	Rarity: RarityTier?,
 	Biome: Biome?,
 	JournalTab: JournalTab?,
+	Forageable: boolean?,
 	MerchantOnly: boolean?,
 }
 
@@ -108,6 +109,7 @@ export type FurnitureDef = {
 	AccentColor: Color3,
 	Order: number,
 	MerchantOnly: boolean?,
+	CraftCost: { [string]: number }?,
 }
 
 export type ShelterRecipe = {
@@ -154,6 +156,12 @@ export type ShelterState = {
 	PlacedCount: number,
 	ComfortScore: number,
 	PlacedItems: { [string]: PlacedItemData },
+	InteriorMinX: number,
+	InteriorMaxX: number,
+	InteriorMinZ: number,
+	InteriorMaxZ: number,
+	InteriorFloorY: number,
+	HasInterior: boolean,
 }
 
 -- Discovery journal entry. Phase 3 persists one record per discovered item.

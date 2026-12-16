@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "source": "SFXMint (https://sfxmint.com)",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "retrieved": "2026-12-16",
+  "note": "Local WAV originals downloaded through the SFXMint API. Roblox cannot play local files: upload each WAV to Creator Hub, then set the matching rbxassetid:// in src/shared/Config/SoundConfig.luau. Never commit API keys.",
+  "files": [
+    {
+      "file": "chop-branch-axe-02.wav",
+      "slug": "axe-chopping-wood-02",
+      "title": "Branch Axe Chopping Wood 02",
+      "category": "impact",
+      "tags": [
+        "branch",
+        "axe",
+        "chopping",
+        "wood"
+      ],
+      "description": "An axe chops through a thick branch, for clearing paths.",
+      "durationMs": 793,
+      "audibleMs": null,
+      "pageUrl": "https://sfxmint.com/sounds/axe-chopping-wood-02",
+      "downloadUrl": "https://sfxmint.com/dl/axe-chopping-wood-02.wav",
+      "format": "wav",
+      "bytes": 139838,
+      "sha256": "f822f9ddc99cbc5cb58eb24f2b379206772ea17323161237f18a3612d96148e0",
+      "intendedCue": "ChopWood / HarvestPop (chopping trees)",
+      "suggestedVolume": 0.42,
+      "suggestedPitch": [
+        0.94,
+        1.04
+      ]
+    },
+    {
+      "file": "bike-bell-01.wav",
+      "slug": "bicycle-01",
+      "title": "Bell Bicycle 01",
+      "category": "vehicle",
+      "tags": [
+        "bicycle"
+      ],
+      "description": "A bicycle bell ringing, for streets, parks and cycling scenes.",
+      "durationMs": 1415,
+      "audibleMs": 500,
+      "pageUrl": "https://sfxmint.com/sounds/bicycle-01",
+      "downloadUrl": "https://sfxmint.com/dl/bicycle-01.wav",
+      "format": "wav",
+      "bytes": 249658,
+      "sha256": "157db80d9bff351153aa0fe9dfcc1dc95bf949c9b09061e6e3dec93d5f7b4086",
+      "intendedCue": "BikeBell (mounting Cove Bike)",
+      "suggestedVolume": 0.38,
+      "suggestedPitch": [
+        0.98,
+        1.02
+      ]
+    },
+    {
+      "file": "soft-add-item-pop-67.wav",
+      "slug": "ui-pop-67",
+      "title": "Soft Add Item Pop 67",
+      "category": "ui",
+      "tags": [
+        "soft",
+        "add",
+        "item",
+        "pop",
+        "tiny",
+        "interface",
+        "ui"
+      ],
+      "description": "A soft pop as an item is added to a list, for shopping apps.",
+      "durationMs": 274,
+      "audibleMs": null,
+      "pageUrl": "https://sfxmint.com/sounds/ui-pop-67",
+      "downloadUrl": "https://sfxmint.com/dl/ui-pop-67.wav",
+      "format": "wav",
+      "bytes": 48330,
+      "sha256": "d77bf80cbc5cfb1128ac9db99a55cfc1bcbf0c3bacc52cce1ab869572614969b",
+      "intendedCue": "PlantSeed (currently silent) / ForagePick (caches)",
+      "suggestedVolume": 0.36,
+      "suggestedPitch": [
+        0.96,
+        1.06
+      ]
+    }
+  ]
+}

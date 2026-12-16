@@ -17,3 +17,13 @@ reference/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Local API keys and secret notes
+.env
+.env.*
+sfxmint*.txt
+sfxmint-api-key*
+
+# Obsidian per-machine vault state (keep docs/Home.md instead)
+.obsidian/
+.obsidian-workspace*

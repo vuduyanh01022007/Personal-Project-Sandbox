@@ -17,6 +17,20 @@ local EnvironmentService = require(script.Parent.EnvironmentService)
 
 local ShelterBuilder = {}
 
+-- Interior build region inside the shelter building, expressed as cell
+-- indices on the pad lattice (min inclusive, max exclusive) plus the world Y
+-- of the interior floor top. Returned by buildZone so ShelterService can
+-- validate and place furniture inside the house as well as in the yard.
+export type InteriorInfo = {
+	Floor: BasePart?,
+	MinX: number,
+	MaxX: number,
+	MinZ: number,
+	MaxZ: number,
+	FloorY: number,
+	HasInterior: boolean,
+}
+
 local CANVAS = Color3.fromRGB(214, 193, 156)
 local CANVAS_DARK = Color3.fromRGB(167, 145, 112)
 local WOOD = Color3.fromRGB(132, 96, 63)
@@ -655,7 +669,57 @@ local function addYardDecor(model: Model, position: Vector3, groundY: number, ha
 	end
 end
 
-function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vector3, userId: number): (Model, BasePart, Folder)
+-- Derive the interior rectangle from the building's floor part: inset the
+-- floor by a wall-clearance margin, then snap outward to whole grid cells
+-- relative to the pad origin (the pad has no yaw, so the lattice is the
+-- world XZ offset from the pad centre in GRID_SIZE steps). The fallbacks
+-- shrink the margin if a tier would not fit at least a 2x3 bed footprint.
+local function computeInteriorInfo(shelterModel: Model, pad: BasePart, tier: number): InteriorInfo
+	local floorName = if tier == 1 then "TentFloor" elseif tier == 2 then "CabinFloor" else "CottageFloor"
+	local found = shelterModel:FindFirstChild(floorName, true)
+	if not found or not found:IsA("BasePart") then
+		return { Floor = nil, MinX = 0, MaxX = 0, MinZ = 0, MaxZ = 0, FloorY = 0, HasInterior = false }
+	end
+	local floor: BasePart = found
+	floor:SetAttribute("BuildInteriorFloor", true)
+
+	local padOrigin = pad.CFrame * CFrame.new(0, pad.Size.Y * 0.5 + 0.02, 0)
+	local baseMargin = if tier == 1 then 1.2 else 0.75
+	local result: InteriorInfo = { Floor = floor, MinX = 0, MaxX = 0, MinZ = 0, MaxZ = 0, FloorY = 0, HasInterior = false }
+	for _, margin in { baseMargin, baseMargin * 0.55, 0.3 } do
+		local halfX = floor.Size.X * 0.5 - margin
+		local halfZ = floor.Size.Z * 0.5 - margin
+		local minLocal = padOrigin:PointToObjectSpace(
+			Vector3.new(floor.Position.X - halfX, floor.Position.Y, floor.Position.Z - halfZ)
+		)
+		local maxLocal = padOrigin:PointToObjectSpace(
+			Vector3.new(floor.Position.X + halfX, floor.Position.Y, floor.Position.Z + halfZ)
+		)
+		local minX = math.ceil(minLocal.X / GridMath.GRID_SIZE)
+		local maxX = math.floor(maxLocal.X / GridMath.GRID_SIZE)
+		local minZ = math.ceil(minLocal.Z / GridMath.GRID_SIZE)
+		local maxZ = math.floor(maxLocal.Z / GridMath.GRID_SIZE)
+		result = {
+			Floor = floor,
+			MinX = minX,
+			MaxX = maxX,
+			MinZ = minZ,
+			MaxZ = maxZ,
+			FloorY = floor.Position.Y + floor.Size.Y * 0.5,
+			HasInterior = maxX > minX and maxZ > minZ,
+		}
+		if maxX - minX >= 2 and maxZ - minZ >= 3 then
+			break
+		end
+	end
+	return result
+end
+
+function ShelterBuilder.buildZone(
+	tierDef: Types.ShelterTierDef,
+	position: Vector3,
+	userId: number
+): (Model, BasePart, Folder, InteriorInfo)
 	local groundY = groundYAt(position.X, position.Z)
 	local worldX = tierDef.GridCellsX * GridMath.GRID_SIZE
 	local worldZ = tierDef.GridCellsZ * GridMath.GRID_SIZE
@@ -713,6 +777,7 @@ function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vecto
 	local pivot = shelterModel:GetPivot()
 	shelterModel:PivotTo(pivot + Vector3.new(deltaX, 0, deltaZ))
 	shelterModel.Parent = model
+	local interior = computeInteriorInfo(shelterModel, pad, tierDef.Tier)
 
 	local furniture = Instance.new("Folder")
 	furniture.Name = "Furniture"
@@ -723,7 +788,7 @@ function ShelterBuilder.buildZone(tierDef: Types.ShelterTierDef, position: Vecto
 	model.Parent = Workspace
 	CollectionService:AddTag(model, "ShelterZone")
 
-	return model, pad, furniture
+	return model, pad, furniture, interior
 end
 
 local function addCarpentryDecor(model: Model, base: Vector3)

@@ -86,6 +86,28 @@ function GridMath.IsWithinBounds(cells: { string }, maxHalfX: number, maxHalfZ: 
 	return true
 end
 
+-- Bounds are cell indices on the shared lattice: min inclusive, max exclusive
+-- (so cells -2..1 are described by minX=-2, maxX=2). Used for the interior
+-- build region inside a shelter, whose rectangle is not centred on the pad.
+function GridMath.IsWithinRegion(
+	cells: { string },
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number
+): boolean
+	if #cells == 0 then
+		return false
+	end
+	for _, cell in cells do
+		local x, z = parseCell(cell)
+		if x == nil or z == nil or x < minX or x >= maxX or z < minZ or z >= maxZ then
+			return false
+		end
+	end
+	return true
+end
+
 function GridMath.HasOverlap(newCells: { string }, existingOccupiedMap: { [string]: string }): boolean
 	for _, cell in newCells do
 		if existingOccupiedMap[cell] then

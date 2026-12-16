@@ -55,7 +55,7 @@ type Marquee = {
 
 type PanelKind = Types.PanelKind | "Guide" | "Phone" | "Achievements"
 
-type SatchelFilter = "All" | "Seeds" | "Crops" | "Finds" | "Tools"
+type SatchelFilter = "All" | "Seeds" | "Crops" | "Materials" | "Finds" | "Tools"
 
 type SliderRefs = {
 	Track: TextButton,
@@ -192,6 +192,9 @@ local SETTING_ROWS = {
 
 local function defaultShelterState(): Types.ShelterState
 	local def = ShelterConfig.Tiers[1]
+	-- Interior bounds and floor height arrive with the server's shelter
+	-- snapshot. Seeding zeros keeps this default valid before the first sync;
+	-- BuildController treats a zero-size/disabled interior as "no interior grid".
 	return {
 		Tier = 1,
 		TierName = def.Name,
@@ -202,6 +205,12 @@ local function defaultShelterState(): Types.ShelterState
 		PlacedCount = 0,
 		ComfortScore = 0,
 		PlacedItems = {},
+		InteriorMinX = 0,
+		InteriorMaxX = 0,
+		InteriorMinZ = 0,
+		InteriorMaxZ = 0,
+		InteriorFloorY = 0,
+		HasInterior = false,
 	}
 end
 
@@ -310,6 +319,327 @@ local function addPadding(parent: GuiObject, left: number, top: number, right: n
 	padding.PaddingBottom = UDim.new(0, bottom)
 	padding.Parent = parent
 end
+
+-- Procedural category icons ---------------------------------------------------
+-- Roblox's default fonts have no dependable emoji and this experience ships no
+-- image assets, so every pictogram below is composed from plain Frames inside a
+-- unit square (0..1 coordinates, each part anchored at its own centre). Specs
+-- are data, so one drawing can be reused at any size: Phone app badges, Travel
+-- destination bubbles, satchel filter pills, and Journal tabs.
+
+type IconPart = {
+	X: number,
+	Y: number,
+	W: number,
+	H: number,
+	-- UICorner radius as a fraction of the part's shorter side (0..0.5).
+	Round: number?,
+	Rotation: number?,
+	-- When set the part is drawn as an outline (UIStroke) instead of a fill.
+	Stroke: number?,
+}
+
+type IconSpec = {
+	Parts: { IconPart },
+	Tilt: number?,
+}
+
+type IconHandle = {
+	Root: Frame,
+	Parts: { Frame },
+	Strokes: { UIStroke },
+}
+
+local SPROUT_ICON: IconSpec = {
+	Parts = {
+		{ X = 0.5, Y = 0.58, W = 0.11, H = 0.5, Round = 0.5 },
+		{ X = 0.31, Y = 0.38, W = 0.32, H = 0.15, Round = 0.5, Rotation = -32 },
+		{ X = 0.69, Y = 0.3, W = 0.32, H = 0.15, Round = 0.5, Rotation = 32 },
+		{ X = 0.5, Y = 0.88, W = 0.52, H = 0.08, Round = 0.5 },
+	},
+}
+
+local CategoryIcons: { [string]: IconSpec } = {
+	-- Phone apps
+	build = {
+		Tilt = -16,
+		Parts = {
+			{ X = 0.5, Y = 0.63, W = 0.11, H = 0.46, Round = 0.5 },
+			{ X = 0.48, Y = 0.33, W = 0.46, H = 0.17, Round = 0.35 },
+			{ X = 0.7, Y = 0.39, W = 0.16, H = 0.07, Round = 0.5, Rotation = 28 },
+		},
+	},
+	journal = {
+		Parts = {
+			{ X = 0.31, Y = 0.5, W = 0.34, H = 0.44, Round = 0.16, Rotation = -8 },
+			{ X = 0.69, Y = 0.5, W = 0.34, H = 0.44, Round = 0.16, Rotation = 8 },
+			{ X = 0.5, Y = 0.52, W = 0.06, H = 0.4, Round = 0.5 },
+		},
+	},
+	travel = {
+		Parts = {
+			{ X = 0.5, Y = 0.5, W = 0.78, H = 0.78, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.5, W = 0.12, H = 0.5, Round = 0.5, Rotation = 40 },
+			{ X = 0.5, Y = 0.5, W = 0.14, H = 0.14, Round = 0.5 },
+		},
+	},
+	workshop = {
+		Parts = {
+			{ X = 0.5, Y = 0.5, W = 0.56, H = 0.56, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.5, W = 0.18, H = 0.18, Round = 0.5 },
+			{ X = 0.5, Y = 0.14, W = 0.14, H = 0.18, Round = 0.2 },
+			{ X = 0.5, Y = 0.86, W = 0.14, H = 0.18, Round = 0.2 },
+			{ X = 0.14, Y = 0.5, W = 0.18, H = 0.14, Round = 0.2 },
+			{ X = 0.86, Y = 0.5, W = 0.18, H = 0.14, Round = 0.2 },
+		},
+	},
+	social = {
+		Parts = {
+			{ X = 0.44, Y = 0.4, W = 0.5, H = 0.34, Round = 0.3, Stroke = 1.5 },
+			{ X = 0.26, Y = 0.63, W = 0.12, H = 0.12, Round = 0.2, Rotation = 45 },
+			{ X = 0.61, Y = 0.63, W = 0.46, H = 0.3, Round = 0.3 },
+			{ X = 0.8, Y = 0.79, W = 0.1, H = 0.1, Round = 0.2, Rotation = 45 },
+		},
+	},
+	land = {
+		Parts = {
+			{ X = 0.5, Y = 0.32, W = 0.5, H = 0.14, Round = 0.5 },
+			{ X = 0.5, Y = 0.68, W = 0.5, H = 0.14, Round = 0.5 },
+			{ X = 0.5, Y = 0.5, W = 0.42, H = 0.44, Round = 0.05, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.42, W = 0.24, H = 0.07, Round = 0.5 },
+			{ X = 0.5, Y = 0.54, W = 0.24, H = 0.07, Round = 0.5 },
+			{ X = 0.6, Y = 0.64, W = 0.1, H = 0.1, Round = 0.5 },
+		},
+	},
+	achievements = {
+		Parts = {
+			{ X = 0.5, Y = 0.42, W = 0.42, H = 0.34, Round = 0.2 },
+			{ X = 0.24, Y = 0.36, W = 0.16, H = 0.2, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.76, Y = 0.36, W = 0.16, H = 0.2, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.64, W = 0.09, H = 0.16 },
+			{ X = 0.5, Y = 0.76, W = 0.32, H = 0.08, Round = 0.4 },
+		},
+	},
+	settings = {
+		Parts = {
+			{ X = 0.5, Y = 0.3, W = 0.66, H = 0.08, Round = 0.5 },
+			{ X = 0.36, Y = 0.3, W = 0.16, H = 0.16, Round = 0.5 },
+			{ X = 0.5, Y = 0.5, W = 0.66, H = 0.08, Round = 0.5 },
+			{ X = 0.64, Y = 0.5, W = 0.16, H = 0.16, Round = 0.5 },
+			{ X = 0.5, Y = 0.7, W = 0.66, H = 0.08, Round = 0.5 },
+			{ X = 0.42, Y = 0.7, W = 0.16, H = 0.16, Round = 0.5 },
+		},
+	},
+	camera = {
+		Parts = {
+			{ X = 0.5, Y = 0.55, W = 0.78, H = 0.5, Round = 0.2, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.28, W = 0.26, H = 0.14, Round = 0.15 },
+			{ X = 0.5, Y = 0.55, W = 0.3, H = 0.3, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.55, W = 0.12, H = 0.12, Round = 0.5 },
+			{ X = 0.74, Y = 0.42, W = 0.08, H = 0.08, Round = 0.5 },
+		},
+	},
+	guide = {
+		Parts = {
+			{ X = 0.5, Y = 0.5, W = 0.72, H = 0.72, Round = 0.5, Stroke = 2 },
+			{ X = 0.5, Y = 0.5, W = 0.16, H = 0.16, Round = 0.5 },
+			{ X = 0.5, Y = 0.27, W = 0.1, H = 0.16, Round = 0.3 },
+			{ X = 0.5, Y = 0.73, W = 0.1, H = 0.16, Round = 0.3 },
+			{ X = 0.27, Y = 0.5, W = 0.16, H = 0.1, Round = 0.3 },
+			{ X = 0.73, Y = 0.5, W = 0.16, H = 0.1, Round = 0.3 },
+		},
+	},
+	-- Travel destinations
+	sprout = SPROUT_ICON,
+	pine = {
+		Parts = {
+			{ X = 0.5, Y = 0.7, W = 0.62, H = 0.12, Round = 0.5 },
+			{ X = 0.5, Y = 0.56, W = 0.5, H = 0.12, Round = 0.5 },
+			{ X = 0.5, Y = 0.42, W = 0.38, H = 0.12, Round = 0.5 },
+			{ X = 0.5, Y = 0.28, W = 0.26, H = 0.12, Round = 0.5 },
+			{ X = 0.5, Y = 0.85, W = 0.1, H = 0.2, Round = 0.2 },
+		},
+	},
+	cottage = {
+		Parts = {
+			{ X = 0.5, Y = 0.68, W = 0.54, H = 0.36, Round = 0.06 },
+			{ X = 0.5, Y = 0.4, W = 0.5, H = 0.5, Round = 0.04, Rotation = 45 },
+			{ X = 0.5, Y = 0.74, W = 0.16, H = 0.2, Round = 0.25, Stroke = 1.5 },
+			{ X = 0.68, Y = 0.24, W = 0.1, H = 0.18, Round = 0.1 },
+		},
+	},
+	market = {
+		Parts = {
+			{ X = 0.5, Y = 0.3, W = 0.66, H = 0.16, Round = 0.25 },
+			{ X = 0.32, Y = 0.58, W = 0.08, H = 0.36, Round = 0.3 },
+			{ X = 0.68, Y = 0.58, W = 0.08, H = 0.36, Round = 0.3 },
+			{ X = 0.5, Y = 0.78, W = 0.56, H = 0.09, Round = 0.5 },
+			{ X = 0.3, Y = 0.4, W = 0.12, H = 0.12, Round = 0.5 },
+			{ X = 0.7, Y = 0.4, W = 0.12, H = 0.12, Round = 0.5 },
+		},
+	},
+	mountain = {
+		Parts = {
+			{ X = 0.34, Y = 0.66, W = 0.5, H = 0.5, Round = 0.03, Rotation = 45 },
+			{ X = 0.6, Y = 0.66, W = 0.62, H = 0.62, Round = 0.03, Rotation = 45 },
+		},
+	},
+	wave = {
+		Parts = {
+			{ X = 0.25, Y = 0.42, W = 0.3, H = 0.12, Round = 0.5, Rotation = -18 },
+			{ X = 0.5, Y = 0.42, W = 0.3, H = 0.12, Round = 0.5, Rotation = 18 },
+			{ X = 0.75, Y = 0.42, W = 0.3, H = 0.12, Round = 0.5, Rotation = -18 },
+			{ X = 0.3, Y = 0.68, W = 0.3, H = 0.12, Round = 0.5, Rotation = -18 },
+			{ X = 0.55, Y = 0.68, W = 0.3, H = 0.12, Round = 0.5, Rotation = 18 },
+			{ X = 0.8, Y = 0.68, W = 0.3, H = 0.12, Round = 0.5, Rotation = -18 },
+		},
+	},
+	ferry = {
+		Parts = {
+			{ X = 0.5, Y = 0.72, W = 0.66, H = 0.16, Round = 0.4 },
+			{ X = 0.44, Y = 0.56, W = 0.3, H = 0.2, Round = 0.15 },
+			{ X = 0.66, Y = 0.47, W = 0.09, H = 0.18, Round = 0.15 },
+			{ X = 0.72, Y = 0.31, W = 0.08, H = 0.08, Round = 0.5 },
+			{ X = 0.8, Y = 0.21, W = 0.06, H = 0.06, Round = 0.5 },
+		},
+	},
+	-- Satchel filters
+	all = {
+		Parts = {
+			{ X = 0.32, Y = 0.32, W = 0.26, H = 0.26, Round = 0.15 },
+			{ X = 0.68, Y = 0.32, W = 0.26, H = 0.26, Round = 0.15 },
+			{ X = 0.32, Y = 0.68, W = 0.26, H = 0.26, Round = 0.15 },
+			{ X = 0.68, Y = 0.68, W = 0.26, H = 0.26, Round = 0.15 },
+		},
+	},
+	materials = {
+		-- A strapped crate: outline box with crossed slats.
+		Parts = {
+			{ X = 0.5, Y = 0.5, W = 0.68, H = 0.68, Round = 0.12, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.5, W = 0.12, H = 0.62, Round = 0.2, Rotation = 45 },
+			{ X = 0.5, Y = 0.5, W = 0.12, H = 0.62, Round = 0.2, Rotation = -45 },
+		},
+	},
+	seeds = SPROUT_ICON,
+	crops = {
+		Parts = {
+			{ X = 0.5, Y = 0.38, W = 0.38, H = 0.38, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.5, Y = 0.64, W = 0.62, H = 0.3, Round = 0.15 },
+		},
+	},
+	finds = {
+		Parts = {
+			{ X = 0.42, Y = 0.42, W = 0.42, H = 0.42, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.68, Y = 0.68, W = 0.11, H = 0.3, Round = 0.5, Rotation = -45 },
+		},
+	},
+	tools = {
+		Parts = {
+			{ X = 0.5, Y = 0.36, W = 0.09, H = 0.42, Round = 0.5 },
+			{ X = 0.5, Y = 0.16, W = 0.2, H = 0.08, Round = 0.2 },
+			{ X = 0.5, Y = 0.68, W = 0.24, H = 0.32, Round = 0.4 },
+		},
+	},
+	-- Journal tabs
+	fish = {
+		Parts = {
+			{ X = 0.56, Y = 0.5, W = 0.54, H = 0.36, Round = 0.5, Stroke = 1.5 },
+			{ X = 0.2, Y = 0.36, W = 0.16, H = 0.07, Round = 0.5, Rotation = -35 },
+			{ X = 0.2, Y = 0.64, W = 0.16, H = 0.07, Round = 0.5, Rotation = 35 },
+			{ X = 0.68, Y = 0.44, W = 0.07, H = 0.07, Round = 0.5 },
+		},
+	},
+}
+
+local FALLBACK_ICON: IconSpec = {
+	Parts = {
+		{ X = 0.5, Y = 0.5, W = 0.4, H = 0.4, Round = 0.5 },
+	},
+}
+
+-- TravelConfig.Icon carries semantic keys now, but older/unknown values (or a
+-- lone initial such as "F") must still resolve to a pictogram, never a letter.
+local TRAVEL_ICON_KEYS: { [string]: boolean } = {
+	sprout = true,
+	cottage = true,
+	market = true,
+	mountain = true,
+	wave = true,
+	ferry = true,
+	pine = true,
+}
+
+local TRAVEL_ICON_BY_ID: { [string]: string } = {
+	farm = "sprout",
+	homestead = "cottage",
+	shelter = "cottage",
+	market = "market",
+	mountain = "mountain",
+	coast = "wave",
+	ferry = "ferry",
+	forest = "pine",
+}
+
+local function resolveTravelIcon(icon: string, id: string): string
+	local normalized = string.lower(icon)
+	if TRAVEL_ICON_KEYS[normalized] then
+		return normalized
+	end
+	return TRAVEL_ICON_BY_ID[id] or "mountain"
+end
+
+local function drawCategoryIcon(parent: GuiObject, key: string, size: number, color: Color3): IconHandle
+	local spec = CategoryIcons[key] or FALLBACK_ICON
+
+	local root = Instance.new("Frame")
+	root.Name = `Icon_{key}`
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
+	root.Position = UDim2.fromScale(0.5, 0.5)
+	root.Size = UDim2.fromOffset(size, size)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.ClipsDescendants = true
+	root.Rotation = spec.Tilt or 0
+	root.Parent = parent
+
+	local parts: { Frame } = {}
+	local strokes: { UIStroke } = {}
+	for _, part in spec.Parts do
+		local shape = Instance.new("Frame")
+		shape.Name = "Shape"
+		shape.AnchorPoint = Vector2.new(0.5, 0.5)
+		shape.Position = UDim2.fromScale(part.X, part.Y)
+		shape.Size = UDim2.fromScale(part.W, part.H)
+		shape.Rotation = part.Rotation or 0
+		shape.BackgroundColor3 = color
+		shape.BackgroundTransparency = if part.Stroke then 1 else 0
+		shape.BorderSizePixel = 0
+		if part.Round then
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(part.Round, 0)
+			corner.Parent = shape
+		end
+		if part.Stroke then
+			table.insert(strokes, addStroke(shape, color, part.Stroke))
+		end
+		shape.Parent = root
+		table.insert(parts, shape)
+	end
+
+	return { Root = root, Parts = parts, Strokes = strokes }
+end
+
+local function setIconColor(handle: IconHandle, color: Color3)
+	for _, part in handle.Parts do
+		part.BackgroundColor3 = color
+	end
+	for _, stroke in handle.Strokes do
+		stroke.Color = color
+	end
+end
+
+local satchelFilterIcons: { [string]: IconHandle } = {}
+local journalTabIcons: { [string]: IconHandle } = {}
 
 local function makeLabel(parent: Instance, properties: { [string]: any }): TextLabel
 	local label = Instance.new("TextLabel")
@@ -823,6 +1153,8 @@ local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
 		return "FISH", Color3.fromRGB(74, 148, 156)
 	elseif item.Category == "RareFind" then
 		return "RARE", Color3.fromRGB(190, 140, 70)
+	elseif item.Category == "Material" then
+		return "MATERIAL", Color3.fromRGB(146, 106, 62)
 	elseif item.Category == "Furniture" then
 		return "BUILD", SAGE_DARK
 	end
@@ -843,6 +1175,8 @@ local function hotbarSlotTint(item: Types.ItemDef): Color3
 		return Color3.fromRGB(226, 240, 241)
 	elseif item.Category == "RareFind" then
 		return Color3.fromRGB(250, 240, 216)
+	elseif item.Category == "Material" then
+		return Color3.fromRGB(245, 236, 219)
 	elseif item.Category == "Furniture" then
 		return Color3.fromRGB(237, 235, 224)
 	end
@@ -858,6 +1192,8 @@ local function matchesSatchelFilter(item: Types.ItemDef): boolean
 		return item.Category == "Seed"
 	elseif satchelFilter == "Crops" then
 		return item.Category == "Crop"
+	elseif satchelFilter == "Materials" then
+		return item.Category == "Material"
 	elseif satchelFilter == "Finds" then
 		return item.Category == "Forage" or item.Category == "Fish" or item.Category == "RareFind"
 	elseif satchelFilter == "Tools" then
@@ -866,10 +1202,10 @@ local function matchesSatchelFilter(item: Types.ItemDef): boolean
 	return true
 end
 
--- Forage/fish/rare finds are journal collectibles, not equippable tools: show
--- them under the Finds filter but never make them the held selection.
+-- Only seeds and tools are held in hand. Materials, forage, fish, and rare
+-- finds still fill satchel slots but can never become the equipped selection.
 local function canSelectHotbar(item: Types.ItemDef): boolean
-	return item.Category ~= "Forage" and item.Category ~= "Fish" and item.Category ~= "RareFind"
+	return item.Category == "Seed" or item.Category == "Tool"
 end
 
 local function ensureSelection()
@@ -978,6 +1314,10 @@ local function refreshSatchelFilterStyles()
 		local active = name == satchelFilter
 		button.BackgroundColor3 = if active then SAGE else SAND
 		button.TextColor3 = if active then CREAM else MUTED
+		local icon = satchelFilterIcons[name]
+		if icon then
+			setIconColor(icon, if active then CREAM else MUTED)
+		end
 	end
 end
 
@@ -1005,6 +1345,7 @@ local function refreshHotbar()
 	if #owned == 0 then
 		local emptyText = if satchelFilter == "Finds"
 			then "No finds yet. Forage the trail or cast a line."
+			elseif satchelFilter == "Materials" then "No materials yet. Chop trees in the forest."
 			elseif satchelFilter == "All" then "Your satchel is empty. Visit the Seed Shop."
 			else `Nothing in {satchelFilter} right now.`
 		makeLabel(ui.slots, {
@@ -1158,7 +1499,7 @@ local function refreshBuildBar()
 	if #owned == 0 then
 		makeLabel(ui.buildSlots, {
 			Size = UDim2.fromOffset(360, 82),
-			Text = "No furniture yet · Buy pieces at the Carpentry Stand.",
+			Text = "No furniture yet · Craft pieces at the Carpentry Stand.",
 			TextColor3 = MUTED,
 			TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -1238,7 +1579,7 @@ local function refreshBuildBar()
 	end)
 
 	local state = snapshot.Shelter
-	ui.buildCapacityLabel.Text = `Placed: {state.PlacedCount} / {state.MaxFurniture}`
+	ui.buildCapacityLabel.Text = `Placed: {state.PlacedCount} / {state.MaxFurniture} · Yard + House`
 end
 
 local function refreshBuildActionButtons()
@@ -1518,6 +1859,16 @@ local function isUpgradeMaterial(itemId: string): boolean
 		local cost = tierDef.UpgradeCost
 		if cost then
 			for id in cost.Items do
+				set[id] = true
+			end
+		end
+	end
+	-- Crafting materials for furniture are protected too: Sell All should not
+	-- quietly consume wood or resin the player is saving for a build.
+	for _, furnitureDef in FurnitureConfig.getAll() do
+		local craftCost = furnitureDef.CraftCost
+		if craftCost then
+			for id in craftCost do
 				set[id] = true
 			end
 		end
@@ -1811,6 +2162,58 @@ local function recipeItemSummary(recipe: Types.ShelterRecipe): string
 	return ` + {table.concat(parts, ", ")}`
 end
 
+local function hexColor(color: Color3): string
+	return string.format(
+		"#%02X%02X%02X",
+		math.round(math.clamp(color.R, 0, 1) * 255),
+		math.round(math.clamp(color.G, 0, 1) * 255),
+		math.round(math.clamp(color.B, 0, 1) * 255)
+	)
+end
+
+-- Rich-text line for a furniture recipe: each material is green when the
+-- player has enough and brick red when it is still missing.
+local function craftCostSummary(cost: { [string]: number }): (string, boolean)
+	local ids: { string } = {}
+	for itemId in cost do
+		table.insert(ids, itemId)
+	end
+	table.sort(ids, function(a: string, b: string): boolean
+		local itemA = ItemsConfig.get(a)
+		local itemB = ItemsConfig.get(b)
+		local orderA = if itemA then itemA.Order else math.huge
+		local orderB = if itemB then itemB.Order else math.huge
+		if orderA ~= orderB then
+			return orderA < orderB
+		end
+		return a < b
+	end)
+
+	local segments: { string } = {}
+	local affordable = true
+	for _, itemId in ids do
+		local needed = cost[itemId]
+		local item = ItemsConfig.get(itemId)
+		local have = snapshot.Inventory[itemId] or 0
+		local owned = have >= needed
+		if not owned then
+			affordable = false
+		end
+		local tint = if owned then SAGE_DARK else BRICK
+		table.insert(
+			segments,
+			string.format(
+				'<font color="%s">%d/%d %s</font>',
+				hexColor(tint),
+				have,
+				needed,
+				if item then item.DisplayName else itemId
+			)
+		)
+	end
+	return table.concat(segments, "  ·  "), affordable
+end
+
 local function refreshShelter()
 	local ui = getRefs()
 	clearGuiChildren(ui.shelterList)
@@ -1819,10 +2222,13 @@ local function refreshShelter()
 	if shelterTab == "Furniture" then
 		for index, def in FurnitureConfig.getAll() do
 			local item = ItemsConfig.get(def.ItemId)
-			-- Ferryman exclusives are sold only at the pier; never show a Buy
+			-- Ferryman exclusives are sold only at the pier; never show a Craft
 			-- button the server will always reject.
-			if item and not (def :: any).MerchantOnly and not item.MerchantOnly then
-				local row = makeRow(ui.shelterList, 88, index)
+			if item and not def.MerchantOnly and not item.MerchantOnly then
+				local craftCost = def.CraftCost
+				local hasRecipe = craftCost ~= nil and next(craftCost) ~= nil
+				local rowHeight = if hasRecipe then 112 else 88
+				local row = makeRow(ui.shelterList, rowHeight, index)
 				makeIconBubble(row, item, 42, UDim2.fromOffset(12, 18))
 
 				makeLabel(row, {
@@ -1852,19 +2258,47 @@ local function refreshShelter()
 					Font = Enum.Font.GothamMedium,
 				})
 
+				local canAffordCoins = snapshot.Coins >= def.Price
+				local canAfford = canAffordCoins
+				if hasRecipe then
+					local summary, materialsOwned = craftCostSummary(craftCost :: { [string]: number })
+					canAfford = canAffordCoins and materialsOwned
+					makeLabel(row, {
+						Size = UDim2.new(1, -150, 0, 32),
+						Position = UDim2.fromOffset(64, 68),
+						Text = summary,
+						RichText = true,
+						TextWrapped = true,
+						TextColor3 = MUTED,
+						TextSize = 10,
+						TextYAlignment = Enum.TextYAlignment.Top,
+					})
+				end
+
 				makeLabel(row, {
 					Size = UDim2.fromOffset(86, 16),
 					Position = UDim2.new(1, -12, 0, 8),
 					AnchorPoint = Vector2.new(1, 0),
-					Text = `{def.Price}c`,
-					TextColor3 = GOLD,
+					Text = `Fee {def.Price}c`,
+					TextColor3 = if canAffordCoins then GOLD else BRICK,
 					TextSize = 12,
 					Font = Enum.Font.GothamBold,
 					TextXAlignment = Enum.TextXAlignment.Right,
 				})
 
-				local buy = makeSmallButton(row, "Buy", UDim2.new(1, -12, 0, 45), UDim2.fromOffset(70, 30))
-				buy.Activated:Connect(function()
+				local craftColor = if canAfford then SAGE else Color3.fromRGB(214, 203, 184)
+				local craft = makeButton(row, {
+					Position = UDim2.new(1, -12, 0, 42),
+					AnchorPoint = Vector2.new(1, 0),
+					Size = UDim2.fromOffset(70, 30),
+					BackgroundColor3 = craftColor,
+					Text = "Craft",
+					TextColor3 = if canAfford then CREAM else MUTED,
+					TextSize = 12,
+				})
+				addCorner(craft, 9)
+				addHover(craft, craftColor, if canAfford then SAGE_DARK else craftColor)
+				craft.Activated:Connect(function()
 					Net.fireServer(Net.Events.BuyFurniture, def.ItemId)
 				end)
 			end
@@ -2005,6 +2439,10 @@ local function styleJournalTabs(ui: UiRefs)
 		local active = journalTab == entry.Tab
 		entry.Button.BackgroundColor3 = if active then SAGE else SAND
 		entry.Button.TextColor3 = if active then CREAM else CHARCOAL
+		local icon = journalTabIcons[entry.Tab]
+		if icon then
+			setIconColor(icon, if active then CREAM else CHARCOAL)
+		end
 	end
 end
 
@@ -2125,15 +2563,7 @@ local function refreshTravel()
 		addStroke(bubble, accent:Lerp(CREAM, 0.3), 1)
 		bubble.Parent = row
 
-		makeLabel(bubble, {
-			Size = UDim2.fromScale(1, 1),
-			Text = destination.Icon,
-			TextColor3 = accent:Lerp(CHARCOAL, 0.25),
-			TextSize = 21,
-			Font = Enum.Font.GothamBold,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-		})
+		drawCategoryIcon(bubble, resolveTravelIcon(destination.Icon, destination.Id), 30, accent:Lerp(CHARCOAL, 0.25))
 
 		makeLabel(row, {
 			Size = UDim2.new(1, -210, 0, 22),
@@ -3072,12 +3502,13 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	filterLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	filterLayout.Parent = filterRow
 
-	local filterDefs: { { Id: SatchelFilter, Label: string, Width: number } } = {
-		{ Id = "All", Label = "ALL", Width = 54 },
-		{ Id = "Seeds", Label = "SEEDS", Width = 58 },
-		{ Id = "Crops", Label = "CROPS", Width = 58 },
-		{ Id = "Finds", Label = "FINDS", Width = 58 },
-		{ Id = "Tools", Label = "TOOLS", Width = 58 },
+	local filterDefs: { { Id: SatchelFilter, Label: string, Width: number, Icon: string } } = {
+		{ Id = "All", Label = "ALL", Width = 50, Icon = "all" },
+		{ Id = "Seeds", Label = "SEEDS", Width = 55, Icon = "seeds" },
+		{ Id = "Crops", Label = "CROPS", Width = 55, Icon = "crops" },
+		{ Id = "Materials", Label = "MATS", Width = 55, Icon = "materials" },
+		{ Id = "Finds", Label = "FINDS", Width = 55, Icon = "finds" },
+		{ Id = "Tools", Label = "TOOLS", Width = 55, Icon = "tools" },
 	}
 	for _, filter in filterDefs do
 		local captured: SatchelFilter = filter.Id
@@ -3088,8 +3519,14 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 			Text = filter.Label,
 			TextColor3 = MUTED,
 			TextSize = 9,
+			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		addCorner(button, 8)
+		addPadding(button, 18, 0, 4, 0)
+		local icon = drawCategoryIcon(button, filter.Icon, 12, MUTED)
+		icon.Root.AnchorPoint = Vector2.new(0, 0.5)
+		icon.Root.Position = UDim2.new(0, 4, 0.5, 0)
+		satchelFilterIcons[captured] = icon
 		satchelFilterButtons[captured] = button
 		button.Activated:Connect(function()
 			satchelFilter = captured
@@ -3949,7 +4386,7 @@ end
 local function fillGuide(list: ScrollingFrame)
 	local touch = UserInputService.TouchEnabled
 	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, -8, 0, 430)
+	card.Size = UDim2.new(1, -8, 0, 664)
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
 	card.LayoutOrder = 1
@@ -4031,6 +4468,10 @@ local function fillGuide(list: ScrollingFrame)
 	addGuideTip(right, "Ferryman", "Docks on a schedule. The amber pill shows his countdown and [Go].", 4)
 	addGuideTip(right, "Brass can", "Tier 3 waters a 13-stud radius around the aimed plot.", 5)
 	addGuideTip(right, "Quality", "Lite halves rain, mist, and world motion. Settings has the switch.", 6)
+	addGuideTip(right, "Forest", "Fast travel to Heartwood Forest. Chop trees with the Axe and open Wild Material Caches.", 7)
+	addGuideTip(right, "Crafting", "Craft furniture at the Carpentry Stand with coins plus forest materials.", 8)
+	addGuideTip(right, "Indoor building", "In Build Mode, aim at your house floor to place furniture indoors.", 9)
+	addGuideTip(right, "Cove Bike", "A Cove Bike waits at the farm. Ride it, then press E on it to park.", 10)
 end
 
 -- Phone apps -----------------------------------------------------------------
@@ -4042,7 +4483,7 @@ end
 type PhoneAppSpec = {
 	Id: string,
 	Name: string,
-	Glyph: string,
+	Icon: string,
 	Accent: Color3,
 	KeyHint: string,
 	Subtitle: string,
@@ -4079,16 +4520,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 	badge.ZIndex = 4
 	addCorner(badge, 11)
 	badge.Parent = tile
-	makeLabel(badge, {
-		Size = UDim2.fromScale(1, 1),
-		Text = spec.Glyph,
-		TextColor3 = CREAM,
-		TextSize = 16,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		ZIndex = 4,
-	})
+	drawCategoryIcon(badge, spec.Icon, 22, CREAM)
 
 	makeLabel(tile, {
 		Size = UDim2.new(1, -64, 0, 18),
@@ -4200,7 +4632,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 1, {
 		Id = "Build",
 		Name = "Build",
-		Glyph = "B",
+		Icon = "build",
 		Accent = SAGE_DARK,
 		KeyHint = "[B]",
 		Subtitle = "Place & move furniture",
@@ -4216,7 +4648,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 2, {
 		Id = "Journal",
 		Name = "Journal",
-		Glyph = "J",
+		Icon = "journal",
 		Accent = GOLD,
 		KeyHint = "[J]",
 		Subtitle = "0/12 discoveries",
@@ -4227,7 +4659,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 3, {
 		Id = "Travel",
 		Name = "Travel",
-		Glyph = "T",
+		Icon = "travel",
 		Accent = SAGE,
 		KeyHint = "[T]",
 		Subtitle = "Fast travel across the cove",
@@ -4238,7 +4670,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 4, {
 		Id = "Workshop",
 		Name = "Workshop",
-		Glyph = "U",
+		Icon = "workshop",
 		Accent = DEEP_SAGE,
 		KeyHint = "[U]",
 		Subtitle = "Upgrade your tools",
@@ -4249,7 +4681,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 5, {
 		Id = "Social",
 		Name = "Social",
-		Glyph = "V",
+		Icon = "social",
 		Accent = SKY_BLUE,
 		KeyHint = "[V]",
 		Subtitle = "Neighbors & guestbook",
@@ -4260,7 +4692,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 6, {
 		Id = "Land",
 		Name = "Land Deeds",
-		Glyph = "L",
+		Icon = "land",
 		Accent = Color3.fromRGB(190, 140, 70),
 		KeyHint = "",
 		Subtitle = "Claim plots beyond the farm",
@@ -4271,7 +4703,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 7, {
 		Id = "Achievements",
 		Name = "Achievements",
-		Glyph = "A",
+		Icon = "achievements",
 		Accent = GOLD,
 		KeyHint = "",
 		Subtitle = "Starter checklist",
@@ -4282,7 +4714,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 8, {
 		Id = "Settings",
 		Name = "Settings",
-		Glyph = "S",
+		Icon = "settings",
 		Accent = MUTED,
 		KeyHint = "",
 		Subtitle = "Audio, visuals & admin pass",
@@ -4293,7 +4725,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 9, {
 		Id = "Camera",
 		Name = "Camera",
-		Glyph = "P",
+		Icon = "camera",
 		Accent = Color3.fromRGB(76, 116, 128),
 		KeyHint = "[P]",
 		Subtitle = "Third person · tap to switch",
@@ -4306,7 +4738,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	addPhoneApp(screen, 10, {
 		Id = "Guide",
 		Name = "Controls & Guide",
-		Glyph = "?",
+		Icon = "guide",
 		Accent = SAGE_DARK,
 		KeyHint = "[H]",
 		Subtitle = "Every keybind & cove tip",
@@ -4408,7 +4840,7 @@ local function buildUi(): UiRefs
 
 	local shopPanel, shopList = makePanel(modal, "Seeds & Starts", "Plant something and let the cove do the rest.", 450)
 	local sellPanel, sellList = makePanel(modal, "Selling Stand", "Harvests, finds, and fair prices.", 384)
-	local shelterPanel, shelterList = makePanel(modal, "Carpentry & Shelter", "Furnish your yard and grow your home.", 386)
+	local shelterPanel, shelterList = makePanel(modal, "Carpentry & Shelter", "Craft pieces for your yard and the inside of your home.", 386)
 	shelterList.Position = UDim2.fromOffset(20, 126)
 	shelterList.Size = UDim2.new(1, -40, 0, 386)
 
@@ -4446,6 +4878,12 @@ local function buildUi(): UiRefs
 		ZIndex = 3,
 	})
 	addCorner(journalMountainTab, 8)
+	addPadding(journalMountainTab, 18, 0, 6, 0)
+	journalMountainTab.TextXAlignment = Enum.TextXAlignment.Left
+	local mountainTabIcon = drawCategoryIcon(journalMountainTab, "mountain", 16, CREAM)
+	mountainTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
+	mountainTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
+	journalTabIcons.Mountain = mountainTabIcon
 	journalMountainTab.Activated:Connect(function()
 		journalTab = "Mountain"
 		refreshJournal()
@@ -4461,6 +4899,12 @@ local function buildUi(): UiRefs
 		ZIndex = 3,
 	})
 	addCorner(journalCoastTab, 8)
+	addPadding(journalCoastTab, 18, 0, 6, 0)
+	journalCoastTab.TextXAlignment = Enum.TextXAlignment.Left
+	local coastTabIcon = drawCategoryIcon(journalCoastTab, "wave", 16, CHARCOAL)
+	coastTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
+	coastTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
+	journalTabIcons.Coast = coastTabIcon
 	journalCoastTab.Activated:Connect(function()
 		journalTab = "Coast"
 		refreshJournal()
@@ -4476,6 +4920,12 @@ local function buildUi(): UiRefs
 		ZIndex = 3,
 	})
 	addCorner(journalFishTab, 8)
+	addPadding(journalFishTab, 18, 0, 6, 0)
+	journalFishTab.TextXAlignment = Enum.TextXAlignment.Left
+	local fishTabIcon = drawCategoryIcon(journalFishTab, "fish", 16, CHARCOAL)
+	fishTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
+	fishTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
+	journalTabIcons.Fish = fishTabIcon
 	journalFishTab.Activated:Connect(function()
 		journalTab = "Fish"
 		refreshJournal()

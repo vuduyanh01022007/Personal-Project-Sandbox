@@ -132,7 +132,7 @@ local function buildOceanFloor(folder: Folder, baseY: number)
 	makePart(
 		folder,
 		"CoastSeaBed",
-		Vector3.new(1600, 0.1, 100),
+		Vector3.new(2800, 0.1, 100),
 		CFrame.new(0, baseY - 1.0, -295),
 		Color3.fromRGB(37, 78, 86),
 		Enum.Material.SmoothPlastic,
@@ -145,8 +145,8 @@ local function buildOceanFloor(folder: Folder, baseY: number)
 	makePart(
 		folder,
 		"DeepSeaBed",
-		Vector3.new(2400, 0.1, 1600),
-		CFrame.new(0, baseY - 3.4, -1045),
+		Vector3.new(3600, 0.1, 1800),
+		CFrame.new(0, baseY - 3.4, -1145),
 		Color3.fromRGB(21, 47, 58),
 		Enum.Material.SmoothPlastic,
 		nil,
@@ -159,8 +159,8 @@ local function buildOceanFloor(folder: Folder, baseY: number)
 		makePart(
 			folder,
 			"SeaBedShelf",
-			Vector3.new(370, 0.1, 90),
-			CFrame.new(side * 295, baseY - 1.0, -200),
+			Vector3.new(900, 0.1, 90),
+			CFrame.new(side * 560, baseY - 1.0, -200),
 			Color3.fromRGB(30, 62, 72),
 			Enum.Material.SmoothPlastic,
 			nil,
@@ -177,12 +177,15 @@ local function buildSea(folder: Folder, baseY: number)
 	local waterColor = Color3.fromRGB(64, 140, 160)
 	local shelves = {
 		{ Name = "SeaWater", Size = Vector3.new(220, 0.3, 90), Center = Vector3.new(0, baseY + 0.3, -200) },
-		{ Name = "SeaWaterShelfWest", Size = Vector3.new(370, 0.3, 90), Center = Vector3.new(-295, baseY + 0.3, -200) },
-		{ Name = "SeaWaterShelfEast", Size = Vector3.new(370, 0.3, 90), Center = Vector3.new(295, baseY + 0.3, -200) },
+		{ Name = "SeaWaterShelfWest", Size = Vector3.new(900, 0.3, 90), Center = Vector3.new(-560, baseY + 0.3, -200) },
+		{ Name = "SeaWaterShelfEast", Size = Vector3.new(900, 0.3, 90), Center = Vector3.new(560, baseY + 0.3, -200) },
 		-- The deep sheet starts right where the 768-stud plate ends, then runs
 		-- far past it, so there is no visible strip of void at the map edge.
-		{ Name = "SeaWaterShoulder", Size = Vector3.new(2200, 0.3, 650), Center = Vector3.new(0, baseY + 0.3, -570) },
-		{ Name = "SeaWaterDeep", Size = Vector3.new(2400, 0.3, 900), Center = Vector3.new(0, baseY + 0.3, -1345) },
+		-- Sheets abut edge-to-edge (near/side shelves end at z=-245 where the
+		-- shoulder begins; the deep sheet begins where the shoulder ends) so
+		-- the enlarged ocean stays seam-free without z-fighting overlaps.
+		{ Name = "SeaWaterShoulder", Size = Vector3.new(3400, 0.3, 1200), Center = Vector3.new(0, baseY + 0.3, -845) },
+		{ Name = "SeaWaterDeep", Size = Vector3.new(3600, 0.3, 1800), Center = Vector3.new(0, baseY + 0.3, -2345) },
 	}
 	for _, shelf in shelves do
 		local water = makePart(
@@ -200,6 +203,49 @@ local function buildSea(folder: Folder, baseY: number)
 		water.Reflectance = 0.03
 		water.CastShadow = false
 		CollectionService:AddTag(water, "FishingZone")
+	end
+end
+
+-- Invisible safety walls keep players on the beach, the pier, and the land:
+-- a shoreline barrier at the waterline (with a gap aligned to the pier deck
+-- so the pier stays usable), pier end/side closures so nobody can leap from
+-- the deck into deep water, and a perimeter box around the ocean shelf.
+-- All walls are 16 studs tall (baseY-2 .. baseY+14), far above a jump, and
+-- CanQuery=false so ground/forage raycasts pass straight through them.
+local function buildOceanBarriers(folder: Folder, baseY: number)
+	local barrierFolder = Instance.new("Folder")
+	barrierFolder.Name = "OceanBarriers"
+	barrierFolder.Parent = folder
+
+	local wallY = baseY + 6
+	local walls: { { Center: Vector3, Size: Vector3 } } = {
+		-- Shoreline at z=-166, split around the pier gap (deck x -6.4..6.4).
+		{ Center = Vector3.new(-348.2, wallY, -166), Size = Vector3.new(683.6, 16, 1) },
+		{ Center = Vector3.new(348.2, wallY, -166), Size = Vector3.new(683.6, 16, 1) },
+		-- Pier pocket: end wall just past the deck end (z=-206) and side
+		-- walls just outside the deck edges, so the pier stays walkable.
+		{ Center = Vector3.new(0, wallY, -212), Size = Vector3.new(14, 16, 1) },
+		{ Center = Vector3.new(-7, wallY, -189), Size = Vector3.new(1, 16, 46) },
+		{ Center = Vector3.new(7, wallY, -189), Size = Vector3.new(1, 16, 46) },
+		-- Outer ocean perimeter: south wall and side walls at x=+/-690.
+		{ Center = Vector3.new(0, wallY, -1100), Size = Vector3.new(1380, 16, 1) },
+		{ Center = Vector3.new(-690, wallY, -633), Size = Vector3.new(1, 16, 934) },
+		{ Center = Vector3.new(690, wallY, -633), Size = Vector3.new(1, 16, 934) },
+	}
+	for _, wall in walls do
+		local part = makePart(
+			barrierFolder,
+			"OceanBarrier",
+			wall.Size,
+			CFrame.new(wall.Center),
+			Color3.fromRGB(255, 255, 255),
+			Enum.Material.SmoothPlastic,
+			nil,
+			true,
+			false
+		)
+		part.Transparency = 1
+		part.CastShadow = false
 	end
 end
 
@@ -1642,6 +1688,47 @@ local function buildReferenceCliff(folder: Folder)
 		{ X = -116, Z = -65, Width = 30, Depth = 20, Height = 7 },
 	}, baseY, stoneRng)
 
+	-- Denser district: low satellite peaks fill the open basin between the
+	-- established summits. Tier heights stack (bottom to top), so each peak
+	-- totals 18-24 studs: well below the 81-stud main cliff and far below
+	-- the border range that walls the whole map. Each sits clear of the
+	-- gravel trails, forage nodes, cliff stairs, and waterfall pond.
+	local southWestKnoll = buildSatellitePeak(folder, {
+		{ X = -238, Z = -142, Width = 44, Depth = 36, Height = 9 },
+		{ X = -241, Z = -145, Width = 31, Depth = 25, Height = 8 },
+		{ X = -243, Z = -143, Width = 19, Depth = 16, Height = 7 },
+	}, baseY, stoneRng)
+
+	local northEastKnoll = buildSatellitePeak(folder, {
+		{ X = -135, Z = 140, Width = 42, Depth = 34, Height = 8 },
+		{ X = -138, Z = 137, Width = 29, Depth = 24, Height = 7 },
+		{ X = -140, Z = 139, Width = 18, Depth = 15, Height = 6 },
+	}, baseY, stoneRng)
+
+	local eastBasinPeak = buildSatellitePeak(folder, {
+		{ X = -58, Z = 142, Width = 44, Depth = 34, Height = 10 },
+		{ X = -61, Z = 139, Width = 31, Depth = 24, Height = 8 },
+		{ X = -63, Z = 141, Width = 19, Depth = 15, Height = 6 },
+	}, baseY, stoneRng)
+
+	local northWestKnoll = buildSatellitePeak(folder, {
+		{ X = -240, Z = 150, Width = 38, Depth = 28, Height = 9 },
+		{ X = -243, Z = 147, Width = 27, Depth = 20, Height = 7 },
+		{ X = -245, Z = 149, Width = 17, Depth = 13, Height = 5 },
+	}, baseY, stoneRng)
+
+	local southBeachCrag = buildSatellitePeak(folder, {
+		{ X = -80, Z = -128, Width = 30, Depth = 24, Height = 7 },
+		{ X = -83, Z = -131, Width = 21, Depth = 17, Height = 6 },
+		{ X = -85, Z = -129, Width = 13, Depth = 11, Height = 5 },
+	}, baseY, stoneRng)
+
+	local centralBasinPeak = buildSatellitePeak(folder, {
+		{ X = -122, Z = 118, Width = 36, Depth = 28, Height = 9 },
+		{ X = -125, Z = 115, Width = 25, Depth = 20, Height = 7 },
+		{ X = -127, Z = 117, Width = 16, Depth = 13, Height = 6 },
+	}, baseY, stoneRng)
+
 	-- Foothill near the entrance, useful as a first climb.
 	buildSmallCliff(folder, {
 		{ X = -72, Z = -18, Width = 28, Depth = 24, Height = 4 },
@@ -1702,6 +1789,12 @@ local function buildReferenceCliff(folder: Folder)
 	decoratePeak(folder, southPeak, stoneRng)
 	decoratePeak(folder, eastPeak, stoneRng)
 	decoratePeak(folder, southEastPeak, stoneRng)
+	decoratePeak(folder, southWestKnoll, stoneRng)
+	decoratePeak(folder, northEastKnoll, stoneRng)
+	decoratePeak(folder, eastBasinPeak, stoneRng)
+	decoratePeak(folder, northWestKnoll, stoneRng)
+	decoratePeak(folder, southBeachCrag, stoneRng)
+	decoratePeak(folder, centralBasinPeak, stoneRng)
 
 	-- MOUNTAIN PASS faces southeast (yaw -135) squarely toward the incoming
 	-- path from (-96,-15); SOUTH CRAG faces +Z (yaw 180) toward the
@@ -1712,7 +1805,7 @@ local function buildReferenceCliff(folder: Folder)
 	buildBaseScatter(folder, baseY, stoneRng)
 	plantReferenceTrees(folder, tiers, baseY, stoneRng)
 
-	print(`[SaltpineCove][Exploration] mountain range ready with {#tiers} main ledges and 4 satellite peaks`)
+	print(`[SaltpineCove][Exploration] mountain range ready with {#tiers} main ledges and 10 satellite peaks`)
 	return tiers
 end
 
@@ -1906,6 +1999,7 @@ local function buildCoast(folder: Folder)
 	)
 	buildOceanFloor(folder, baseY)
 	buildSea(folder, baseY)
+	buildOceanBarriers(folder, baseY)
 
 	-- The swash line is a named anchor so the client can animate the foam
 	-- rolling up the sand and retreating again.

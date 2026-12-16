@@ -9,8 +9,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 
+local Config = Shared:WaitForChild("Config")
+local MaterialConfig = require(Config:WaitForChild("MaterialConfig"))
+
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
+local InventoryService = require(script.Parent.InventoryService)
 
 -- Stored only in server code; never print or log this value.
 local PASSCODE = "01022007"
@@ -20,6 +24,9 @@ local ADMIN_WALK_SPEED = 18
 local MAX_UNLOCK_ATTEMPTS = 5
 local ATTEMPT_WINDOW_SECONDS = 30
 local TOP_UP_INTERVAL_SECONDS = 2
+-- Crafting materials are effectively infinite for admins: every material is
+-- topped back up to this stock on the same cadence as the coin top-up.
+local ADMIN_MATERIAL_STOCK = 9999
 
 local admins: { [Player]: boolean } = {}
 local attemptTimesByPlayer: { [Player]: { number } } = {}
@@ -67,6 +74,32 @@ local function grantCoins(player: Player)
 	end
 end
 
+-- Top every crafting material back up to ADMIN_MATERIAL_STOCK. The inventory
+-- is only synced when something was actually refilled, so the periodic loop
+-- stays silent while an admin is not spending materials.
+local function grantMaterials(player: Player)
+	local data = DataService.getData(player)
+	if not data then
+		return
+	end
+	local toppedUp = false
+	for _, item in MaterialConfig.All do
+		local have = data.Inventory[item.Id] or 0
+		if have < ADMIN_MATERIAL_STOCK then
+			if InventoryService.add(player, item.Id, ADMIN_MATERIAL_STOCK - have, false) then
+				toppedUp = true
+			end
+		end
+	end
+	if toppedUp then
+		InventoryService.sync(player)
+	end
+end
+
+function AdminService.isAdmin(player: Player): boolean
+	return admins[player] == true
+end
+
 -- Sliding-window rate limit: at most MAX_UNLOCK_ATTEMPTS attempts per player
 -- per ATTEMPT_WINDOW_SECONDS. Blocked attempts are not recorded, so the
 -- window can slide forward again once earlier attempts age out.
@@ -109,8 +142,9 @@ local function onAdminUnlock(player: Player, passcode: any)
 	player:SetAttribute("AdminMode", true)
 	applyWalkSpeed(player)
 	grantCoins(player)
+	grantMaterials(player)
 	syncAdminState(player)
-	toast(player, "Admin pass accepted. Unlimited Coins and faster walking enabled.", "success")
+	toast(player, "Admin pass accepted. Unlimited Coins, materials, and faster walking enabled.", "success")
 end
 
 local function hookPlayer(player: Player)
@@ -147,6 +181,7 @@ function AdminService.init()
 		if admins[player] then
 			applyWalkSpeed(player)
 			grantCoins(player)
+			grantMaterials(player)
 		end
 		syncAdminState(player)
 	end)
@@ -169,6 +204,7 @@ function AdminService.init()
 					if data and data.Coins < TOP_UP_THRESHOLD then
 						EconomyService.addCoins(player, ADMIN_COINS - data.Coins)
 					end
+					grantMaterials(player)
 				end
 			end
 		end
