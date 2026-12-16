@@ -660,9 +660,9 @@ src/
 ### Automated checks
 
 ```powershell
-# Parse every Luau file
+# Compile every Luau file (full compile also catches register-limit errors)
 Get-ChildItem src -Recurse -File -Filter *.luau | ForEach-Object {
-    & .\.tools\luau\luau-compile.exe --only-parse $_.FullName
+    & .\.tools\luau\luau-compile.exe $_.FullName
 }
 
 # Build a place file

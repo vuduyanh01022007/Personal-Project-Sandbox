@@ -30,18 +30,20 @@ local SoundController = require(script.Parent.SoundController)
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local CREAM = Color3.fromRGB(247, 241, 228)
-local PANEL = Color3.fromRGB(255, 252, 245)
-local SAND = Color3.fromRGB(232, 220, 199)
-local SAGE = Color3.fromRGB(121, 150, 112)
-local SAGE_DARK = Color3.fromRGB(82, 107, 76)
-local CHARCOAL = Color3.fromRGB(58, 56, 50)
-local MUTED = Color3.fromRGB(132, 124, 110)
-local GOLD = Color3.fromRGB(195, 158, 72)
-local BRICK = Color3.fromRGB(147, 82, 71)
-local DEEP_SAGE = Color3.fromRGB(74, 102, 71)
-local MUTATION = Color3.fromRGB(176, 108, 214)
-local SKY_BLUE = Color3.fromRGB(126, 186, 235)
+local Palette = {
+	CREAM = Color3.fromRGB(247, 241, 228),
+	PANEL = Color3.fromRGB(255, 252, 245),
+	SAND = Color3.fromRGB(232, 220, 199),
+	SAGE = Color3.fromRGB(121, 150, 112),
+	SAGE_DARK = Color3.fromRGB(82, 107, 76),
+	CHARCOAL = Color3.fromRGB(58, 56, 50),
+	MUTED = Color3.fromRGB(132, 124, 110),
+	GOLD = Color3.fromRGB(195, 158, 72),
+	BRICK = Color3.fromRGB(147, 82, 71),
+	DEEP_SAGE = Color3.fromRGB(74, 102, 71),
+	MUTATION = Color3.fromRGB(176, 108, 214),
+	SKY_BLUE = Color3.fromRGB(126, 186, 235),
+}
 
 type Marquee = {
 	Clip: Frame,
@@ -350,16 +352,20 @@ type IconHandle = {
 	Strokes: { UIStroke },
 }
 
-local SPROUT_ICON: IconSpec = {
-	Parts = {
-		{ X = 0.5, Y = 0.58, W = 0.11, H = 0.5, Round = 0.5 },
-		{ X = 0.31, Y = 0.38, W = 0.32, H = 0.15, Round = 0.5, Rotation = -32 },
-		{ X = 0.69, Y = 0.3, W = 0.32, H = 0.15, Round = 0.5, Rotation = 32 },
-		{ X = 0.5, Y = 0.88, W = 0.52, H = 0.08, Round = 0.5 },
-	},
+type IconKit = {
+	Icons: { [string]: IconSpec },
+	Fallback: IconSpec,
+	TravelKeys: { [string]: boolean },
+	TravelById: { [string]: string },
+	SatchelHandles: { [string]: IconHandle },
+	JournalHandles: { [string]: IconHandle },
+	resolveTravel: (string, string) -> string,
+	draw: (GuiObject, string, number, Color3) -> IconHandle,
+	setColor: (IconHandle, Color3) -> (),
 }
 
-local CategoryIcons: { [string]: IconSpec } = {
+local IconKit: IconKit = {} :: any
+IconKit.Icons = {
 	-- Phone apps
 	build = {
 		Tilt = -16,
@@ -450,7 +456,14 @@ local CategoryIcons: { [string]: IconSpec } = {
 		},
 	},
 	-- Travel destinations
-	sprout = SPROUT_ICON,
+	sprout = {
+		Parts = {
+			{ X = 0.5, Y = 0.58, W = 0.11, H = 0.5, Round = 0.5 },
+			{ X = 0.31, Y = 0.38, W = 0.32, H = 0.15, Round = 0.5, Rotation = -32 },
+			{ X = 0.69, Y = 0.3, W = 0.32, H = 0.15, Round = 0.5, Rotation = 32 },
+			{ X = 0.5, Y = 0.88, W = 0.52, H = 0.08, Round = 0.5 },
+		},
+},
 	pine = {
 		Parts = {
 			{ X = 0.5, Y = 0.7, W = 0.62, H = 0.12, Round = 0.5 },
@@ -520,7 +533,6 @@ local CategoryIcons: { [string]: IconSpec } = {
 			{ X = 0.5, Y = 0.5, W = 0.12, H = 0.62, Round = 0.2, Rotation = -45 },
 		},
 	},
-	seeds = SPROUT_ICON,
 	crops = {
 		Parts = {
 			{ X = 0.5, Y = 0.38, W = 0.38, H = 0.38, Round = 0.5, Stroke = 1.5 },
@@ -551,15 +563,13 @@ local CategoryIcons: { [string]: IconSpec } = {
 	},
 }
 
-local FALLBACK_ICON: IconSpec = {
+IconKit.Fallback = {
 	Parts = {
 		{ X = 0.5, Y = 0.5, W = 0.4, H = 0.4, Round = 0.5 },
 	},
 }
 
--- TravelConfig.Icon carries semantic keys now, but older/unknown values (or a
--- lone initial such as "F") must still resolve to a pictogram, never a letter.
-local TRAVEL_ICON_KEYS: { [string]: boolean } = {
+IconKit.TravelKeys = {
 	sprout = true,
 	cottage = true,
 	market = true,
@@ -569,7 +579,7 @@ local TRAVEL_ICON_KEYS: { [string]: boolean } = {
 	pine = true,
 }
 
-local TRAVEL_ICON_BY_ID: { [string]: string } = {
+IconKit.TravelById = {
 	farm = "sprout",
 	homestead = "cottage",
 	shelter = "cottage",
@@ -580,16 +590,19 @@ local TRAVEL_ICON_BY_ID: { [string]: string } = {
 	forest = "pine",
 }
 
-local function resolveTravelIcon(icon: string, id: string): string
+IconKit.SatchelHandles = {}
+IconKit.JournalHandles = {}
+
+function IconKit.resolveTravel(icon: string, id: string): string
 	local normalized = string.lower(icon)
-	if TRAVEL_ICON_KEYS[normalized] then
+	if IconKit.TravelKeys[normalized] then
 		return normalized
 	end
-	return TRAVEL_ICON_BY_ID[id] or "mountain"
+	return IconKit.TravelById[id] or "mountain"
 end
 
-local function drawCategoryIcon(parent: GuiObject, key: string, size: number, color: Color3): IconHandle
-	local spec = CategoryIcons[key] or FALLBACK_ICON
+function IconKit.draw(parent: GuiObject, key: string, size: number, color: Color3): IconHandle
+	local spec = IconKit.Icons[key] or IconKit.Fallback
 
 	local root = Instance.new("Frame")
 	root.Name = `Icon_{key}`
@@ -629,7 +642,7 @@ local function drawCategoryIcon(parent: GuiObject, key: string, size: number, co
 	return { Root = root, Parts = parts, Strokes = strokes }
 end
 
-local function setIconColor(handle: IconHandle, color: Color3)
+function IconKit.setColor(handle: IconHandle, color: Color3)
 	for _, part in handle.Parts do
 		part.BackgroundColor3 = color
 	end
@@ -638,15 +651,14 @@ local function setIconColor(handle: IconHandle, color: Color3)
 	end
 end
 
-local satchelFilterIcons: { [string]: IconHandle } = {}
-local journalTabIcons: { [string]: IconHandle } = {}
+IconKit.Icons.seeds = IconKit.Icons.sprout
 
 local function makeLabel(parent: Instance, properties: { [string]: any }): TextLabel
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.Font = Enum.Font.Gotham
-	label.TextColor3 = CHARCOAL
+	label.TextColor3 = Palette.CHARCOAL
 	label.TextSize = 14
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -659,9 +671,9 @@ local function makeButton(parent: Instance, properties: { [string]: any }): Text
 	local button = Instance.new("TextButton")
 	button.AutoButtonColor = false
 	button.BorderSizePixel = 0
-	button.BackgroundColor3 = SAGE
+	button.BackgroundColor3 = Palette.SAGE
 	button.Font = Enum.Font.GothamBold
-	button.TextColor3 = CREAM
+	button.TextColor3 = Palette.CREAM
 	button.TextSize = 14
 	button.Text = ""
 	apply(button, properties)
@@ -853,7 +865,7 @@ local function updateMenuButton()
 	end
 	local phoneOpen = modalOpen and currentPanel == "Phone"
 	ui.menuButton.Text = "MENU"
-	ui.menuButton.BackgroundColor3 = if phoneOpen then SAGE_DARK else SAGE
+	ui.menuButton.BackgroundColor3 = if phoneOpen then Palette.SAGE_DARK else Palette.SAGE
 end
 
 -- The locked fence is shared world geometry, so ownership is hidden locally
@@ -885,7 +897,7 @@ local function updateAtmosphereHud()
 	local night = AtmosphereConfig.isNightAt(clock)
 	ui.weatherLabel.Text = formatClock(clock)
 	ui.weatherDetail.Text = `{prettyPhaseName(state.WeatherName)} · {prettyPhaseName(phase)}`
-	ui.weatherDetail.TextColor3 = if night then Color3.fromRGB(127, 158, 196) else MUTED
+	ui.weatherDetail.TextColor3 = if night then Color3.fromRGB(127, 158, 196) else Palette.MUTED
 end
 
 local function updateSerenityHud(next: Types.SerenityState?)
@@ -904,7 +916,7 @@ local function updateSerenityHud(next: Types.SerenityState?)
 	ui.serenityHint.Text = if state.Tier > 0
 		then `{state.TierName} · +{math.round((state.GrowthMultiplier - 1) * 100)}% growth`
 		else if state.Resting then "Resting..." else "Rest at your shelter"
-	ui.serenityHint.TextColor3 = if state.Tier > 0 then SAGE else MUTED
+	ui.serenityHint.TextColor3 = if state.Tier > 0 then Palette.SAGE else Palette.MUTED
 end
 
 local function setCoins(value: number, animate: boolean)
@@ -925,9 +937,9 @@ local function showToast(message: string, tone: Types.ToastTone?)
 	local ui = getRefs()
 
 	local colors: { [Types.ToastTone]: Color3 } = {
-		info = CHARCOAL,
-		success = DEEP_SAGE,
-		error = BRICK,
+		info = Palette.CHARCOAL,
+		success = Palette.DEEP_SAGE,
+		error = Palette.BRICK,
 	}
 	local resolvedTone: Types.ToastTone = if tone == "success" or tone == "error" then tone else "info"
 
@@ -955,7 +967,7 @@ local function showToast(message: string, tone: Types.ToastTone?)
 	label.Size = UDim2.fromOffset(textWidth, 0)
 	label.Text = message
 	label.TextWrapped = true
-	label.TextColor3 = CREAM
+	label.TextColor3 = Palette.CREAM
 	label.TextSize = 14
 	label.TextTransparency = 1
 	label.TextXAlignment = Enum.TextXAlignment.Center
@@ -987,7 +999,7 @@ local function showDiscoveryBanner(payload: { [string]: any })
 	local rarity = payload.Rarity
 	local rarityColor = if typeof(rarity) == "string"
 		then ExplorationConfig.getRarityColor(rarity :: Types.RarityTier)
-		else GOLD
+		else Palette.GOLD
 	local title = Instance.new("Frame")
 	title.Name = "DiscoveryBanner"
 	title.AnchorPoint = Vector2.new(0.5, 0)
@@ -1015,7 +1027,7 @@ local function showDiscoveryBanner(payload: { [string]: any })
 	label.Size = UDim2.fromOffset(bannerTextWidth, 0)
 	label.Text = bannerText
 	label.TextWrapped = true
-	label.TextColor3 = CHARCOAL
+	label.TextColor3 = Palette.CHARCOAL
 	label.TextSize = 14
 	label.TextTransparency = 1
 	label.Parent = title
@@ -1102,7 +1114,7 @@ local function addRarityPill(parent: GuiObject, item: Types.ItemDef, position: U
 		BackgroundColor3 = color,
 		BackgroundTransparency = 0,
 		Text = string.upper(item.Rarity),
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 9,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -1141,12 +1153,12 @@ end
 
 local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
 	if item.Category == "Seed" then
-		return "SEED", SAGE_DARK
+		return "SEED", Palette.SAGE_DARK
 	elseif item.Category == "Crop" then
 		if item.IsMutated then
-			return "MUTATED", MUTATION
+			return "MUTATED", Palette.MUTATION
 		end
-		return "HARVEST", GOLD:Lerp(CHARCOAL, 0.28)
+		return "HARVEST", Palette.GOLD:Lerp(Palette.CHARCOAL, 0.28)
 	elseif item.Category == "Forage" then
 		return "FORAGE", Color3.fromRGB(96, 132, 86)
 	elseif item.Category == "Fish" then
@@ -1156,7 +1168,7 @@ local function hotbarCategoryLabel(item: Types.ItemDef): (string, Color3)
 	elseif item.Category == "Material" then
 		return "MATERIAL", Color3.fromRGB(146, 106, 62)
 	elseif item.Category == "Furniture" then
-		return "BUILD", SAGE_DARK
+		return "BUILD", Palette.SAGE_DARK
 	end
 	return "TOOL", Color3.fromRGB(76, 116, 128)
 end
@@ -1247,7 +1259,7 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 	bubble.BorderSizePixel = 0
 	-- Seeds use a rounded packet; furniture a rounded tile; crops/tools a circle.
 	addCorner(bubble, if isSquare then 8 else math.floor(size / 2))
-	addStroke(bubble, item.AccentColor:Lerp(CREAM, 0.35), 1)
+	addStroke(bubble, item.AccentColor:Lerp(Palette.CREAM, 0.35), 1)
 	bubble.Parent = parent
 
 	if isSeed then
@@ -1268,7 +1280,7 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 		aura.Size = UDim2.new(1, 0, 0, 3)
 		aura.Position = UDim2.new(0.5, 0, 0, 3)
 		aura.AnchorPoint = Vector2.new(0.5, 0)
-		aura.BackgroundColor3 = MUTATION
+		aura.BackgroundColor3 = Palette.MUTATION
 		aura.BorderSizePixel = 0
 		addCorner(aura, 2)
 		aura.Parent = bubble
@@ -1277,7 +1289,7 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 	local glyph = makeLabel(bubble, {
 		Size = UDim2.fromScale(1, 1),
 		Text = item.Icon,
-		TextColor3 = item.AccentColor:Lerp(CHARCOAL, 0.2),
+		TextColor3 = item.AccentColor:Lerp(Palette.CHARCOAL, 0.2),
 		TextSize = math.floor(size * (if isCrop then 0.5 else 0.46)),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -1312,11 +1324,11 @@ end
 local function refreshSatchelFilterStyles()
 	for name, button in satchelFilterButtons do
 		local active = name == satchelFilter
-		button.BackgroundColor3 = if active then SAGE else SAND
-		button.TextColor3 = if active then CREAM else MUTED
-		local icon = satchelFilterIcons[name]
+		button.BackgroundColor3 = if active then Palette.SAGE else Palette.SAND
+		button.TextColor3 = if active then Palette.CREAM else Palette.MUTED
+		local icon = IconKit.SatchelHandles[name]
 		if icon then
-			setIconColor(icon, if active then CREAM else MUTED)
+			IconKit.setColor(icon, if active then Palette.CREAM else Palette.MUTED)
 		end
 	end
 end
@@ -1351,7 +1363,7 @@ local function refreshHotbar()
 		makeLabel(ui.slots, {
 			Size = UDim2.fromOffset(360, 82),
 			Text = emptyText,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		})
@@ -1365,13 +1377,13 @@ local function refreshHotbar()
 			local slot = makeButton(ui.slots, {
 				Name = item.Id,
 				Size = UDim2.fromOffset(70, 82),
-				BackgroundColor3 = if selected then tint:Lerp(SAGE, 0.2) else tint,
+				BackgroundColor3 = if selected then tint:Lerp(Palette.SAGE, 0.2) else tint,
 				Text = "",
 				AutoButtonColor = false,
 			})
 			slot:SetAttribute("HotbarSlot", true)
 			addCorner(slot, 12)
-			addStroke(slot, if selected then SAGE else SAND, if selected then 2 else 1)
+			addStroke(slot, if selected then Palette.SAGE else Palette.SAND, if selected then 2 else 1)
 
 			makeIconBubble(slot, item, 36, UDim2.fromOffset(17, 7))
 
@@ -1379,7 +1391,7 @@ local function refreshHotbar()
 				Size = UDim2.new(1, -8, 0, 14),
 				Position = UDim2.fromOffset(4, 48),
 				Text = hotbarItemName(item),
-				TextColor3 = if selected then SAGE_DARK else CHARCOAL,
+				TextColor3 = if selected then Palette.SAGE_DARK else Palette.CHARCOAL,
 				TextSize = 10,
 				Font = Enum.Font.GothamMedium,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -1390,7 +1402,7 @@ local function refreshHotbar()
 			badge.Size = UDim2.fromOffset(24, 18)
 			badge.Position = UDim2.new(1, -6, 0, 6)
 			badge.AnchorPoint = Vector2.new(1, 0)
-			badge.BackgroundColor3 = CHARCOAL
+			badge.BackgroundColor3 = Palette.CHARCOAL
 			badge.BackgroundTransparency = 0.08
 			badge.BorderSizePixel = 0
 			addCorner(badge, 9)
@@ -1399,7 +1411,7 @@ local function refreshHotbar()
 			makeLabel(badge, {
 				Size = UDim2.fromScale(1, 1),
 				Text = tostring(count),
-				TextColor3 = CREAM,
+				TextColor3 = Palette.CREAM,
 				TextSize = 11,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -1500,7 +1512,7 @@ local function refreshBuildBar()
 		makeLabel(ui.buildSlots, {
 			Size = UDim2.fromOffset(360, 82),
 			Text = "No furniture yet · Craft pieces at the Carpentry Stand.",
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 13,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		})
@@ -1514,12 +1526,12 @@ local function refreshBuildBar()
 			local slot = makeButton(ui.buildSlots, {
 				Name = item.Id,
 				Size = UDim2.fromOffset(70, 82),
-				BackgroundColor3 = if selected then tint:Lerp(SAGE, 0.2) else tint,
+				BackgroundColor3 = if selected then tint:Lerp(Palette.SAGE, 0.2) else tint,
 				Text = "",
 				AutoButtonColor = false,
 			})
 			addCorner(slot, 12)
-			addStroke(slot, if selected then SAGE else SAND, if selected then 2 else 1)
+			addStroke(slot, if selected then Palette.SAGE else Palette.SAND, if selected then 2 else 1)
 
 			makeIconBubble(slot, item, 36, UDim2.fromOffset(17, 7))
 
@@ -1527,7 +1539,7 @@ local function refreshBuildBar()
 				Size = UDim2.new(1, -8, 0, 14),
 				Position = UDim2.fromOffset(4, 48),
 				Text = item.DisplayName,
-				TextColor3 = if selected then SAGE_DARK else CHARCOAL,
+				TextColor3 = if selected then Palette.SAGE_DARK else Palette.CHARCOAL,
 				TextSize = 10,
 				Font = Enum.Font.GothamMedium,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -1538,7 +1550,7 @@ local function refreshBuildBar()
 			badge.Size = UDim2.fromOffset(24, 18)
 			badge.Position = UDim2.new(1, -6, 0, 6)
 			badge.AnchorPoint = Vector2.new(1, 0)
-			badge.BackgroundColor3 = CHARCOAL
+			badge.BackgroundColor3 = Palette.CHARCOAL
 			badge.BackgroundTransparency = 0.08
 			badge.BorderSizePixel = 0
 			addCorner(badge, 9)
@@ -1546,7 +1558,7 @@ local function refreshBuildBar()
 			makeLabel(badge, {
 				Size = UDim2.fromScale(1, 1),
 				Text = tostring(count),
-				TextColor3 = CREAM,
+				TextColor3 = Palette.CREAM,
 				TextSize = 11,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -1558,7 +1570,7 @@ local function refreshBuildBar()
 				Size = UDim2.new(1, -8, 0, 11),
 				Position = UDim2.fromOffset(4, 66),
 				Text = keyHint,
-				TextColor3 = SAGE_DARK,
+				TextColor3 = Palette.SAGE_DARK,
 				TextSize = 9,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -1591,14 +1603,14 @@ local function refreshBuildActionButtons()
 	local move = buildMoveActiveUi
 	local busy = pickup or move
 	ui.rotateButton.Text = `ROTATE {buildActionRotation * 90}° [R]`
-	ui.rotateButton.BackgroundColor3 = if busy then SAND else SAGE
-	ui.rotateButton.TextColor3 = if busy then MUTED else CREAM
+	ui.rotateButton.BackgroundColor3 = if busy then Palette.SAND else Palette.SAGE
+	ui.rotateButton.TextColor3 = if busy then Palette.MUTED else Palette.CREAM
 	ui.moveButton.Text = if move then "MOVING [G]" else "MOVE [G]"
-	ui.moveButton.BackgroundColor3 = if move then SKY_BLUE else SAND
-	ui.moveButton.TextColor3 = if move then CREAM else CHARCOAL
+	ui.moveButton.BackgroundColor3 = if move then Palette.SKY_BLUE else Palette.SAND
+	ui.moveButton.TextColor3 = if move then Palette.CREAM else Palette.CHARCOAL
 	ui.pickupButton.Text = if pickup then "PLACING [X]" else if move then "CANCEL [X]" else "PICK UP [X]"
-	ui.pickupButton.BackgroundColor3 = if pickup then BRICK else SAND
-	ui.pickupButton.TextColor3 = if pickup then CREAM else CHARCOAL
+	ui.pickupButton.BackgroundColor3 = if pickup then Palette.BRICK else Palette.SAND
+	ui.pickupButton.TextColor3 = if pickup then Palette.CREAM else Palette.CHARCOAL
 end
 
 local function selectBuildIndex(index: number)
@@ -1615,13 +1627,13 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.Size = UDim2.fromOffset(520, 560)
-	panel.BackgroundColor3 = PANEL
+	panel.BackgroundColor3 = Palette.PANEL
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.Active = true
 	panel.ZIndex = 2
 	addCorner(panel, 20)
-	addStroke(panel, SAND, 2)
+	addStroke(panel, Palette.SAND, 2)
 	panel.Parent = parent
 	addResponsiveScale(panel)
 
@@ -1631,7 +1643,7 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 		Text = title,
 		Font = Enum.Font.GothamBold,
 		TextSize = 25,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 
 	makeLabel(panel, {
@@ -1641,16 +1653,16 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 		Text = subtitle,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 13,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	local close = makeButton(panel, {
 		Size = UDim2.fromOffset(32, 32),
 		Position = UDim2.new(1, -20, 0, 18),
 		AnchorPoint = Vector2.new(1, 0),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "X",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 13,
 		ZIndex = 3,
 	})
@@ -1667,7 +1679,7 @@ local function makePanel(parent: Frame, title: string, subtitle: string, listHei
 	list.CanvasSize = UDim2.new(0, 0, 0, 0)
 	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	list.ScrollBarThickness = 4
-	list.ScrollBarImageColor3 = SAGE
+	list.ScrollBarImageColor3 = Palette.SAGE
 	list.ScrollingDirection = Enum.ScrollingDirection.Y
 	list.Parent = panel
 
@@ -1696,13 +1708,13 @@ local function makeSmallButton(parent: Frame, text: string, position: UDim2, siz
 		Position = position,
 		AnchorPoint = Vector2.new(1, 0),
 		Size = size,
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = text,
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 	})
 	addCorner(button, 9)
-	addHover(button, SAGE, SAGE_DARK)
+	addHover(button, Palette.SAGE, Palette.SAGE_DARK)
 	return button
 end
 
@@ -1742,7 +1754,7 @@ local function refreshShop()
 		makeLabel(ui.shopList, {
 			Size = UDim2.new(1, -12, 0, 60),
 			Text = "The seed shelves are empty today.",
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		})
@@ -1762,7 +1774,7 @@ local function refreshShop()
 				Text = crop.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 			})
 
@@ -1770,7 +1782,7 @@ local function refreshShop()
 				Size = UDim2.new(1, -220, 0, 16),
 				Position = UDim2.fromOffset(68, 31),
 				Text = `{formatGrowth(crop.GrowthTimeSeconds)} grow  ·  {crop.WaterSpeedMultiplier}x watered`,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextSize = 11,
 			})
 
@@ -1778,7 +1790,7 @@ local function refreshShop()
 				Size = UDim2.new(1, -220, 0, 16),
 				Position = UDim2.fromOffset(68, 50),
 				Text = `Owned: {snapshot.Inventory[seed.Id] or 0}`,
-				TextColor3 = SAGE_DARK,
+				TextColor3 = Palette.SAGE_DARK,
 				TextSize = 11,
 				Font = Enum.Font.GothamMedium,
 			})
@@ -1789,7 +1801,7 @@ local function refreshShop()
 				Position = UDim2.new(1, -12, 0, 6),
 				AnchorPoint = Vector2.new(1, 0),
 				Text = `{price}c each`,
-				TextColor3 = GOLD,
+				TextColor3 = Palette.GOLD,
 				TextSize = 11,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Right,
@@ -1924,7 +1936,7 @@ local function refreshSell()
 				row.BackgroundColor3 = Color3.fromRGB(244, 233, 250)
 			end
 			if locked then
-				row.BackgroundColor3 = row.BackgroundColor3:Lerp(GOLD, 0.16)
+				row.BackgroundColor3 = row.BackgroundColor3:Lerp(Palette.GOLD, 0.16)
 			end
 			makeIconBubble(row, cropItem, 40, UDim2.fromOffset(12, 18))
 
@@ -1935,9 +1947,9 @@ local function refreshSell()
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
 				TextColor3 = if cropItem.IsMutated
-					then MUTATION
+					then Palette.MUTATION
 					elseif rarityColor then rarityColor
-					else CHARCOAL,
+					else Palette.CHARCOAL,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 			})
 
@@ -1958,7 +1970,7 @@ local function refreshSell()
 				Size = UDim2.new(1, -80, 0, 16),
 				Position = UDim2.fromOffset(64, 31),
 				Text = `{rarityText}{categoryText}  ·  Unit value {unitPrice}c  ·  You have {owned}{protectionText}`,
-				TextColor3 = if cropItem.IsMutated then MUTATION elseif rarityColor then rarityColor else MUTED,
+				TextColor3 = if cropItem.IsMutated then Palette.MUTATION elseif rarityColor then rarityColor else Palette.MUTED,
 				TextSize = 11,
 			})
 
@@ -1967,8 +1979,8 @@ local function refreshSell()
 				"Sell 1",
 				UDim2.fromOffset(64, 55),
 				UDim2.fromOffset(50, 28),
-				GOLD,
-				CREAM,
+				Palette.GOLD,
+				Palette.CREAM,
 				Color3.fromRGB(168, 133, 55)
 			)
 			sellOne.Activated:Connect(function()
@@ -1980,8 +1992,8 @@ local function refreshSell()
 				"-",
 				UDim2.fromOffset(122, 55),
 				UDim2.fromOffset(26, 28),
-				SAND,
-				CHARCOAL,
+				Palette.SAND,
+				Palette.CHARCOAL,
 				Color3.fromRGB(214, 201, 180)
 			)
 
@@ -1994,16 +2006,16 @@ local function refreshSell()
 				BorderSizePixel = 0,
 				Font = Enum.Font.GothamBold,
 				Text = tostring(quantity),
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 				TextSize = 12,
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextYAlignment = Enum.TextYAlignment.Center,
 				ClearTextOnFocus = true,
 				PlaceholderText = "Qty",
-				PlaceholderColor3 = MUTED,
+				PlaceholderColor3 = Palette.MUTED,
 			})
 			addCorner(quantityBox, 8)
-			addStroke(quantityBox, SAND, 1)
+			addStroke(quantityBox, Palette.SAND, 1)
 			quantityBox.Parent = row
 
 			local plus = makeSellControl(
@@ -2011,8 +2023,8 @@ local function refreshSell()
 				"+",
 				UDim2.fromOffset(194, 55),
 				UDim2.fromOffset(26, 28),
-				SAND,
-				CHARCOAL,
+				Palette.SAND,
+				Palette.CHARCOAL,
 				Color3.fromRGB(214, 201, 180)
 			)
 
@@ -2021,8 +2033,8 @@ local function refreshSell()
 				`Sell {quantity}`,
 				UDim2.fromOffset(224, 55),
 				UDim2.fromOffset(68, 28),
-				GOLD,
-				CREAM,
+				Palette.GOLD,
+				Palette.CREAM,
 				Color3.fromRGB(168, 133, 55)
 			)
 
@@ -2031,8 +2043,8 @@ local function refreshSell()
 				"Sell All",
 				UDim2.fromOffset(296, 55),
 				UDim2.fromOffset(64, 28),
-				SAND,
-				CHARCOAL,
+				Palette.SAND,
+				Palette.CHARCOAL,
 				Color3.fromRGB(214, 201, 180)
 			)
 
@@ -2042,7 +2054,7 @@ local function refreshSell()
 				Position = UDim2.new(1, -12, 0, 8),
 				AnchorPoint = Vector2.new(1, 0),
 				Text = `= {quantity * unitPrice}c`,
-				TextColor3 = GOLD:Lerp(CHARCOAL, 0.2),
+				TextColor3 = Palette.GOLD:Lerp(Palette.CHARCOAL, 0.2),
 				TextSize = 12,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Right,
@@ -2054,9 +2066,9 @@ local function refreshSell()
 				Position = UDim2.new(1, -12, 0, 55),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(28, 28),
-				BackgroundColor3 = if locked then GOLD else SAND,
+				BackgroundColor3 = if locked then Palette.GOLD else Palette.SAND,
 				Text = "L",
-				TextColor3 = if locked then CREAM else CHARCOAL,
+				TextColor3 = if locked then Palette.CREAM else Palette.CHARCOAL,
 				TextSize = 11,
 				ZIndex = 4,
 			})
@@ -2071,8 +2083,8 @@ local function refreshSell()
 				quantityBox.Text = tostring(quantity)
 				sellQuantity.Text = `Sell {quantity}`
 				totalLabel.Text = `= {quantity * unitPrice}c`
-				minus.TextColor3 = if quantity > 1 then CHARCOAL else MUTED
-				plus.TextColor3 = if quantity < owned then CHARCOAL else MUTED
+				minus.TextColor3 = if quantity > 1 then Palette.CHARCOAL else Palette.MUTED
+				plus.TextColor3 = if quantity < owned then Palette.CHARCOAL else Palette.MUTED
 			end
 
 			local function commitQuantity()
@@ -2120,7 +2132,7 @@ local function refreshSell()
 		makeLabel(ui.sellList, {
 			Size = UDim2.new(1, -12, 0, 70),
 			Text = "Nothing to sell yet.\nHarvest a crop, forage the trail, or catch a fish.",
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
@@ -2129,14 +2141,14 @@ local function refreshSell()
 
 	local total, count = getSellSummary()
 	ui.sellAllButton.Text = if count > 0 then `Sell All Goods  ·  {total}c` else "Sell All Goods"
-	ui.sellAllButton.BackgroundColor3 = if count > 0 then GOLD else Color3.fromRGB(201, 190, 172)
+	ui.sellAllButton.BackgroundColor3 = if count > 0 then Palette.GOLD else Color3.fromRGB(201, 190, 172)
 	local protectOn = SettingsController.getBoolean("ProtectUpgradeMaterials")
 	local protectState = if protectOn then "ON" else "OFF"
 	ui.sellProtectChip.Text = if protectedCount > 0
 		then `PROTECT UPGRADES: {protectState} · {protectedCount}`
 		else `PROTECT UPGRADES: {protectState}`
-	ui.sellProtectChip.BackgroundColor3 = if protectOn then SAGE else SAND
-	ui.sellProtectChip.TextColor3 = if protectOn then CREAM else MUTED
+	ui.sellProtectChip.BackgroundColor3 = if protectOn then Palette.SAGE else Palette.SAND
+	ui.sellProtectChip.TextColor3 = if protectOn then Palette.CREAM else Palette.MUTED
 	task.defer(function()
 		ui.sellList.CanvasPosition = scrollPosition
 	end)
@@ -2144,10 +2156,10 @@ end
 
 local function styleShelterTabs(ui: UiRefs)
 	local furnitureActive = shelterTab == "Furniture"
-	ui.shelterFurnitureTab.BackgroundColor3 = if furnitureActive then SAGE else SAND
-	ui.shelterFurnitureTab.TextColor3 = if furnitureActive then CREAM else CHARCOAL
-	ui.shelterUpgradeTab.BackgroundColor3 = if not furnitureActive then SAGE else SAND
-	ui.shelterUpgradeTab.TextColor3 = if not furnitureActive then CREAM else CHARCOAL
+	ui.shelterFurnitureTab.BackgroundColor3 = if furnitureActive then Palette.SAGE else Palette.SAND
+	ui.shelterFurnitureTab.TextColor3 = if furnitureActive then Palette.CREAM else Palette.CHARCOAL
+	ui.shelterUpgradeTab.BackgroundColor3 = if not furnitureActive then Palette.SAGE else Palette.SAND
+	ui.shelterUpgradeTab.TextColor3 = if not furnitureActive then Palette.CREAM else Palette.CHARCOAL
 end
 
 local function recipeItemSummary(recipe: Types.ShelterRecipe): string
@@ -2162,18 +2174,16 @@ local function recipeItemSummary(recipe: Types.ShelterRecipe): string
 	return ` + {table.concat(parts, ", ")}`
 end
 
-local function hexColor(color: Color3): string
-	return string.format(
-		"#%02X%02X%02X",
-		math.round(math.clamp(color.R, 0, 1) * 255),
-		math.round(math.clamp(color.G, 0, 1) * 255),
-		math.round(math.clamp(color.B, 0, 1) * 255)
-	)
-end
-
--- Rich-text line for a furniture recipe: each material is green when the
--- player has enough and brick red when it is still missing.
 local function craftCostSummary(cost: { [string]: number }): (string, boolean)
+	local function hexColor(color: Color3): string
+		return string.format(
+			"#%02X%02X%02X",
+			math.round(math.clamp(color.R, 0, 1) * 255),
+			math.round(math.clamp(color.G, 0, 1) * 255),
+			math.round(math.clamp(color.B, 0, 1) * 255)
+		)
+	end
+
 	local ids: { string } = {}
 	for itemId in cost do
 		table.insert(ids, itemId)
@@ -2199,7 +2209,7 @@ local function craftCostSummary(cost: { [string]: number }): (string, boolean)
 		if not owned then
 			affordable = false
 		end
-		local tint = if owned then SAGE_DARK else BRICK
+		local tint = if owned then Palette.SAGE_DARK else Palette.BRICK
 		table.insert(
 			segments,
 			string.format(
@@ -2237,7 +2247,7 @@ local function refreshShelter()
 					Text = def.DisplayName,
 					Font = Enum.Font.GothamBold,
 					TextSize = 15,
-					TextColor3 = CHARCOAL,
+					TextColor3 = Palette.CHARCOAL,
 					TextTruncate = Enum.TextTruncate.AtEnd,
 				})
 
@@ -2245,7 +2255,7 @@ local function refreshShelter()
 					Size = UDim2.new(1, -170, 0, 16),
 					Position = UDim2.fromOffset(64, 31),
 					Text = `{def.Footprint.X}x{def.Footprint.Y} grid  ·  Comfort {def.ComfortScore}`,
-					TextColor3 = MUTED,
+					TextColor3 = Palette.MUTED,
 					TextSize = 11,
 				})
 
@@ -2253,7 +2263,7 @@ local function refreshShelter()
 					Size = UDim2.new(1, -170, 0, 16),
 					Position = UDim2.fromOffset(64, 51),
 					Text = `Owned: {snapshot.Inventory[def.ItemId] or 0}`,
-					TextColor3 = SAGE_DARK,
+					TextColor3 = Palette.SAGE_DARK,
 					TextSize = 11,
 					Font = Enum.Font.GothamMedium,
 				})
@@ -2269,7 +2279,7 @@ local function refreshShelter()
 						Text = summary,
 						RichText = true,
 						TextWrapped = true,
-						TextColor3 = MUTED,
+						TextColor3 = Palette.MUTED,
 						TextSize = 10,
 						TextYAlignment = Enum.TextYAlignment.Top,
 					})
@@ -2280,24 +2290,24 @@ local function refreshShelter()
 					Position = UDim2.new(1, -12, 0, 8),
 					AnchorPoint = Vector2.new(1, 0),
 					Text = `Fee {def.Price}c`,
-					TextColor3 = if canAffordCoins then GOLD else BRICK,
+					TextColor3 = if canAffordCoins then Palette.GOLD else Palette.BRICK,
 					TextSize = 12,
 					Font = Enum.Font.GothamBold,
 					TextXAlignment = Enum.TextXAlignment.Right,
 				})
 
-				local craftColor = if canAfford then SAGE else Color3.fromRGB(214, 203, 184)
+				local craftColor = if canAfford then Palette.SAGE else Color3.fromRGB(214, 203, 184)
 				local craft = makeButton(row, {
 					Position = UDim2.new(1, -12, 0, 42),
 					AnchorPoint = Vector2.new(1, 0),
 					Size = UDim2.fromOffset(70, 30),
 					BackgroundColor3 = craftColor,
 					Text = "Craft",
-					TextColor3 = if canAfford then CREAM else MUTED,
+					TextColor3 = if canAfford then Palette.CREAM else Palette.MUTED,
 					TextSize = 12,
 				})
 				addCorner(craft, 9)
-				addHover(craft, craftColor, if canAfford then SAGE_DARK else craftColor)
+				addHover(craft, craftColor, if canAfford then Palette.SAGE_DARK else craftColor)
 				craft.Activated:Connect(function()
 					Net.fireServer(Net.Events.BuyFurniture, def.ItemId)
 				end)
@@ -2312,7 +2322,7 @@ local function refreshShelter()
 		makeLabel(ui.shelterList, {
 			Size = UDim2.new(1, -12, 0, 80),
 			Text = "Shelter information is still loading.",
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		})
@@ -2326,7 +2336,7 @@ local function refreshShelter()
 		Text = "CURRENT HOME",
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 	makeLabel(currentCard, {
 		Size = UDim2.new(1, -24, 0, 24),
@@ -2334,13 +2344,13 @@ local function refreshShelter()
 		Text = current.Name,
 		Font = Enum.Font.GothamBold,
 		TextSize = 18,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 	makeLabel(currentCard, {
 		Size = UDim2.new(1, -24, 0, 32),
 		Position = UDim2.fromOffset(12, 57),
 		Text = current.Description,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextSize = 11,
 		TextWrapped = true,
 	})
@@ -2348,7 +2358,7 @@ local function refreshShelter()
 		Size = UDim2.new(1, -24, 0, 18),
 		Position = UDim2.fromOffset(12, 100),
 		Text = `{current.GridCellsX}x{current.GridCellsZ} grid  ·  Furniture {state.PlacedCount}/{current.MaxFurniture}  ·  Comfort {state.ComfortScore}`,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		TextSize = 11,
 		Font = Enum.Font.GothamMedium,
 	})
@@ -2360,7 +2370,7 @@ local function refreshShelter()
 			Size = UDim2.new(1, -24, 0, 64),
 			Position = UDim2.fromOffset(12, 0),
 			Text = "Max Tier Reached · Your coastal home is complete.",
-			TextColor3 = SAGE_DARK,
+			TextColor3 = Palette.SAGE_DARK,
 			TextSize = 14,
 			Font = Enum.Font.GothamBold,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -2379,7 +2389,7 @@ local function refreshShelter()
 		Text = "NEXT HOME",
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 	makeLabel(nextCard, {
 		Size = UDim2.new(1, -24, 0, 24),
@@ -2387,13 +2397,13 @@ local function refreshShelter()
 		Text = nextTier.Name,
 		Font = Enum.Font.GothamBold,
 		TextSize = 18,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 	makeLabel(nextCard, {
 		Size = UDim2.new(1, -24, 0, 32),
 		Position = UDim2.fromOffset(12, 57),
 		Text = nextTier.Description,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextSize = 11,
 		TextWrapped = true,
 	})
@@ -2401,7 +2411,7 @@ local function refreshShelter()
 		Size = UDim2.new(1, -24, 0, 18),
 		Position = UDim2.fromOffset(12, 100),
 		Text = `{nextTier.GridCellsX}x{nextTier.GridCellsZ} grid  ·  Furniture cap {nextTier.MaxFurniture}`,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		TextSize = 11,
 		Font = Enum.Font.GothamMedium,
 	})
@@ -2409,7 +2419,7 @@ local function refreshShelter()
 		Size = UDim2.new(1, -24, 0, 18),
 		Position = UDim2.fromOffset(12, 120),
 		Text = `Upgrade cost: {costText}{extras}`,
-		TextColor3 = GOLD:Lerp(CHARCOAL, 0.2),
+		TextColor3 = Palette.GOLD:Lerp(Palette.CHARCOAL, 0.2),
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
 	})
@@ -2417,13 +2427,13 @@ local function refreshShelter()
 	local upgrade = makeButton(nextCard, {
 		Size = UDim2.new(1, -24, 0, 38),
 		Position = UDim2.fromOffset(12, 144),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "Upgrade Shelter",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 14,
 	})
 	addCorner(upgrade, 10)
-	addHover(upgrade, SAGE, SAGE_DARK)
+	addHover(upgrade, Palette.SAGE, Palette.SAGE_DARK)
 	upgrade.Activated:Connect(function()
 		Net.fireServer(Net.Events.UpgradeShelter)
 	end)
@@ -2437,11 +2447,11 @@ local function styleJournalTabs(ui: UiRefs)
 	}
 	for _, entry in tabs do
 		local active = journalTab == entry.Tab
-		entry.Button.BackgroundColor3 = if active then SAGE else SAND
-		entry.Button.TextColor3 = if active then CREAM else CHARCOAL
-		local icon = journalTabIcons[entry.Tab]
+		entry.Button.BackgroundColor3 = if active then Palette.SAGE else Palette.SAND
+		entry.Button.TextColor3 = if active then Palette.CREAM else Palette.CHARCOAL
+		local icon = IconKit.JournalHandles[entry.Tab]
 		if icon then
-			setIconColor(icon, if active then CREAM else CHARCOAL)
+			IconKit.setColor(icon, if active then Palette.CREAM else Palette.CHARCOAL)
 		end
 	end
 end
@@ -2482,7 +2492,7 @@ local function refreshJournal()
 			makeLabel(bubble, {
 				Size = UDim2.fromScale(1, 1),
 				Text = "?",
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextSize = 16,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -2494,7 +2504,7 @@ local function refreshJournal()
 			Size = UDim2.new(1, -56, 0, 18),
 			Position = UDim2.fromOffset(52, 8),
 			Text = if discovered then item.DisplayName else "???",
-			TextColor3 = if discovered then CHARCOAL else MUTED,
+			TextColor3 = if discovered then Palette.CHARCOAL else Palette.MUTED,
 			Font = Enum.Font.GothamBold,
 			TextSize = 13,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2506,7 +2516,7 @@ local function refreshJournal()
 				Size = UDim2.fromOffset(100, 14),
 				Position = UDim2.fromOffset(122, 29),
 				Text = `{item.SellPrice or 0}c`,
-				TextColor3 = GOLD,
+				TextColor3 = Palette.GOLD,
 				TextSize = 11,
 				Font = Enum.Font.GothamBold,
 			})
@@ -2514,14 +2524,14 @@ local function refreshJournal()
 				Size = UDim2.new(1, -56, 0, 14),
 				Position = UDim2.fromOffset(52, 50),
 				Text = `Found x{entry and entry.Count or 0}`,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextSize = 10,
 			})
 			makeLabel(card, {
 				Size = UDim2.new(1, -56, 0, 24),
 				Position = UDim2.fromOffset(52, 66),
 				Text = item.Description,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextSize = 9,
 				TextWrapped = true,
 				TextYAlignment = Enum.TextYAlignment.Top,
@@ -2533,7 +2543,7 @@ local function refreshJournal()
 				Size = UDim2.new(1, -56, 0, 48),
 				Position = UDim2.fromOffset(52, 30),
 				Text = hint,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextSize = 10,
 				TextWrapped = true,
 				TextYAlignment = Enum.TextYAlignment.Top,
@@ -2560,10 +2570,10 @@ local function refreshTravel()
 		bubble.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.78)
 		bubble.BorderSizePixel = 0
 		addCorner(bubble, 26)
-		addStroke(bubble, accent:Lerp(CREAM, 0.3), 1)
+		addStroke(bubble, accent:Lerp(Palette.CREAM, 0.3), 1)
 		bubble.Parent = row
 
-		drawCategoryIcon(bubble, resolveTravelIcon(destination.Icon, destination.Id), 30, accent:Lerp(CHARCOAL, 0.25))
+		IconKit.draw(bubble, IconKit.resolveTravel(destination.Icon, destination.Id), 30, accent:Lerp(Palette.CHARCOAL, 0.25))
 
 		makeLabel(row, {
 			Size = UDim2.new(1, -210, 0, 22),
@@ -2571,7 +2581,7 @@ local function refreshTravel()
 			Text = destination.DisplayName,
 			Font = Enum.Font.GothamBold,
 			TextSize = 16,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 
 		makeLabel(row, {
@@ -2580,7 +2590,7 @@ local function refreshTravel()
 			Text = destination.Subtitle,
 			Font = Enum.Font.Gotham,
 			TextSize = 12,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 		})
 
 		local ready = maturePlotCount()
@@ -2589,9 +2599,9 @@ local function refreshTravel()
 				Size = UDim2.fromOffset(84, 18),
 				Position = UDim2.fromOffset(80, 58),
 				Text = `{ready} Ready`,
-				BackgroundColor3 = SAGE,
+				BackgroundColor3 = Palette.SAGE,
 				BackgroundTransparency = 0,
-				TextColor3 = CREAM,
+				TextColor3 = Palette.CREAM,
 				TextSize = 9,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -2606,12 +2616,12 @@ local function refreshTravel()
 			Size = UDim2.fromOffset(104, 34),
 			BackgroundColor3 = accent,
 			Text = "TRAVEL",
-			TextColor3 = CREAM,
+			TextColor3 = Palette.CREAM,
 			TextSize = 12,
 			ZIndex = 4,
 		})
 		addCorner(go, 9)
-		addHover(go, accent, accent:Lerp(CHARCOAL, 0.2))
+		addHover(go, accent, accent:Lerp(Palette.CHARCOAL, 0.2))
 		go.Activated:Connect(function()
 			UIController.closePanel()
 			Net.fireServer(Net.Events.TeleportRequest, destination.Id)
@@ -2650,7 +2660,7 @@ local function refreshWorkshop()
 			Text = ToolsConfig.LineNames[line] or line,
 			Font = Enum.Font.GothamBold,
 			TextSize = 16,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 		makeLabel(row, {
 			Size = UDim2.new(1, -120, 0, 18),
@@ -2658,7 +2668,7 @@ local function refreshWorkshop()
 			Text = if tierDef then tierDef.Name else "",
 			Font = Enum.Font.Gotham,
 			TextSize = 13,
-			TextColor3 = SAGE,
+			TextColor3 = Palette.SAGE,
 		})
 
 		local statText = ""
@@ -2677,7 +2687,7 @@ local function refreshWorkshop()
 			Text = statText,
 			Font = Enum.Font.Gotham,
 			TextSize = 12,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 		})
 
 		if nextDef then
@@ -2687,7 +2697,7 @@ local function refreshWorkshop()
 				Text = `Next: {nextDef.Name} · {nextDef.Cost} Coins`,
 				Font = Enum.Font.GothamBold,
 				TextSize = 12,
-				TextColor3 = GOLD,
+				TextColor3 = Palette.GOLD,
 			})
 			makeLabel(row, {
 				Size = UDim2.new(1, -130, 0, 18),
@@ -2695,7 +2705,7 @@ local function refreshWorkshop()
 				Text = materialLine(nextDef.Materials),
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 			})
 
 			local reserve = EconomyConfig.MinimumCoins
@@ -2710,14 +2720,14 @@ local function refreshWorkshop()
 				Position = UDim2.new(1, -16, 0, 48),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(92, 36),
-				BackgroundColor3 = if canAfford and hasMats then SAGE else SAND,
+				BackgroundColor3 = if canAfford and hasMats then Palette.SAGE else Palette.SAND,
 				Text = "UPGRADE",
-				TextColor3 = if canAfford and hasMats then CREAM else MUTED,
+				TextColor3 = if canAfford and hasMats then Palette.CREAM else Palette.MUTED,
 				TextSize = 11,
 				ZIndex = 4,
 			})
 			addCorner(button, 9)
-			addHover(button, if canAfford and hasMats then SAGE else SAND, if canAfford and hasMats then SAGE:Lerp(CHARCOAL, 0.18) else SAND)
+			addHover(button, if canAfford and hasMats then Palette.SAGE else Palette.SAND, if canAfford and hasMats then Palette.SAGE:Lerp(Palette.CHARCOAL, 0.18) else Palette.SAND)
 			button.Activated:Connect(function()
 				if canAfford and hasMats then
 					Net.fireServer(Net.Events.ToolUpgradeRequest, line)
@@ -2733,8 +2743,8 @@ local function refreshWorkshop()
 				Text = "MAXED",
 				Font = Enum.Font.GothamBold,
 				TextSize = 11,
-				TextColor3 = CREAM,
-				BackgroundColor3 = GOLD,
+				TextColor3 = Palette.CREAM,
+				BackgroundColor3 = Palette.GOLD,
 			})
 			addCorner(badge, 9)
 		end
@@ -2756,7 +2766,7 @@ local function refreshLand()
 			Text = zone.DisplayName,
 			Font = Enum.Font.GothamBold,
 			TextSize = 16,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 		makeLabel(row, {
 			Size = UDim2.new(1, -120, 0, 18),
@@ -2764,7 +2774,7 @@ local function refreshLand()
 			Text = `+{zone.PlotCount} plots · {zone.Subtitle}`,
 			Font = Enum.Font.Gotham,
 			TextSize = 12,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 		})
 		local materials = materialLine(zone.Materials)
 		makeLabel(row, {
@@ -2773,7 +2783,7 @@ local function refreshLand()
 			Text = `{zone.Cost} Coins  ·  {materials}`,
 			Font = Enum.Font.GothamBold,
 			TextSize = 12,
-			TextColor3 = GOLD,
+			TextColor3 = Palette.GOLD,
 		})
 		makeLabel(row, {
 			Size = UDim2.new(1, -130, 0, 18),
@@ -2781,7 +2791,7 @@ local function refreshLand()
 			Text = if zone.GrowthMultiplier > 1 then `Grows {zone.GrowthMultiplier}x faster by the sea.` else "Sheltered terrace above the home farm.",
 			Font = Enum.Font.Gotham,
 			TextSize = 11,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 		})
 
 		local hasMats = true
@@ -2795,9 +2805,9 @@ local function refreshLand()
 			Position = UDim2.new(1, -16, 0, 52),
 			AnchorPoint = Vector2.new(1, 0),
 			Size = UDim2.fromOffset(104, 36),
-			BackgroundColor3 = if unlocked then GOLD elseif canClaim then SAGE else SAND,
+			BackgroundColor3 = if unlocked then Palette.GOLD elseif canClaim then Palette.SAGE else Palette.SAND,
 			Text = if unlocked then "OWNED" else "CLAIM LAND",
-			TextColor3 = if unlocked or canClaim then CREAM else MUTED,
+			TextColor3 = if unlocked or canClaim then Palette.CREAM else Palette.MUTED,
 			TextSize = 10,
 			ZIndex = 4,
 		})
@@ -2831,7 +2841,7 @@ local function updateMerchantSubtitle()
 		then math.max(0, merchantState.DepartAt - os.time())
 		else 0
 	label.Text = if docked then `Departing in {formatGrowth(remaining)} · High demand today` else "The ferry is away. He returns soon."
-	label.TextColor3 = if docked then SAGE else MUTED
+	label.TextColor3 = if docked then Palette.SAGE else Palette.MUTED
 end
 
 local function refreshMerchant()
@@ -2846,23 +2856,23 @@ local function refreshMerchant()
 	local demandTab = makeButton(tabRow, {
 		Position = UDim2.fromOffset(12, 8),
 		Size = UDim2.fromOffset(150, 32),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "HIGH DEMAND",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 	})
 	local rareTab = makeButton(tabRow, {
 		Position = UDim2.fromOffset(170, 8),
 		Size = UDim2.fromOffset(140, 32),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "RARE GOODS",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 	})
-	demandTab.BackgroundColor3 = if merchantTab == "Demand" then SAGE else SAND
-	demandTab.TextColor3 = if merchantTab == "Demand" then CREAM else MUTED
-	rareTab.BackgroundColor3 = if merchantTab == "Rare" then SAGE else SAND
-	rareTab.TextColor3 = if merchantTab == "Rare" then CREAM else MUTED
+	demandTab.BackgroundColor3 = if merchantTab == "Demand" then Palette.SAGE else Palette.SAND
+	demandTab.TextColor3 = if merchantTab == "Demand" then Palette.CREAM else Palette.MUTED
+	rareTab.BackgroundColor3 = if merchantTab == "Rare" then Palette.SAGE else Palette.SAND
+	rareTab.TextColor3 = if merchantTab == "Rare" then Palette.CREAM else Palette.MUTED
 	demandTab.Activated:Connect(function()
 		merchantTab = "Demand"
 		refreshMerchant()
@@ -2880,7 +2890,7 @@ local function refreshMerchant()
 			Text = "The Ferryman is away. Listen for the toast when he docks.",
 			Font = Enum.Font.Gotham,
 			TextSize = 13,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextWrapped = true,
 		})
 		return
@@ -2896,7 +2906,7 @@ local function refreshMerchant()
 				Text = "No featured goods this visit.",
 				Font = Enum.Font.Gotham,
 				TextSize = 13,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 			})
 		end
 		for _, offer in list do
@@ -2908,7 +2918,7 @@ local function refreshMerchant()
 				Text = offer.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 			})
 			makeLabel(row, {
 				Size = UDim2.new(1, -210, 0, 18),
@@ -2916,7 +2926,7 @@ local function refreshMerchant()
 				Text = `You have {ownedCount(offer.ItemId)} · base {offer.BasePrice} Coins`,
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 			})
 			local pill = makeLabel(row, {
 				Size = UDim2.fromOffset(78, 22),
@@ -2924,8 +2934,8 @@ local function refreshMerchant()
 				Text = `{offer.Multiplier}x`,
 				Font = Enum.Font.GothamBold,
 				TextSize = 11,
-				TextColor3 = CREAM,
-				BackgroundColor3 = GOLD,
+				TextColor3 = Palette.CREAM,
+				BackgroundColor3 = Palette.GOLD,
 			})
 			addCorner(pill, 8)
 			makeLabel(row, {
@@ -2934,20 +2944,20 @@ local function refreshMerchant()
 				Text = `{offer.Price} ea`,
 				Font = Enum.Font.GothamBold,
 				TextSize = 12,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 			})
 			local sell = makeButton(row, {
 				Position = UDim2.new(1, -16, 0, 20),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(84, 34),
-				BackgroundColor3 = SAGE,
+				BackgroundColor3 = Palette.SAGE,
 				Text = "SELL 1",
-				TextColor3 = CREAM,
+				TextColor3 = Palette.CREAM,
 				TextSize = 11,
 				ZIndex = 4,
 			})
 			addCorner(sell, 9)
-			addHover(sell, SAGE, SAGE:Lerp(CHARCOAL, 0.18))
+			addHover(sell, Palette.SAGE, Palette.SAGE:Lerp(Palette.CHARCOAL, 0.18))
 			sell.Activated:Connect(function()
 				Net.fireServer(Net.Events.MerchantSell, offer.ItemId, 1)
 			end)
@@ -2957,9 +2967,9 @@ local function refreshMerchant()
 		local sellAll = makeButton(sellAllRow, {
 			Position = UDim2.fromOffset(12, 8),
 			Size = UDim2.new(1, -24, 0, 38),
-			BackgroundColor3 = GOLD,
+			BackgroundColor3 = Palette.GOLD,
 			Text = "SELL ALL FEATURED GOODS",
-			TextColor3 = CREAM,
+			TextColor3 = Palette.CREAM,
 			TextSize = 12,
 			ZIndex = 4,
 		})
@@ -2978,7 +2988,7 @@ local function refreshMerchant()
 				Text = offer.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 			})
 			makeLabel(row, {
 				Size = UDim2.new(1, -210, 0, 28),
@@ -2986,7 +2996,7 @@ local function refreshMerchant()
 				Text = if item then item.Description else "Ferryman exclusive",
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextWrapped = true,
 				TextYAlignment = Enum.TextYAlignment.Top,
 			})
@@ -2996,15 +3006,15 @@ local function refreshMerchant()
 				Text = `{offer.Price} Coins · {offer.Remaining}/{offer.StockLimit} left`,
 				Font = Enum.Font.GothamBold,
 				TextSize = 11,
-				TextColor3 = GOLD,
+				TextColor3 = Palette.GOLD,
 			})
 			local buy = makeButton(row, {
 				Position = UDim2.new(1, -16, 0, 31),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(84, 34),
-				BackgroundColor3 = if offer.Remaining > 0 then SAGE else SAND,
+				BackgroundColor3 = if offer.Remaining > 0 then Palette.SAGE else Palette.SAND,
 				Text = if offer.Remaining > 0 then "BUY" else "SOLD",
-				TextColor3 = if offer.Remaining > 0 then CREAM else MUTED,
+				TextColor3 = if offer.Remaining > 0 then Palette.CREAM else Palette.MUTED,
 				TextSize = 11,
 				ZIndex = 4,
 			})
@@ -3038,8 +3048,8 @@ local function refreshSocial()
 	rowIndex += 1
 
 	local function styleTab(button: TextButton, active: boolean)
-		button.BackgroundColor3 = if active then SAGE else SAND
-		button.TextColor3 = if active then CREAM else MUTED
+		button.BackgroundColor3 = if active then Palette.SAGE else Palette.SAND
+		button.TextColor3 = if active then Palette.CREAM else Palette.MUTED
 	end
 
 	local neighborsTab = makeButton(tabRow, {
@@ -3085,13 +3095,13 @@ local function refreshSocial()
 			Text = `Visiting {state.VisitingName}'s shelter`,
 			Font = Enum.Font.GothamBold,
 			TextSize = 13,
-			TextColor3 = SAGE_DARK,
+			TextColor3 = Palette.SAGE_DARK,
 		})
 		local leave = makeButton(banner, {
 			Position = UDim2.new(1, -16, 0, 7),
 			AnchorPoint = Vector2.new(1, 0),
 			Size = UDim2.fromOffset(120, 32),
-			BackgroundColor3 = BRICK,
+			BackgroundColor3 = Palette.BRICK,
 			Text = "RETURN HOME",
 			TextSize = 10,
 			ZIndex = 4,
@@ -3111,7 +3121,7 @@ local function refreshSocial()
 				Text = "No other homesteaders are in the cove right now. Invite a friend to join you!",
 				Font = Enum.Font.Gotham,
 				TextSize = 13,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextWrapped = true,
 			})
 			return
@@ -3126,7 +3136,7 @@ local function refreshSocial()
 				Text = neighbor.DisplayName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 15,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 			})
 			local serenity = if neighbor.SerenityTier > 0
 				then ` · {neighbor.SerenityTierName}`
@@ -3137,7 +3147,7 @@ local function refreshSocial()
 				Text = `Comfort {neighbor.Comfort}{serenity} · {neighbor.Privacy}`,
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 			})
 			local hosting = if neighbor.VisitingName then ` · hosting {neighbor.VisitingName}` else ""
 			makeLabel(row, {
@@ -3146,7 +3156,7 @@ local function refreshSocial()
 				Text = if neighbor.CanVisit then `Open to visitors{hosting}` else `Visits closed{hosting}`,
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = if neighbor.CanVisit then SAGE else MUTED,
+				TextColor3 = if neighbor.CanVisit then Palette.SAGE else Palette.MUTED,
 			})
 
 			local visitingHere = state.VisitingUserId == neighbor.UserId
@@ -3155,9 +3165,9 @@ local function refreshSocial()
 				Position = UDim2.new(1, -16, 0, 24),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(108, 36),
-				BackgroundColor3 = if visitingHere then BRICK elseif neighbor.CanVisit then SAGE else SAND,
+				BackgroundColor3 = if visitingHere then Palette.BRICK elseif neighbor.CanVisit then Palette.SAGE else Palette.SAND,
 				Text = buttonText,
-				TextColor3 = if visitingHere or neighbor.CanVisit then CREAM else MUTED,
+				TextColor3 = if visitingHere or neighbor.CanVisit then Palette.CREAM else Palette.MUTED,
 				TextSize = 10,
 				ZIndex = 4,
 			})
@@ -3181,7 +3191,7 @@ local function refreshSocial()
 				else `{state.GuestbookOwnerName or "Neighbor"}'s guestbook`,
 			Font = Enum.Font.GothamBold,
 			TextSize = 13,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 
 		if state.CanSign then
@@ -3190,7 +3200,7 @@ local function refreshSocial()
 			local input = Instance.new("TextBox")
 			input.Size = UDim2.new(1, -150, 0, 48)
 			input.Position = UDim2.fromOffset(14, 11)
-			input.BackgroundColor3 = CREAM
+			input.BackgroundColor3 = Palette.CREAM
 			input.BorderSizePixel = 0
 			input.Font = Enum.Font.Gotham
 			if guestbookDraftHost ~= state.GuestbookOwnerUserId then
@@ -3202,22 +3212,22 @@ local function refreshSocial()
 				guestbookDraft = input.Text
 			end)
 			input.PlaceholderText = "Leave a warm note..."
-			input.PlaceholderColor3 = MUTED
-			input.TextColor3 = CHARCOAL
+			input.PlaceholderColor3 = Palette.MUTED
+			input.TextColor3 = Palette.CHARCOAL
 			input.TextSize = 13
 			input.TextWrapped = true
 			input.TextXAlignment = Enum.TextXAlignment.Left
 			input.TextYAlignment = Enum.TextYAlignment.Top
 			input.ClearTextOnFocus = false
 			addCorner(input, 10)
-			addStroke(input, SAND, 1)
+			addStroke(input, Palette.SAND, 1)
 			input.Parent = inputRow
 
 			local sign = makeButton(inputRow, {
 				Position = UDim2.new(1, -16, 0, 18),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(110, 34),
-				BackgroundColor3 = SAGE,
+				BackgroundColor3 = Palette.SAGE,
 				Text = "SIGN",
 				TextSize = 11,
 				ZIndex = 4,
@@ -3235,7 +3245,7 @@ local function refreshSocial()
 				Text = "Visitors can sign this book when they come to call.",
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 			})
 		end
 
@@ -3255,7 +3265,7 @@ local function refreshSocial()
 				Text = "The pages are still blank. A kind note would be lovely.",
 				Font = Enum.Font.Gotham,
 				TextSize = 12,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextWrapped = true,
 			})
 			return
@@ -3270,7 +3280,7 @@ local function refreshSocial()
 				Text = entry.AuthorName,
 				Font = Enum.Font.GothamBold,
 				TextSize = 12,
-				TextColor3 = SAGE_DARK,
+				TextColor3 = Palette.SAGE_DARK,
 			})
 			makeLabel(row, {
 				Size = UDim2.fromOffset(100, 18),
@@ -3279,7 +3289,7 @@ local function refreshSocial()
 				Text = formatAgo(entry.CreatedAt),
 				Font = Enum.Font.Gotham,
 				TextSize = 10,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextXAlignment = Enum.TextXAlignment.Right,
 			})
 			local ownBook = state.IsOwnGuestbook
@@ -3289,7 +3299,7 @@ local function refreshSocial()
 				Text = entry.Message,
 				Font = Enum.Font.Gotham,
 				TextSize = 12,
-				TextColor3 = CHARCOAL,
+				TextColor3 = Palette.CHARCOAL,
 				TextWrapped = true,
 			})
 			if ownBook and entry.AuthorUserId ~= 0 then
@@ -3297,10 +3307,10 @@ local function refreshSocial()
 					Position = UDim2.new(1, -14, 0, 28),
 					AnchorPoint = Vector2.new(1, 0),
 					Size = UDim2.fromOffset(104, 20),
-					BackgroundColor3 = BRICK,
+					BackgroundColor3 = Palette.BRICK,
 					Text = "REMOVE",
 					TextSize = 9,
-					TextColor3 = CREAM,
+					TextColor3 = Palette.CREAM,
 					ZIndex = 4,
 				})
 				addCorner(remove, 7)
@@ -3322,10 +3332,10 @@ local function refreshSocial()
 					Position = UDim2.new(1, -14, 0, 50),
 					AnchorPoint = Vector2.new(1, 0),
 					Size = UDim2.fromOffset(104, 20),
-					BackgroundColor3 = if blocked then SAND else CHARCOAL,
+					BackgroundColor3 = if blocked then Palette.SAND else Palette.CHARCOAL,
 					Text = if blocked then "UNBLOCK" else "BLOCK",
 					TextSize = 9,
-					TextColor3 = if blocked then CHARCOAL else CREAM,
+					TextColor3 = if blocked then Palette.CHARCOAL else Palette.CREAM,
 					ZIndex = 4,
 				})
 				addCorner(block, 7)
@@ -3343,7 +3353,7 @@ local function refreshSocial()
 			Text = `Who may visit your shelter? Currently: {state.Privacy}`,
 			Font = Enum.Font.GothamBold,
 			TextSize = 13,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 
 		local options = {
@@ -3358,9 +3368,9 @@ local function refreshSocial()
 			local button = makeButton(row, {
 				Position = UDim2.fromOffset(14, 14),
 				Size = UDim2.fromOffset(120, 34),
-				BackgroundColor3 = if selected then SAGE else SAND,
+				BackgroundColor3 = if selected then Palette.SAGE else Palette.SAND,
 				Text = option.Label,
-				TextColor3 = if selected then CREAM else MUTED,
+				TextColor3 = if selected then Palette.CREAM else Palette.MUTED,
 				TextSize = 10,
 				ZIndex = 4,
 			})
@@ -3374,7 +3384,7 @@ local function refreshSocial()
 				Text = option.Detail,
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextWrapped = true,
 			})
 		end
@@ -3390,7 +3400,7 @@ local function refreshSocial()
 				else "BLOCKED PLAYERS",
 			Font = Enum.Font.GothamBold,
 			TextSize = 10,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 		})
 		if #blocked == 0 then
 			local empty = makeRow(ui.socialList, 48, rowIndex)
@@ -3401,7 +3411,7 @@ local function refreshSocial()
 				Text = "No one is blocked. Block a guestbook author to stop visits and notes.",
 				Font = Enum.Font.Gotham,
 				TextSize = 11,
-				TextColor3 = MUTED,
+				TextColor3 = Palette.MUTED,
 				TextWrapped = true,
 			})
 		else
@@ -3415,16 +3425,16 @@ local function refreshSocial()
 					Text = playerInfo.DisplayName,
 					Font = Enum.Font.GothamBold,
 					TextSize = 12,
-					TextColor3 = CHARCOAL,
+					TextColor3 = Palette.CHARCOAL,
 				})
 				local unblock = makeButton(row, {
 					Position = UDim2.new(1, -14, 0, 13),
 					AnchorPoint = Vector2.new(1, 0),
 					Size = UDim2.fromOffset(110, 28),
-					BackgroundColor3 = SAND,
+					BackgroundColor3 = Palette.SAND,
 					Text = "UNBLOCK",
 					TextSize = 9,
-					TextColor3 = CHARCOAL,
+					TextColor3 = Palette.CHARCOAL,
 					ZIndex = 4,
 				})
 				addCorner(unblock, 7)
@@ -3445,12 +3455,12 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	-- of the screen edge; X grows with the hotbar.
 	panel.Size = UDim2.new(0, 0, 0, 160)
 	panel.AutomaticSize = Enum.AutomaticSize.X
-	panel.BackgroundColor3 = CREAM
+	panel.BackgroundColor3 = Palette.CREAM
 	panel.BackgroundTransparency = 0.04
 	panel.BorderSizePixel = 0
 	panel.ZIndex = 5
 	addCorner(panel, 16)
-	addStroke(panel, SAND, 1)
+	addStroke(panel, Palette.SAND, 1)
 	addPadding(panel, 10, 10, 10, 10)
 	panel.Parent = screenGui
 
@@ -3473,7 +3483,7 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 		Text = "SATCHEL",
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	local selectedLabel = makeLabel(header, {
@@ -3481,7 +3491,7 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 		Position = UDim2.fromOffset(130, 0),
 		Text = "Select a seed or tool",
 		TextSize = 10,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -3515,18 +3525,18 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 		local button = makeButton(filterRow, {
 			Name = filter.Id,
 			Size = UDim2.fromOffset(filter.Width, 22),
-			BackgroundColor3 = SAND,
+			BackgroundColor3 = Palette.SAND,
 			Text = filter.Label,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextSize = 9,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		addCorner(button, 8)
 		addPadding(button, 18, 0, 4, 0)
-		local icon = drawCategoryIcon(button, filter.Icon, 12, MUTED)
+		local icon = IconKit.draw(button, filter.Icon, 12, Palette.MUTED)
 		icon.Root.AnchorPoint = Vector2.new(0, 0.5)
 		icon.Root.Position = UDim2.new(0, 4, 0.5, 0)
-		satchelFilterIcons[captured] = icon
+		IconKit.SatchelHandles[captured] = icon
 		satchelFilterButtons[captured] = button
 		button.Activated:Connect(function()
 			satchelFilter = captured
@@ -3547,7 +3557,7 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	slots.AutomaticCanvasSize = Enum.AutomaticSize.X
 	slots.ScrollingDirection = Enum.ScrollingDirection.X
 	slots.ScrollBarThickness = 6
-	slots.ScrollBarImageColor3 = SAGE
+	slots.ScrollBarImageColor3 = Palette.SAGE
 	slots.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	slots.Active = true
 	slots.Parent = panel
@@ -3570,13 +3580,13 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 	panel.Position = UDim2.new(0.5, 0, 1, -18)
 	panel.Size = UDim2.new(0, 0, 0, 172)
 	panel.AutomaticSize = Enum.AutomaticSize.X
-	panel.BackgroundColor3 = CREAM
+	panel.BackgroundColor3 = Palette.CREAM
 	panel.BackgroundTransparency = 0.04
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.ZIndex = 5
 	addCorner(panel, 16)
-	addStroke(panel, SAND, 1)
+	addStroke(panel, Palette.SAND, 1)
 	addPadding(panel, 10, 10, 10, 10)
 	panel.Parent = screenGui
 
@@ -3599,7 +3609,7 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Text = "BUILD MODE",
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	local capacity = makeLabel(header, {
@@ -3607,7 +3617,7 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Position = UDim2.fromOffset(170, 0),
 		Text = "Placed: 0 / 8",
 		TextSize = 10,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
@@ -3622,7 +3632,7 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 	slots.AutomaticCanvasSize = Enum.AutomaticSize.X
 	slots.ScrollingDirection = Enum.ScrollingDirection.X
 	slots.ScrollBarThickness = 6
-	slots.ScrollBarImageColor3 = SAGE
+	slots.ScrollBarImageColor3 = Palette.SAGE
 	slots.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	slots.Active = true
 	slots.Parent = panel
@@ -3657,13 +3667,13 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Name = "RotateButton",
 		Size = UDim2.fromOffset(100, 36),
 		LayoutOrder = 1,
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "ROTATE 0° [R]",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 10,
 	})
 	addCorner(rotateButton, 10)
-	addHover(rotateButton, SAGE, SAGE_DARK)
+	addHover(rotateButton, Palette.SAGE, Palette.SAGE_DARK)
 	rotateButton.Activated:Connect(function()
 		local handler = buildRotateHandler
 		if handler then
@@ -3675,13 +3685,13 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Name = "MoveButton",
 		Size = UDim2.fromOffset(94, 36),
 		LayoutOrder = 2,
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "MOVE [G]",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 10,
 	})
 	addCorner(moveButton, 10)
-	addHover(moveButton, SAND, Color3.fromRGB(214, 201, 180))
+	addHover(moveButton, Palette.SAND, Color3.fromRGB(214, 201, 180))
 	moveButton.Activated:Connect(function()
 		local handler = buildMoveHandler
 		if handler then
@@ -3693,13 +3703,13 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Name = "PickupButton",
 		Size = UDim2.fromOffset(104, 36),
 		LayoutOrder = 3,
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "PICK UP [X]",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 10,
 	})
 	addCorner(pickupButton, 10)
-	addHover(pickupButton, SAND, Color3.fromRGB(214, 201, 180))
+	addHover(pickupButton, Palette.SAND, Color3.fromRGB(214, 201, 180))
 	pickupButton.Activated:Connect(function()
 		local handler = buildPickupHandler
 		if handler then
@@ -3711,13 +3721,13 @@ local function buildBuildBar(screenGui: ScreenGui): (Frame, ScrollingFrame, Text
 		Name = "DoneButton",
 		Size = UDim2.fromOffset(92, 36),
 		LayoutOrder = 4,
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "DONE [B]",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 10,
 	})
 	addCorner(doneButton, 10)
-	addStroke(doneButton, SAND, 1)
+	addStroke(doneButton, Palette.SAND, 1)
 	doneButton.Activated:Connect(function()
 		local handler = buildToggleHandler
 		if handler then
@@ -3746,18 +3756,18 @@ local function buildHud(screenGui: ScreenGui): (
 	hud.AnchorPoint = Vector2.new(1, 0)
 	hud.Position = UDim2.new(1, -22, 0, 20)
 	hud.Size = UDim2.fromOffset(176, 60)
-	hud.BackgroundColor3 = CREAM
+	hud.BackgroundColor3 = Palette.CREAM
 	hud.BackgroundTransparency = 0.02
 	hud.BorderSizePixel = 0
 	hud.ZIndex = 5
 	addCorner(hud, 30)
-	addStroke(hud, SAND, 1)
+	addStroke(hud, Palette.SAND, 1)
 	hud.Parent = screenGui
 
 	local bubble = Instance.new("Frame")
 	bubble.Size = UDim2.fromOffset(38, 38)
 	bubble.Position = UDim2.fromOffset(11, 11)
-	bubble.BackgroundColor3 = GOLD
+	bubble.BackgroundColor3 = Palette.GOLD
 	bubble.BorderSizePixel = 0
 	addCorner(bubble, 19)
 	bubble.Parent = hud
@@ -3765,7 +3775,7 @@ local function buildHud(screenGui: ScreenGui): (
 	makeLabel(bubble, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "C",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		Font = Enum.Font.GothamBold,
 		TextSize = 18,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -3778,7 +3788,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "COINS",
 		TextSize = 9,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	local valueLabel = makeLabel(hud, {
@@ -3787,7 +3797,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "0",
 		TextSize = 21,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 
 	local displayed = Instance.new("NumberValue")
@@ -3803,25 +3813,25 @@ local function buildHud(screenGui: ScreenGui): (
 	comfort.AnchorPoint = Vector2.new(1, 0)
 	comfort.Position = UDim2.new(1, -22, 0, 88)
 	comfort.Size = UDim2.fromOffset(176, 40)
-	comfort.BackgroundColor3 = CREAM
+	comfort.BackgroundColor3 = Palette.CREAM
 	comfort.BackgroundTransparency = 0.02
 	comfort.BorderSizePixel = 0
 	comfort.ZIndex = 5
 	addCorner(comfort, 20)
-	addStroke(comfort, SAND, 1)
+	addStroke(comfort, Palette.SAND, 1)
 	comfort.Parent = screenGui
 
 	local comfortBubble = Instance.new("Frame")
 	comfortBubble.Size = UDim2.fromOffset(26, 26)
 	comfortBubble.Position = UDim2.fromOffset(8, 7)
-	comfortBubble.BackgroundColor3 = SAGE
+	comfortBubble.BackgroundColor3 = Palette.SAGE
 	comfortBubble.BorderSizePixel = 0
 	addCorner(comfortBubble, 13)
 	comfortBubble.Parent = comfort
 	makeLabel(comfortBubble, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "C",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -3834,7 +3844,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "COMFORT",
 		TextSize = 8,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 	local comfortValue = makeLabel(comfort, {
 		Size = UDim2.new(1, -50, 0, 22),
@@ -3842,32 +3852,32 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "0",
 		TextSize = 15,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 
 	local weatherChip = Instance.new("Frame")
 	weatherChip.Name = "WeatherHud"
 	weatherChip.Position = UDim2.fromOffset(22, 20)
 	weatherChip.Size = UDim2.fromOffset(188, 62)
-	weatherChip.BackgroundColor3 = CREAM
+	weatherChip.BackgroundColor3 = Palette.CREAM
 	weatherChip.BackgroundTransparency = 0.02
 	weatherChip.BorderSizePixel = 0
 	weatherChip.ZIndex = 5
 	addCorner(weatherChip, 18)
-	addStroke(weatherChip, SAND, 1)
+	addStroke(weatherChip, Palette.SAND, 1)
 	weatherChip.Parent = screenGui
 
 	local weatherDot = Instance.new("Frame")
 	weatherDot.Size = UDim2.fromOffset(26, 26)
 	weatherDot.Position = UDim2.fromOffset(10, 8)
-	weatherDot.BackgroundColor3 = GOLD
+	weatherDot.BackgroundColor3 = Palette.GOLD
 	weatherDot.BorderSizePixel = 0
 	addCorner(weatherDot, 13)
 	weatherDot.Parent = weatherChip
 	makeLabel(weatherDot, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "S",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		Font = Enum.Font.GothamBold,
 		TextSize = 13,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -3880,7 +3890,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "8:00 AM",
 		TextSize = 17,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 	})
 	local weatherDetail = makeLabel(weatherChip, {
 		Size = UDim2.new(1, -52, 0, 18),
@@ -3888,7 +3898,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "Clear · Morning",
 		TextSize = 11,
 		Font = Enum.Font.GothamMedium,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
@@ -3899,28 +3909,28 @@ local function buildHud(screenGui: ScreenGui): (
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -22, 0, 202),
 		Size = UDim2.fromOffset(176, 38),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "MENU",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 		ZIndex = 5,
 	})
 	addCorner(menuButton, 12)
-	addStroke(menuButton, SAGE_DARK, 1)
+	addStroke(menuButton, Palette.SAGE_DARK, 1)
 
 	local guideButton = makeButton(screenGui, {
 		Name = "GuideButton",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -242, 0, 202),
 		Size = UDim2.fromOffset(38, 38),
-		BackgroundColor3 = CREAM,
+		BackgroundColor3 = Palette.CREAM,
 		Text = "?",
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		TextSize = 16,
 		ZIndex = 5,
 	})
 	addCorner(guideButton, 19)
-	addStroke(guideButton, SAND, 1)
+	addStroke(guideButton, Palette.SAND, 1)
 	guideButton.Activated:Connect(function()
 		local ui = refs
 		if modalOpen and ui and ui.guidePanel.Visible then
@@ -3935,7 +3945,7 @@ local function buildHud(screenGui: ScreenGui): (
 	menuBadge.AnchorPoint = Vector2.new(1, 0)
 	menuBadge.Position = UDim2.new(1, -4, 0, -4)
 	menuBadge.Size = UDim2.fromOffset(12, 12)
-	menuBadge.BackgroundColor3 = GOLD
+	menuBadge.BackgroundColor3 = Palette.GOLD
 	menuBadge.BorderSizePixel = 0
 	menuBadge.Visible = false
 	menuBadge.ZIndex = 6
@@ -3959,14 +3969,14 @@ local function buildHud(screenGui: ScreenGui): (
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -22, 0, 246),
 		Size = UDim2.fromOffset(176, 32),
-		BackgroundColor3 = CREAM,
+		BackgroundColor3 = Palette.CREAM,
 		Text = "TRAVEL [T]",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 11,
 		ZIndex = 5,
 	})
 	addCorner(travelButton, 10)
-	addStroke(travelButton, SAND, 1)
+	addStroke(travelButton, Palette.SAND, 1)
 	travelButton.Activated:Connect(function()
 		local ui = getRefs()
 		if modalOpen and ui.travelPanel.Visible then
@@ -3982,12 +3992,12 @@ local function buildHud(screenGui: ScreenGui): (
 	-- Keep passive status visible; the action buttons live in the menu below.
 	serenity.Position = UDim2.new(1, -22, 0, 136)
 	serenity.Size = UDim2.fromOffset(176, 58)
-	serenity.BackgroundColor3 = CREAM
+	serenity.BackgroundColor3 = Palette.CREAM
 	serenity.BackgroundTransparency = 0.02
 	serenity.BorderSizePixel = 0
 	serenity.ZIndex = 5
 	addCorner(serenity, 16)
-	addStroke(serenity, SAND, 1)
+	addStroke(serenity, Palette.SAND, 1)
 	serenity.Parent = screenGui
 
 	makeLabel(serenity, {
@@ -3996,7 +4006,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "SERENITY",
 		TextSize = 9,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 	local serenityValue = makeLabel(serenity, {
 		Size = UDim2.fromOffset(80, 18),
@@ -4005,14 +4015,14 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "0%",
 		TextSize = 15,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
 
 	local serenityTrack = Instance.new("Frame")
 	serenityTrack.Size = UDim2.new(1, -24, 0, 8)
 	serenityTrack.Position = UDim2.fromOffset(12, 26)
-	serenityTrack.BackgroundColor3 = SAND
+	serenityTrack.BackgroundColor3 = Palette.SAND
 	serenityTrack.BorderSizePixel = 0
 	addCorner(serenityTrack, 4)
 	serenityTrack.ClipsDescendants = true
@@ -4021,7 +4031,7 @@ local function buildHud(screenGui: ScreenGui): (
 	local serenityFill = Instance.new("Frame")
 	serenityFill.Name = "Fill"
 	serenityFill.Size = UDim2.new(0, 0, 1, 0)
-	serenityFill.BackgroundColor3 = SAGE
+	serenityFill.BackgroundColor3 = Palette.SAGE
 	serenityFill.BorderSizePixel = 0
 	addCorner(serenityFill, 4)
 	serenityFill.Parent = serenityTrack
@@ -4032,7 +4042,7 @@ local function buildHud(screenGui: ScreenGui): (
 		Text = "Rest at your shelter",
 		TextSize = 10,
 		Font = Enum.Font.GothamMedium,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	return valueLabel,
@@ -4158,13 +4168,13 @@ local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Ma
 	container.AnchorPoint = Vector2.new(1, 1)
 	container.Position = UDim2.new(1, -20, 1, -20)
 	container.Size = UDim2.fromOffset(224, 56)
-	container.BackgroundColor3 = CREAM
+	container.BackgroundColor3 = Palette.CREAM
 	container.BackgroundTransparency = 0.08
 	container.BorderSizePixel = 0
 	container.Visible = false
 	container.ZIndex = 5
 	addCorner(container, 18)
-	addStroke(container, SAND, 1)
+	addStroke(container, Palette.SAND, 1)
 	container.Parent = screenGui
 
 	local disc = Instance.new("Frame")
@@ -4195,7 +4205,7 @@ local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Ma
 	center.Size = UDim2.fromOffset(13, 13)
 	center.AnchorPoint = Vector2.new(0.5, 0.5)
 	center.Position = UDim2.fromScale(0.5, 0.5)
-	center.BackgroundColor3 = CREAM
+	center.BackgroundColor3 = Palette.CREAM
 	center.BorderSizePixel = 0
 	center.ZIndex = 8
 	addCorner(center, 7)
@@ -4205,7 +4215,7 @@ local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Ma
 		Text = "♪",
 		TextSize = 8,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
 	})
@@ -4213,7 +4223,7 @@ local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Ma
 	local marker = Instance.new("Frame")
 	marker.Size = UDim2.fromOffset(4, 4)
 	marker.Position = UDim2.fromOffset(19, 2)
-	marker.BackgroundColor3 = GOLD
+	marker.BackgroundColor3 = Palette.GOLD
 	marker.BorderSizePixel = 0
 	marker.ZIndex = 8
 	addCorner(marker, 2)
@@ -4226,8 +4236,8 @@ local function buildNowPlaying(screenGui: ScreenGui): (Frame, Frame, Marquee, Ma
 	info.BorderSizePixel = 0
 	info.Parent = container
 
-	local title = makeMarquee(info, 2, 20, 12, Enum.Font.GothamBold, CHARCOAL, 150)
-	local artist = makeMarquee(info, 23, 14, 9, Enum.Font.Gotham, MUTED, 150)
+	local title = makeMarquee(info, 2, 20, 12, Enum.Font.GothamBold, Palette.CHARCOAL, 150)
+	local artist = makeMarquee(info, 23, 14, 9, Enum.Font.Gotham, Palette.MUTED, 150)
 
 	return container, disc, title, artist
 end
@@ -4285,8 +4295,8 @@ local function refreshSettings()
 	for key, button in settingsButtons do
 		local enabled = SettingsController.getBoolean(key)
 		button.Text = if enabled then "ON" else "OFF"
-		button.BackgroundColor3 = if enabled then SAGE else SAND
-		button.TextColor3 = if enabled then CREAM else MUTED
+		button.BackgroundColor3 = if enabled then Palette.SAGE else Palette.SAND
+		button.TextColor3 = if enabled then Palette.CREAM else Palette.MUTED
 	end
 	for key, slider in settingsSliders do
 		local value = math.clamp(SettingsController.getNumber(key), 0, 1)
@@ -4297,8 +4307,8 @@ local function refreshSettings()
 	local quality = SettingsController.getString("GraphicsQuality")
 	for name, button in settingsQualityButtons do
 		local active = name == quality
-		button.BackgroundColor3 = if active then SAGE else SAND
-		button.TextColor3 = if active then CREAM else MUTED
+		button.BackgroundColor3 = if active then Palette.SAGE else Palette.SAND
+		button.TextColor3 = if active then Palette.CREAM else Palette.MUTED
 	end
 	local ui = refs
 	if not ui then
@@ -4306,10 +4316,10 @@ local function refreshSettings()
 	end
 	if adminActive then
 		ui.settingsAdminStatus.Text = "Admin active — unlimited Coins and faster walking"
-		ui.settingsAdminStatus.TextColor3 = SAGE
+		ui.settingsAdminStatus.TextColor3 = Palette.SAGE
 	else
 		ui.settingsAdminStatus.Text = "Locked"
-		ui.settingsAdminStatus.TextColor3 = MUTED
+		ui.settingsAdminStatus.TextColor3 = Palette.MUTED
 	end
 end
 
@@ -4333,9 +4343,9 @@ local function addGuideLine(parent: Instance, keyText: string, description: stri
 		Size = UDim2.fromOffset(58, 20),
 		Position = UDim2.fromOffset(0, 2),
 		Text = keyText,
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		BackgroundTransparency = 0,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 10,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -4347,7 +4357,7 @@ local function addGuideLine(parent: Instance, keyText: string, description: stri
 		Size = UDim2.new(1, -68, 0, 20),
 		Position = UDim2.fromOffset(66, 2),
 		Text = description,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 11,
 		Font = Enum.Font.Gotham,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -4369,7 +4379,7 @@ local function addGuideTip(parent: Instance, title: string, body: string, order:
 		Text = title,
 		Font = Enum.Font.GothamBold,
 		TextSize = 11,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 	})
 	makeLabel(card, {
 		Size = UDim2.new(1, -16, 0, 34),
@@ -4377,7 +4387,7 @@ local function addGuideTip(parent: Instance, title: string, body: string, order:
 		Text = body,
 		Font = Enum.Font.Gotham,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	})
@@ -4418,7 +4428,7 @@ local function fillGuide(list: ScrollingFrame)
 		Text = if touch then "TOUCH CONTROLS" else "CONTROLS",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		LayoutOrder = 0,
 	})
 
@@ -4459,7 +4469,7 @@ local function fillGuide(list: ScrollingFrame)
 		Text = "COVE TIPS",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		LayoutOrder = 0,
 	})
 	addGuideTip(right, "Mutations", "Mutated harvests sell for 2.5× (or more). A violet glow marks them.", 1)
@@ -4498,7 +4508,7 @@ local function closePhonePanel()
 end
 
 local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneAppSpec)
-	local tileColor = spec.Accent:Lerp(CREAM, 0.86)
+	local tileColor = spec.Accent:Lerp(Palette.CREAM, 0.86)
 	local tile = makeButton(scroll, {
 		Name = `PhoneApp_{spec.Id}`,
 		Size = UDim2.fromOffset(184, 120),
@@ -4508,8 +4518,8 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 		ZIndex = 3,
 	})
 	addCorner(tile, 16)
-	addStroke(tile, spec.Accent:Lerp(CREAM, 0.55), 1)
-	addHover(tile, tileColor, spec.Accent:Lerp(CREAM, 0.68))
+	addStroke(tile, spec.Accent:Lerp(Palette.CREAM, 0.55), 1)
+	addHover(tile, tileColor, spec.Accent:Lerp(Palette.CREAM, 0.68))
 
 	local badge = Instance.new("Frame")
 	badge.Name = "Icon"
@@ -4520,7 +4530,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 	badge.ZIndex = 4
 	addCorner(badge, 11)
 	badge.Parent = tile
-	drawCategoryIcon(badge, spec.Icon, 22, CREAM)
+	IconKit.draw(badge, spec.Icon, 22, Palette.CREAM)
 
 	makeLabel(tile, {
 		Size = UDim2.new(1, -64, 0, 18),
@@ -4528,7 +4538,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 		Text = spec.Name,
 		Font = Enum.Font.GothamBold,
 		TextSize = 13,
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 4,
 	})
@@ -4538,7 +4548,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 	dot.AnchorPoint = Vector2.new(1, 0)
 	dot.Position = UDim2.new(1, -10, 0, 12)
 	dot.Size = UDim2.fromOffset(10, 10)
-	dot.BackgroundColor3 = GOLD
+	dot.BackgroundColor3 = Palette.GOLD
 	dot.BorderSizePixel = 0
 	dot.Visible = false
 	dot.ZIndex = 5
@@ -4551,7 +4561,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 		Text = spec.Subtitle,
 		Font = Enum.Font.Gotham,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		ZIndex = 4,
@@ -4566,7 +4576,7 @@ local function addPhoneApp(scroll: ScrollingFrame, order: number, spec: PhoneApp
 			Text = spec.KeyHint,
 			Font = Enum.Font.GothamBold,
 			TextSize = 9,
-			TextColor3 = spec.Accent:Lerp(CHARCOAL, 0.35),
+			TextColor3 = spec.Accent:Lerp(Palette.CHARCOAL, 0.35),
 			TextXAlignment = Enum.TextXAlignment.Right,
 			ZIndex = 4,
 		})
@@ -4580,7 +4590,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	local panel, screen = makePanel(modal, "SALTPINE", "Your cove companion", 494)
 	panel.Name = "PhonePanel"
 	panel.Size = UDim2.fromOffset(440, 600)
-	panel.BackgroundColor3 = CREAM
+	panel.BackgroundColor3 = Palette.CREAM
 	panel.ZIndex = 2
 
 	-- A speaker notch and a warm inner screen make the modal read as a little
@@ -4590,7 +4600,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	notch.AnchorPoint = Vector2.new(0.5, 0)
 	notch.Position = UDim2.new(0.5, 0, 0, 12)
 	notch.Size = UDim2.fromOffset(76, 6)
-	notch.BackgroundColor3 = CHARCOAL
+	notch.BackgroundColor3 = Palette.CHARCOAL
 	notch.BackgroundTransparency = 0.25
 	notch.BorderSizePixel = 0
 	notch.ZIndex = 3
@@ -4600,7 +4610,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	screen.Name = "PhoneScreen"
 	screen.Position = UDim2.fromOffset(16, 88)
 	screen.Size = UDim2.new(1, -32, 1, -106)
-	screen.BackgroundColor3 = PANEL
+	screen.BackgroundColor3 = Palette.PANEL
 	screen.BackgroundTransparency = 0
 	screen.BorderSizePixel = 0
 	screen.ZIndex = 2
@@ -4611,7 +4621,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 	screen.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	screen.ScrollingDirection = Enum.ScrollingDirection.Y
 	screen.ScrollBarThickness = 6
-	screen.ScrollBarImageColor3 = SAGE
+	screen.ScrollBarImageColor3 = Palette.SAGE
 	screen.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	screen.Active = true
 
@@ -4633,7 +4643,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Build",
 		Name = "Build",
 		Icon = "build",
-		Accent = SAGE_DARK,
+		Accent = Palette.SAGE_DARK,
 		KeyHint = "[B]",
 		Subtitle = "Place & move furniture",
 		Action = function()
@@ -4649,7 +4659,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Journal",
 		Name = "Journal",
 		Icon = "journal",
-		Accent = GOLD,
+		Accent = Palette.GOLD,
 		KeyHint = "[J]",
 		Subtitle = "0/12 discoveries",
 		Action = function()
@@ -4660,7 +4670,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Travel",
 		Name = "Travel",
 		Icon = "travel",
-		Accent = SAGE,
+		Accent = Palette.SAGE,
 		KeyHint = "[T]",
 		Subtitle = "Fast travel across the cove",
 		Action = function()
@@ -4671,7 +4681,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Workshop",
 		Name = "Workshop",
 		Icon = "workshop",
-		Accent = DEEP_SAGE,
+		Accent = Palette.DEEP_SAGE,
 		KeyHint = "[U]",
 		Subtitle = "Upgrade your tools",
 		Action = function()
@@ -4682,7 +4692,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Social",
 		Name = "Social",
 		Icon = "social",
-		Accent = SKY_BLUE,
+		Accent = Palette.SKY_BLUE,
 		KeyHint = "[V]",
 		Subtitle = "Neighbors & guestbook",
 		Action = function()
@@ -4704,7 +4714,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Achievements",
 		Name = "Achievements",
 		Icon = "achievements",
-		Accent = GOLD,
+		Accent = Palette.GOLD,
 		KeyHint = "",
 		Subtitle = "Starter checklist",
 		Action = function()
@@ -4715,7 +4725,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Settings",
 		Name = "Settings",
 		Icon = "settings",
-		Accent = MUTED,
+		Accent = Palette.MUTED,
 		KeyHint = "",
 		Subtitle = "Audio, visuals & admin pass",
 		Action = function()
@@ -4739,7 +4749,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Id = "Guide",
 		Name = "Controls & Guide",
 		Icon = "guide",
-		Accent = SAGE_DARK,
+		Accent = Palette.SAGE_DARK,
 		KeyHint = "[H]",
 		Subtitle = "Every keybind & cove tip",
 		Action = function()
@@ -4862,7 +4872,7 @@ local function buildUi(): UiRefs
 		Position = UDim2.new(1, -20, 0, 58),
 		AnchorPoint = Vector2.new(1, 0),
 		Text = "0 / 12 discovered",
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextSize = 12,
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -4871,19 +4881,19 @@ local function buildUi(): UiRefs
 	local journalMountainTab = makeButton(journalPanel, {
 		Size = UDim2.fromOffset(110, 30),
 		Position = UDim2.fromOffset(20, 84),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "Mountain",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 		ZIndex = 3,
 	})
 	addCorner(journalMountainTab, 8)
 	addPadding(journalMountainTab, 18, 0, 6, 0)
 	journalMountainTab.TextXAlignment = Enum.TextXAlignment.Left
-	local mountainTabIcon = drawCategoryIcon(journalMountainTab, "mountain", 16, CREAM)
+	local mountainTabIcon = IconKit.draw(journalMountainTab, "mountain", 16, Palette.CREAM)
 	mountainTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
 	mountainTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
-	journalTabIcons.Mountain = mountainTabIcon
+	IconKit.JournalHandles.Mountain = mountainTabIcon
 	journalMountainTab.Activated:Connect(function()
 		journalTab = "Mountain"
 		refreshJournal()
@@ -4892,19 +4902,19 @@ local function buildUi(): UiRefs
 	local journalCoastTab = makeButton(journalPanel, {
 		Size = UDim2.fromOffset(110, 30),
 		Position = UDim2.fromOffset(138, 84),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "Coast",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 12,
 		ZIndex = 3,
 	})
 	addCorner(journalCoastTab, 8)
 	addPadding(journalCoastTab, 18, 0, 6, 0)
 	journalCoastTab.TextXAlignment = Enum.TextXAlignment.Left
-	local coastTabIcon = drawCategoryIcon(journalCoastTab, "wave", 16, CHARCOAL)
+	local coastTabIcon = IconKit.draw(journalCoastTab, "wave", 16, Palette.CHARCOAL)
 	coastTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
 	coastTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
-	journalTabIcons.Coast = coastTabIcon
+	IconKit.JournalHandles.Coast = coastTabIcon
 	journalCoastTab.Activated:Connect(function()
 		journalTab = "Coast"
 		refreshJournal()
@@ -4913,19 +4923,19 @@ local function buildUi(): UiRefs
 	local journalFishTab = makeButton(journalPanel, {
 		Size = UDim2.fromOffset(110, 30),
 		Position = UDim2.fromOffset(256, 84),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "Fish",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 12,
 		ZIndex = 3,
 	})
 	addCorner(journalFishTab, 8)
 	addPadding(journalFishTab, 18, 0, 6, 0)
 	journalFishTab.TextXAlignment = Enum.TextXAlignment.Left
-	local fishTabIcon = drawCategoryIcon(journalFishTab, "fish", 16, CHARCOAL)
+	local fishTabIcon = IconKit.draw(journalFishTab, "fish", 16, Palette.CHARCOAL)
 	fishTabIcon.Root.AnchorPoint = Vector2.new(0, 0.5)
 	fishTabIcon.Root.Position = UDim2.new(0, 7, 0.5, 0)
-	journalTabIcons.Fish = fishTabIcon
+	IconKit.JournalHandles.Fish = fishTabIcon
 	journalFishTab.Activated:Connect(function()
 		journalTab = "Fish"
 		refreshJournal()
@@ -4982,7 +4992,7 @@ local function buildUi(): UiRefs
 			Text = entry.Label,
 			Font = Enum.Font.GothamBold,
 			TextSize = 14,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 		makeLabel(row, {
@@ -4991,16 +5001,16 @@ local function buildUi(): UiRefs
 			Text = entry.Description,
 			Font = Enum.Font.Gotham,
 			TextSize = 11,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 		local toggle = makeButton(row, {
 			Position = UDim2.new(1, -12, 0, 22),
 			AnchorPoint = Vector2.new(1, 0),
 			Size = UDim2.fromOffset(96, 30),
-			BackgroundColor3 = SAGE,
+			BackgroundColor3 = Palette.SAGE,
 			Text = "ON",
-			TextColor3 = CREAM,
+			TextColor3 = Palette.CREAM,
 			TextSize = 12,
 		})
 		addCorner(toggle, 9)
@@ -5033,13 +5043,13 @@ local function buildUi(): UiRefs
 			Text = label,
 			Font = Enum.Font.GothamBold,
 			TextSize = 13,
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 		})
 
 		local track = makeButton(row, {
 			Position = UDim2.fromOffset(14, 38),
 			Size = UDim2.new(1, -160, 0, 10),
-			BackgroundColor3 = SAND,
+			BackgroundColor3 = Palette.SAND,
 			Text = "",
 			AutoButtonColor = false,
 		})
@@ -5048,7 +5058,7 @@ local function buildUi(): UiRefs
 		local fill = Instance.new("Frame")
 		fill.Name = "Fill"
 		fill.Size = UDim2.fromScale(0.7, 1)
-		fill.BackgroundColor3 = SAGE
+		fill.BackgroundColor3 = Palette.SAGE
 		fill.BorderSizePixel = 0
 		addCorner(fill, 5)
 		fill.Parent = track
@@ -5058,27 +5068,27 @@ local function buildUi(): UiRefs
 		thumb.AnchorPoint = Vector2.new(0.5, 0.5)
 		thumb.Position = UDim2.fromScale(0.7, 0.5)
 		thumb.Size = UDim2.fromOffset(16, 16)
-		thumb.BackgroundColor3 = CREAM
+		thumb.BackgroundColor3 = Palette.CREAM
 		thumb.BorderSizePixel = 0
 		addCorner(thumb, 8)
-		addStroke(thumb, SAGE_DARK, 2)
+		addStroke(thumb, Palette.SAGE_DARK, 2)
 		thumb.Parent = track
 
 		local minus = makeButton(row, {
 			Position = UDim2.new(1, -122, 0, 27),
 			Size = UDim2.fromOffset(30, 26),
-			BackgroundColor3 = SAND,
+			BackgroundColor3 = Palette.SAND,
 			Text = "-",
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 			TextSize = 14,
 		})
 		addCorner(minus, 8)
 		local plus = makeButton(row, {
 			Position = UDim2.new(1, -86, 0, 27),
 			Size = UDim2.fromOffset(30, 26),
-			BackgroundColor3 = SAND,
+			BackgroundColor3 = Palette.SAND,
 			Text = "+",
-			TextColor3 = CHARCOAL,
+			TextColor3 = Palette.CHARCOAL,
 			TextSize = 14,
 		})
 		addCorner(plus, 8)
@@ -5088,7 +5098,7 @@ local function buildUi(): UiRefs
 			Text = "70%",
 			Font = Enum.Font.GothamBold,
 			TextSize = 11,
-			TextColor3 = SAGE_DARK,
+			TextColor3 = Palette.SAGE_DARK,
 			TextXAlignment = Enum.TextXAlignment.Right,
 		})
 
@@ -5152,29 +5162,29 @@ local function buildUi(): UiRefs
 		}
 	end
 
-	addSectionHeading("AUDIO", SAGE_DARK)
+	addSectionHeading("AUDIO", Palette.SAGE_DARK)
 	addSliderRow("MusicVolume", "Music Volume")
 	addSliderRow("AmbienceVolume", "Ambience Volume")
 	addSliderRow("SfxVolume", "SFX Volume")
 
-	addSectionHeading("VISUAL QUALITY", SAGE_DARK)
+	addSectionHeading("VISUAL QUALITY", Palette.SAGE_DARK)
 	settingsOrder += 1
 	local qualityRow = makeRow(settingsList, 60, settingsOrder)
 	local highButton = makeButton(qualityRow, {
 		Position = UDim2.fromOffset(14, 14),
 		Size = UDim2.fromOffset(136, 32),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "COZY HIGH",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 11,
 	})
 	addCorner(highButton, 9)
 	local liteButton = makeButton(qualityRow, {
 		Position = UDim2.fromOffset(158, 14),
 		Size = UDim2.fromOffset(96, 32),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "LITE",
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextSize = 11,
 	})
 	addCorner(liteButton, 9)
@@ -5191,7 +5201,7 @@ local function buildUi(): UiRefs
 		Text = "Lite halves rain, mist, and world flourishes.",
 		Font = Enum.Font.Gotham,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Center,
 	})
@@ -5204,7 +5214,7 @@ local function buildUi(): UiRefs
 		Text = "ADMIN PASS",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
-		TextColor3 = GOLD,
+		TextColor3 = Palette.GOLD,
 	})
 
 	settingsOrder += 1
@@ -5215,7 +5225,7 @@ local function buildUi(): UiRefs
 		Text = "Testing pass for unlimited Coins and faster walking.",
 		Font = Enum.Font.Gotham,
 		TextSize = 11,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 	})
 
 	settingsOrder += 1
@@ -5224,32 +5234,32 @@ local function buildUi(): UiRefs
 	passBox.Name = "AdminPasscode"
 	passBox.Position = UDim2.fromOffset(12, 14)
 	passBox.Size = UDim2.new(1, -136, 0, 34)
-	passBox.BackgroundColor3 = CREAM
+	passBox.BackgroundColor3 = Palette.CREAM
 	passBox.BorderSizePixel = 0
 	passBox.Font = Enum.Font.Gotham
 	passBox.Text = ""
 	passBox.PlaceholderText = "Enter passcode"
-	passBox.PlaceholderColor3 = MUTED
-	passBox.TextColor3 = CHARCOAL
+	passBox.PlaceholderColor3 = Palette.MUTED
+	passBox.TextColor3 = Palette.CHARCOAL
 	passBox.TextSize = 13
 	passBox.TextXAlignment = Enum.TextXAlignment.Left
 	passBox.ClearTextOnFocus = false
 	passBox.Parent = adminInputRow
 	addCorner(passBox, 8)
-	addStroke(passBox, SAND, 1)
+	addStroke(passBox, Palette.SAND, 1)
 	addPadding(passBox, 10, 0, 10, 0)
 
 	local unlockButton = makeButton(adminInputRow, {
 		Position = UDim2.new(1, -12, 0, 14),
 		AnchorPoint = Vector2.new(1, 0),
 		Size = UDim2.fromOffset(108, 34),
-		BackgroundColor3 = GOLD,
+		BackgroundColor3 = Palette.GOLD,
 		Text = "UNLOCK",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 	})
 	addCorner(unlockButton, 8)
-	addHover(unlockButton, GOLD, Color3.fromRGB(168, 133, 55))
+	addHover(unlockButton, Palette.GOLD, Color3.fromRGB(168, 133, 55))
 
 	settingsOrder += 1
 	local adminStatusRow = makeRow(settingsList, 40, settingsOrder)
@@ -5259,7 +5269,7 @@ local function buildUi(): UiRefs
 		Text = "Locked",
 		Font = Enum.Font.GothamMedium,
 		TextSize = 12,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
@@ -5271,7 +5281,7 @@ local function buildUi(): UiRefs
 		Net.fireServer(Net.Events.AdminUnlock, code)
 		passBox.Text = ""
 		settingsAdminStatus.Text = "Checking..."
-		settingsAdminStatus.TextColor3 = MUTED
+		settingsAdminStatus.TextColor3 = Palette.MUTED
 	end
 	unlockButton.Activated:Connect(submitAdminPass)
 	passBox.FocusLost:Connect(function(enterPressed: boolean)
@@ -5283,9 +5293,9 @@ local function buildUi(): UiRefs
 	local furnitureTab = makeButton(shelterPanel, {
 		Size = UDim2.fromOffset(150, 30),
 		Position = UDim2.fromOffset(20, 84),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "Furniture",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 12,
 		ZIndex = 3,
 	})
@@ -5298,9 +5308,9 @@ local function buildUi(): UiRefs
 	local upgradeTab = makeButton(shelterPanel, {
 		Size = UDim2.fromOffset(150, 30),
 		Position = UDim2.fromOffset(178, 84),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "Shelter",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 12,
 		ZIndex = 3,
 	})
@@ -5313,14 +5323,14 @@ local function buildUi(): UiRefs
 	local sellAllButton = makeButton(sellPanel, {
 		Position = UDim2.new(0, 228, 1, -72),
 		Size = UDim2.new(1, -248, 0, 50),
-		BackgroundColor3 = GOLD,
+		BackgroundColor3 = Palette.GOLD,
 		Text = "Sell All Goods",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 14,
 		ZIndex = 3,
 	})
 	addCorner(sellAllButton, 12)
-	addHover(sellAllButton, GOLD, Color3.fromRGB(168, 133, 55))
+	addHover(sellAllButton, Palette.GOLD, Color3.fromRGB(168, 133, 55))
 	sellAllButton.Activated:Connect(function()
 		Net.fireServer(Net.Events.SellAll)
 	end)
@@ -5329,9 +5339,9 @@ local function buildUi(): UiRefs
 		Name = "SellProtectChip",
 		Position = UDim2.new(0, 20, 1, -72),
 		Size = UDim2.fromOffset(200, 50),
-		BackgroundColor3 = SAGE,
+		BackgroundColor3 = Palette.SAGE,
 		Text = "PROTECT UPGRADES: ON",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 10,
 		ZIndex = 3,
 	})
@@ -5359,7 +5369,7 @@ local function buildUi(): UiRefs
 		Size = UDim2.new(1, -20, 1, 0),
 		Position = UDim2.fromOffset(10, 0),
 		Text = "Ferryman Docked",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 11,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -5376,7 +5386,7 @@ local function buildUi(): UiRefs
 	comfortPreview.Position = UDim2.new(0.5, 0, 1, -196)
 	comfortPreview.Size = UDim2.fromOffset(0, 28)
 	comfortPreview.AutomaticSize = Enum.AutomaticSize.X
-	comfortPreview.BackgroundColor3 = GOLD
+	comfortPreview.BackgroundColor3 = Palette.GOLD
 	comfortPreview.BackgroundTransparency = 0.05
 	comfortPreview.BorderSizePixel = 0
 	comfortPreview.Visible = false
@@ -5388,7 +5398,7 @@ local function buildUi(): UiRefs
 		Size = UDim2.fromOffset(0, 28),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Text = "",
-		TextColor3 = CREAM,
+		TextColor3 = Palette.CREAM,
 		TextSize = 11,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -5411,15 +5421,15 @@ local function buildUi(): UiRefs
 		Text = "Starter Checklist · 0/5  ·  0 rewards claimed",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
-		TextColor3 = SAGE_DARK,
+		TextColor3 = Palette.SAGE_DARK,
 	})
 
 	local achievementsDismiss = makeButton(achievementsPanel, {
 		Position = UDim2.fromOffset(20, 508),
 		Size = UDim2.fromOffset(180, 32),
-		BackgroundColor3 = SAND,
+		BackgroundColor3 = Palette.SAND,
 		Text = "Dismiss starter goals",
-		TextColor3 = CHARCOAL,
+		TextColor3 = Palette.CHARCOAL,
 		TextSize = 10,
 		ZIndex = 3,
 	})
@@ -5438,7 +5448,7 @@ local function buildUi(): UiRefs
 		Text = `Reward pool · {OnboardingConfig.TotalReward}c`,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 10,
-		TextColor3 = MUTED,
+		TextColor3 = Palette.MUTED,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
 
@@ -5548,8 +5558,8 @@ local function updateReadyCrops(): boolean
 	local ui = refs
 	if ui then
 		ui.travelButton.Text = if count > 0 then `TRAVEL [T] · {count} Ready` else "TRAVEL [T]"
-		ui.travelButton.BackgroundColor3 = if count > 0 then SAGE else CREAM
-		ui.travelButton.TextColor3 = if count > 0 then CREAM else CHARCOAL
+		ui.travelButton.BackgroundColor3 = if count > 0 then Palette.SAGE else Palette.CREAM
+		ui.travelButton.TextColor3 = if count > 0 then Palette.CREAM else Palette.CHARCOAL
 	end
 	local refresh = refreshPhoneAppsHook
 	if refresh then
@@ -5605,7 +5615,7 @@ local function refreshOnboarding()
 			Text = if isClaimed then `✓ {step.Title}` else step.Title,
 			Font = Enum.Font.GothamBold,
 			TextSize = 12,
-			TextColor3 = if isClaimed then SAGE_DARK elseif done then GOLD:Lerp(CHARCOAL, 0.25) else CHARCOAL,
+			TextColor3 = if isClaimed then Palette.SAGE_DARK elseif done then Palette.GOLD:Lerp(Palette.CHARCOAL, 0.25) else Palette.CHARCOAL,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 		makeLabel(row, {
@@ -5614,7 +5624,7 @@ local function refreshOnboarding()
 			Text = step.Description,
 			Font = Enum.Font.Gotham,
 			TextSize = 10,
-			TextColor3 = MUTED,
+			TextColor3 = Palette.MUTED,
 			TextWrapped = true,
 			TextYAlignment = Enum.TextYAlignment.Top,
 		})
@@ -5624,14 +5634,14 @@ local function refreshOnboarding()
 				Position = UDim2.new(1, -10, 0, 10),
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(88, 28),
-				BackgroundColor3 = GOLD,
+				BackgroundColor3 = Palette.GOLD,
 				Text = `Claim +{step.Reward}`,
-				TextColor3 = CREAM,
+				TextColor3 = Palette.CREAM,
 				TextSize = 9,
 				ZIndex = 4,
 			})
 			addCorner(claim, 8)
-			addHover(claim, GOLD, Color3.fromRGB(168, 133, 55))
+			addHover(claim, Palette.GOLD, Color3.fromRGB(168, 133, 55))
 			claim.Activated:Connect(function()
 				Net.fireServer(Net.Events.OnboardingClaim, step.Id)
 			end)
@@ -5641,9 +5651,9 @@ local function refreshOnboarding()
 				AnchorPoint = Vector2.new(1, 0),
 				Size = UDim2.fromOffset(78, 24),
 				Text = if isClaimed then "Claimed" else `+{step.Reward}c`,
-				BackgroundColor3 = if isClaimed then SAGE else SAND,
+				BackgroundColor3 = if isClaimed then Palette.SAGE else Palette.SAND,
 				BackgroundTransparency = 0,
-				TextColor3 = if isClaimed then CREAM else MUTED,
+				TextColor3 = if isClaimed then Palette.CREAM else Palette.MUTED,
 				TextSize = 9,
 				Font = Enum.Font.GothamBold,
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -5655,8 +5665,8 @@ local function refreshOnboarding()
 
 	local dismissed = state.Dismissed == true
 	ui.achievementsDismiss.Text = if dismissed then "Starter goals hidden" else "Dismiss starter goals"
-	ui.achievementsDismiss.BackgroundColor3 = if dismissed then Color3.fromRGB(238, 234, 225) else SAND
-	ui.achievementsDismiss.TextColor3 = if dismissed then MUTED else CHARCOAL
+	ui.achievementsDismiss.BackgroundColor3 = if dismissed then Color3.fromRGB(238, 234, 225) else Palette.SAND
+	ui.achievementsDismiss.TextColor3 = if dismissed then Palette.MUTED else Palette.CHARCOAL
 
 	updateMenuBadge()
 	local refresh = refreshPhoneAppsHook

@@ -2,7 +2,7 @@
 
 Phase 6 keeps the cozy loop intact and adds safety rails, clearer world awareness,
 faster building, audio/graphics settings, onboarding, and feel polish. Automated
-checks (`luau-compile --only-parse`, `luau-lsp analyze`, `rojo build`) are clean;
+checks (full `luau-compile`, `luau-lsp analyze`, `rojo build`) are clean;
 the items below are the interactive Studio and live-server pass.
 
 ## A. Settings, Admin Pass, and persistence
@@ -206,7 +206,7 @@ and API access on):
 
 ## K. Expansion pass
 
-Automated checks are clean (Luau parse, `luau-lsp analyze`, `rojo build`). The
+Automated checks are clean (full Luau compile, `luau-lsp analyze`, `rojo build`). The
 world map tracker (`docs/world-map.html` → Tracker tab) mirrors these 14 checks
 and saves your progress locally in the browser.
 

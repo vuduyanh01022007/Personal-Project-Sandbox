@@ -171,7 +171,7 @@ Automated state: all Luau files parse, `luau-lsp analyze` is clean, `rojo build`
 
 # Full verification pipeline (from repo root)
 Get-ChildItem src -Recurse -File -Filter *.luau | ForEach-Object {
-  & .\.tools\luau\luau-compile.exe --only-parse $_.FullName
+  & .\.tools\luau\luau-compile.exe $_.FullName
 }
 .\.tools\rojo\rojo.exe sourcemap default.project.json -o sourcemap.json
 .\.tools\luau-lsp\luau-lsp.exe analyze --platform roblox `
@@ -510,7 +510,7 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 
 ### Verified automatically
 
-- `luau-compile --only-parse`: all `.luau` files parse.
+- `luau-compile` (full bytecode compile): all `.luau` files compile with no register-limit errors.
 - `luau-lsp analyze` with Roblox definitions + sourcemap: 0 errors/warnings.
 - `rojo sourcemap` and `rojo build default.project.json -o SaltpineCove.rbxlx`: succeed.
 - `rg "opencode-trim" src`: no matches.
