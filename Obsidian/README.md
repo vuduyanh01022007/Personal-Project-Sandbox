@@ -6,6 +6,10 @@ The project's Obsidian vault is the **repository root** (`Personal-Project-Sandb
 
 | File | Description |
 | --- | --- |
+| [`README.md`](README.md) | This folder guide and vault index. |
+| [`vault-config/app.json`](vault-config/app.json) | Obsidian app settings snapshot (currently default `{}`). |
+| [`vault-config/appearance.json`](vault-config/appearance.json) | Appearance settings snapshot: dark theme follow-system with ribbon hidden. |
+| [`vault-config/core-plugins.json`](vault-config/core-plugins.json) | Enabled core plugins snapshot: file explorer, search, switcher, graph, backlinks, canvas, outline, daily notes, templates, bookmarks, recovery, Sync, Bases, and others; local workspace layout is not included. |
 | [`docs/Home.md`](../docs/Home.md) | Vault home / MOC: expansion summary, world map links, audio index, and links to all testing guides. |
 | [`docs/PHASE6_TESTING.md`](../docs/PHASE6_TESTING.md) | Phase 6 + expansion + world-map + audio Studio checklists. |
 | [`docs/PHASE1_TESTING.md`](../docs/PHASE1_TESTING.md) … [`PHASE5_TESTING.md`](../docs/PHASE5_TESTING.md) | Earlier phase testing notes. |
@@ -20,6 +24,8 @@ The project's Obsidian vault is the **repository root** (`Personal-Project-Sandb
 - [`docs/world-map-data.js`](../docs/world-map-data.js) — editable source of truth for locations and build tracker.
 
 ## Vault notes
+
+- `vault-config/` is a clean snapshot of the `.obsidian` settings (without machine-specific workspace layout); copy its files into `.obsidian/` if recreating the vault on another machine.
 
 - Obsidian's auto-created `SaltpineCone/` folder (from the first vault attempt) is left untouched and **not** committed.
 - `.obsidian/` holds per-machine UI state (workspace layout, core plugins); it is ignored in git so sync does not overwrite another machine's workspace.

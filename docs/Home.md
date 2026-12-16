@@ -49,8 +49,16 @@ CC0 sound originals and provenance live in `src/assets/Sounds/` with details in 
 
 Roblox needs these uploaded to Creator Hub first; then swap the returned `rbxassetid://` IDs into `src/shared/Config/SoundConfig.luau`. Do not commit API keys.
 
+## Desktop app folders
+
+| Folder | What it holds |
+| --- | --- |
+| [Obsidian](../Obsidian/README.md) | Vault guide/index. The live vault is the repo root, with this `docs/` folder holding the notes (`Home.md`, phase checklists, jazz playlist). `.obsidian/` workspace state stays local and ignored. |
+| [Figma](../Figma/README.md) | Import copy of the world map SVG, rendered 1800×1200 preview PNG, screenshot of the editable Figma canvas, and re-import workflow. |
+| [SFXMint](../SFXMint/README.md) | SFXMint dashboard proof screenshot and audio index. The actual CC0 WAV files and manifest live in `src/assets/Sounds/`. |
+
 ## Repository docs
 
-- [README](../README.md) — gameplay, controls, architecture, data schema
-- [Project handoff](../PROJECT_HANDOFF.md) — implementation details and status
+- [README](../README.md) - gameplay, controls, architecture, data schema
+- [Project handoff](../PROJECT_HANDOFF.md) - implementation details and status
 - [Jazz playlist](JAZZ_PLAYLIST.md)
