@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1200" viewBox="0 0 1800 1200" role="img" aria-label="Saltpine Cove decal and decoration kit">
+<rect width="1800" height="1200" fill="#F7F1E4"/>
+<rect x="22" y="22" width="1756" height="1156" rx="30" fill="none" stroke="#E8DCC7" stroke-width="3" stroke-dasharray="14 12"/>
+<g transform="translate(56 46)">
+    <rect x="0" y="0" width="10" height="74" rx="5" fill="#346E6C"/>
+    <text x="30" y="34" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="42" letter-spacing="2" fill="#3A3832">SALT PINE COVE</text>
+    <text x="32" y="68" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="19" letter-spacing="5" fill="#346E6C">DECAL &amp; DECORATION KIT · VOL. 01</text>
+    <text x="1688" y="34" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="17" letter-spacing="2" fill="#3A3832">Timber · Pine · Market · Coast</text>
+    <text x="1688" y="64" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">Editable vector source for Figma - decals, signage and decor</text>
+  </g>
+<g transform="translate(56 142)">
+    <rect x="0" y="0" width="520" height="520" rx="24" fill="#FFFDF7" stroke="#E8DCC7" stroke-width="5"/>
+    <rect x="0" y="0" width="520" height="58" rx="24" fill="#F7F1E4"/>
+    <rect x="0" y="42" width="520" height="16" fill="#F7F1E4"/>
+    <circle cx="36" cy="29" r="18" fill="#2F5D46"/>
+    <text x="36" y="35" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="18" fill="#F7F1E4">01</text>
+    <text x="66" y="35" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="2" fill="#3A3832">COVE CREST</text>
+    <text x="498" y="502" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">saltpine-cove-crest.svg</text>
+  </g>
+<g transform="translate(316 396) scale(1.08)">
+    <circle cx="0" cy="0" r="190" fill="#FFFDF7" stroke="#654C36" stroke-width="16"/>
+    <circle cx="0" cy="0" r="158" fill="#799670" opacity="0.22"/>
+    <circle cx="0" cy="0" r="158" fill="none" stroke="#C39E48" stroke-width="6" stroke-dasharray="10 12"/>
+    <g stroke="#C39E48" stroke-width="7" stroke-linecap="round"><line x1="60" y1="-60" x2="78" y2="-60"/><line x1="51.96152422706632" y1="-30.000000000000004" x2="67.54998149518622" y2="-21.000000000000007"/><line x1="30.000000000000007" y1="-8.038475772933687" x2="39.00000000000001" y2="7.549981495186216"/><line x1="3.67394039744206e-15" y1="0" x2="4.776122516674678e-15" y2="18"/><line x1="-29.999999999999986" y1="-8.03847577293368" x2="-38.999999999999986" y2="7.549981495186216"/><line x1="-51.96152422706632" y1="-30.000000000000004" x2="-67.54998149518622" y2="-21.000000000000007"/><line x1="-60" y1="-59.99999999999999" x2="-78" y2="-59.99999999999999"/><line x1="-51.96152422706631" y1="-90" x2="-67.54998149518622" y2="-99"/><line x1="-30.00000000000003" y1="-111.9615242270663" x2="-39.000000000000036" y2="-127.5499814951862"/><line x1="-1.1021821192326178e-14" y1="-120" x2="-1.432836755002403e-14" y2="-138"/><line x1="30.000000000000007" y1="-111.96152422706632" x2="39.00000000000001" y2="-127.54998149518622"/><line x1="51.961524227066306" y1="-90.00000000000003" x2="67.54998149518619" y2="-99.00000000000003"/></g>
+    <circle cx="0" cy="-60" r="44" fill="#E7C978"/>
+    <g transform="translate(0 -70) scale(1.2)">
+    <rect x="-7" y="68" width="14" height="34" rx="6" fill="#654C36"/>
+    <path d="M0 0 L-42 46 L-25 46 L-56 86 L-32 86 L-66 128 L66 128 L32 86 L56 86 L25 46 L42 46 Z" fill="#2F5D46"/>
+    <path d="M0 10 L-28 43 L-11 43 L-38 78 L-18 78 L-44 112 L0 112 Z" fill="#4F8060" opacity="0.55"/>
+  </g>
+    <g fill="none" stroke="#346E6C" stroke-width="8" stroke-linecap="round" opacity="0.9"><path d="M -112 102 Q -103.5 91, -95 102 T -78 102 Q -69.5 91, -61 102 T -44 102 Q -35.5 91, -27 102 T -10 102 Q -1.5 91, 7 102 T 24 102 Q 32.5 91, 41 102 T 58 102 Q 66.5 91, 75 102 T 92 102 Q 100.5 91, 109 102 T 126 102"/><path d="M -112 122 Q -103.5 111, -95 122 T -78 122 Q -69.5 111, -61 122 T -44 122 Q -35.5 111, -27 122 T -10 122 Q -1.5 111, 7 122 T 24 122 Q 32.5 111, 41 122 T 58 122 Q 66.5 111, 75 122 T 92 122 Q 100.5 111, 109 122 T 126 122"/></g>
+    <path d="M -142 128 Q 0 188 142 128 L 128 180 Q 0 230 -128 180 Z" fill="#D9624F"/>
+    <text x="0" y="172" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="28" letter-spacing="4" fill="#F7F1E4">SALT PINE COVE</text>
+    <text x="0" y="-148" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="22" fill="#654C36">seaside homestead</text>
+  </g>
+<g transform="translate(604 142)">
+    <rect x="0" y="0" width="620" height="300" rx="24" fill="#FFFDF7" stroke="#E8DCC7" stroke-width="5"/>
+    <rect x="0" y="0" width="620" height="58" rx="24" fill="#F7F1E4"/>
+    <rect x="0" y="42" width="620" height="16" fill="#F7F1E4"/>
+    <circle cx="36" cy="29" r="18" fill="#2F5D46"/>
+    <text x="36" y="35" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="18" fill="#F7F1E4">02</text>
+    <text x="66" y="35" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="2" fill="#3A3832">MARKET AWNING</text>
+    <text x="598" y="282" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">market-awning-stripe.svg</text>
+  </g>
+<g transform="translate(628 220)">
+    <rect x="0" y="0" width="572" height="178" rx="16" fill="#F7F1E4"/>
+    <clipPath id="awnClip"><rect x="0" y="0" width="572" height="178" rx="16"/></clipPath>
+    <g clip-path="url(#awnClip)"><rect x="0" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="81.71428571428571" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="163.42857142857142" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="245.1428571428571" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="326.85714285714283" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="408.57142857142856" y="0" width="40.857142857142854" height="178" fill="#346E6C"/><rect x="490.2857142857142" y="0" width="40.857142857142854" height="178" fill="#346E6C"/></g><rect x="0" y="124" width="572" height="54" fill="#F7F1E4"/><rect x="0" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 0 155.32 A 28.6 27 0 0 0 57.2 155.32 Z" fill="#346E6C"/><rect x="57.2" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 57.2 155.32 A 28.6 27 0 0 0 114.4 155.32 Z" fill="#346E6C"/><rect x="114.4" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 114.4 155.32 A 28.6 27 0 0 0 171.60000000000002 155.32 Z" fill="#346E6C"/><rect x="171.60000000000002" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 171.60000000000002 155.32 A 28.6 27 0 0 0 228.8 155.32 Z" fill="#346E6C"/><rect x="228.8" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 228.8 155.32 A 28.6 27 0 0 0 286 155.32 Z" fill="#346E6C"/><rect x="286" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 286 155.32 A 28.6 27 0 0 0 343.20000000000005 155.32 Z" fill="#346E6C"/><rect x="343.20000000000005" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 343.20000000000005 155.32 A 28.6 27 0 0 0 400.40000000000003 155.32 Z" fill="#346E6C"/><rect x="400.40000000000003" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 400.40000000000003 155.32 A 28.6 27 0 0 0 457.6 155.32 Z" fill="#346E6C"/><rect x="457.6" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 457.6 155.32 A 28.6 27 0 0 0 514.8000000000001 155.32 Z" fill="#346E6C"/><rect x="514.8000000000001" y="124" width="57.2" height="31.319999999999997" fill="#346E6C"/><path d="M 514.8000000000001 155.32 A 28.6 27 0 0 0 572 155.32 Z" fill="#346E6C"/>
+    <line x1="0" y1="123" x2="572" y2="123" stroke="#C39E48" stroke-width="5"/>
+  </g>
+<text x="914" y="418" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">teal + cream stripes · gold piping · scalloped valance</text>
+<g transform="translate(1252 142)">
+    <rect x="0" y="0" width="492" height="300" rx="24" fill="#FFFDF7" stroke="#E8DCC7" stroke-width="5"/>
+    <rect x="0" y="0" width="492" height="58" rx="24" fill="#F7F1E4"/>
+    <rect x="0" y="42" width="492" height="16" fill="#F7F1E4"/>
+    <circle cx="36" cy="29" r="18" fill="#2F5D46"/>
+    <text x="36" y="35" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="18" fill="#F7F1E4">03</text>
+    <text x="66" y="35" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="2" fill="#3A3832">GATE BUNTING</text>
+    <text x="470" y="282" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">bunting-flags.svg</text>
+  </g>
+<g transform="translate(1272 218)">
+    <path d="M 0 34 Q 226 100 452 26" fill="none" stroke="#654C36" stroke-width="7" stroke-linecap="round"/><path d="M -7.166666666666668 37.25694444444444 L 44.83333333333333 37.25694444444444 L 18.833333333333332 95.25694444444444 Z" fill="#346E6C" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 18.833333333333332 39.25694444444444)"/><path d="M 30.5 46.3125 L 82.5 46.3125 L 56.5 104.3125 Z" fill="#C39E48" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 56.5 48.3125)"/><path d="M 68.16666666666667 53.42361111111111 L 120.16666666666667 53.42361111111111 L 94.16666666666667 111.42361111111111 Z" fill="#D9624F" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 94.16666666666667 55.42361111111111)"/><path d="M 105.83333333333334 58.59027777777777 L 157.83333333333334 58.59027777777777 L 131.83333333333334 116.59027777777777 Z" fill="#799670" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 131.83333333333334 60.59027777777777)"/><path d="M 143.5 61.8125 L 195.5 61.8125 L 169.5 119.8125 Z" fill="#EFA9B6" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 169.5 63.8125)"/><path d="M 181.16666666666666 63.090277777777786 L 233.16666666666666 63.090277777777786 L 207.16666666666666 121.09027777777779 Z" fill="#F7F1E4" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 207.16666666666666 65.09027777777779)"/><path d="M 218.83333333333331 62.423611111111114 L 270.8333333333333 62.423611111111114 L 244.83333333333331 120.42361111111111 Z" fill="#346E6C" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 244.83333333333331 64.42361111111111)"/><path d="M 256.5 59.8125 L 308.5 59.8125 L 282.5 117.8125 Z" fill="#C39E48" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 282.5 61.8125)"/><path d="M 294.1666666666667 55.25694444444445 L 346.1666666666667 55.25694444444445 L 320.1666666666667 113.25694444444446 Z" fill="#D9624F" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 320.1666666666667 57.25694444444445)"/><path d="M 331.8333333333333 48.75694444444444 L 383.8333333333333 48.75694444444444 L 357.8333333333333 106.75694444444444 Z" fill="#799670" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 357.8333333333333 50.75694444444444)"/><path d="M 369.5 40.3125 L 421.5 40.3125 L 395.5 98.3125 Z" fill="#EFA9B6" stroke="#F7F1E4" stroke-width="3" transform="rotate(6.0 395.5 42.3125)"/><path d="M 407.1666666666667 29.923611111111107 L 459.1666666666667 29.923611111111107 L 433.1666666666667 87.92361111111111 Z" fill="#F7F1E4" stroke="#F7F1E4" stroke-width="3" transform="rotate(-6.0 433.1666666666667 31.923611111111107)"/></g>
+<g transform="translate(56 690)">
+    <rect x="0" y="0" width="810" height="432" rx="24" fill="#FFFDF7" stroke="#E8DCC7" stroke-width="5"/>
+    <rect x="0" y="0" width="810" height="58" rx="24" fill="#F7F1E4"/>
+    <rect x="0" y="42" width="810" height="16" fill="#F7F1E4"/>
+    <circle cx="36" cy="29" r="18" fill="#2F5D46"/>
+    <text x="36" y="35" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="18" fill="#F7F1E4">04</text>
+    <text x="66" y="35" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="2" fill="#3A3832">WAYFINDING BOARDS</text>
+    <text x="788" y="414" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">sign-heartwood-forest.svg · sign-cove-bike.svg</text>
+  </g>
+<g transform="translate(84 760)"><g>
+    <rect x="0" y="0" width="752" height="146" rx="28" fill="#453224" opacity="0.35" transform="translate(0 12)"/>
+    <rect x="0" y="0" width="752" height="146" rx="28" fill="#654C36"/>
+    <rect x="14" y="14" width="724" height="118" rx="20" fill="#F7F1E4"/>
+    <rect x="14" y="14" width="724" height="14" rx="7" fill="#2F5D46"/>
+    <rect x="14" y="118" width="724" height="14" rx="7" fill="#2F5D46" opacity="0.9"/>
+    <circle cx="86" cy="73" r="48" fill="#2F5D46" opacity="0.18"/>
+    <g transform="translate(84 31) scale(0.33)">
+    <rect x="-7" y="68" width="14" height="34" rx="6" fill="#654C36"/>
+    <path d="M0 0 L-42 46 L-25 46 L-56 86 L-32 86 L-66 128 L66 128 L32 86 L56 86 L25 46 L42 46 Z" fill="#2F5D46"/>
+    <path d="M0 10 L-28 43 L-11 43 L-38 78 L-18 78 L-44 112 L0 112 Z" fill="#4F8060" opacity="0.55"/>
+  </g>
+    <text x="432" y="61" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="34" letter-spacing="3" fill="#3A3832">HEARTWOOD FOREST</text>
+    <text x="432" y="111" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="15" letter-spacing="4" fill="#2F5D46">CHOP · CRAFT · EXPLORE</text>
+    <path d="M 680 47 L 712 73 L 680 99" fill="none" stroke="#654C36" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g></g>
+<g transform="translate(84 932)"><g>
+    <rect x="0" y="0" width="752" height="146" rx="28" fill="#453224" opacity="0.35" transform="translate(0 12)"/>
+    <rect x="0" y="0" width="752" height="146" rx="28" fill="#654C36"/>
+    <rect x="14" y="14" width="724" height="118" rx="20" fill="#F7F1E4"/>
+    <rect x="14" y="14" width="724" height="14" rx="7" fill="#346E6C"/>
+    <rect x="14" y="118" width="724" height="14" rx="7" fill="#346E6C" opacity="0.9"/>
+    <circle cx="86" cy="73" r="48" fill="#346E6C" opacity="0.18"/>
+    <g transform="translate(42 39)" fill="none" stroke="#346E6C" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="18" cy="50" r="25"/>
+    <circle cx="72" cy="50" r="25"/>
+    <path d="M 18 50 L 40 20 L 64 20 L 50 50 Z M 40 20 L 44 50 L 66 50 M 60 12 L 70 12"/>
+    <circle cx="45" cy="50" r="6" fill="#346E6C" stroke="none"/>
+  </g>
+    <text x="432" y="61" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="34" letter-spacing="3" fill="#3A3832">COVE BIKE</text>
+    <text x="432" y="111" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="15" letter-spacing="4" fill="#346E6C">RIDE THE TRAILS</text>
+    <path d="M 680 47 L 712 73 L 680 99" fill="none" stroke="#654C36" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g></g>
+<g transform="translate(894 690)">
+    <rect x="0" y="0" width="850" height="432" rx="24" fill="#FFFDF7" stroke="#E8DCC7" stroke-width="5"/>
+    <rect x="0" y="0" width="850" height="58" rx="24" fill="#F7F1E4"/>
+    <rect x="0" y="42" width="850" height="16" fill="#F7F1E4"/>
+    <circle cx="36" cy="29" r="18" fill="#2F5D46"/>
+    <text x="36" y="35" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="18" fill="#F7F1E4">05</text>
+    <text x="66" y="35" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="2" fill="#3A3832">CRATE &amp; BASKET STAMPS</text>
+    <text x="828" y="414" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">crate-stamps.svg</text>
+  </g>
+<g transform="translate(914 742) scale(0.95)"><g><g transform="translate(100 120)">
+      <circle cx="0" cy="0" r="86" fill="#FFFDF7" stroke="#D9624F" stroke-width="9"/>
+      <circle cx="0" cy="0" r="72" fill="none" stroke="#D9624F" stroke-width="3" stroke-dasharray="8 9" opacity="0.7"/>
+      <g transform="translate(0 -10) scale(0.85)"><path d="M 0 18 C -34 0 -46 -36 -22 -52 C -8 -60 0 -46 0 -36 C 0 -46 8 -60 22 -52 C 46 -36 34 0 0 18 Z M 0 -36 C 0 -52 10 -62 18 -64" fill="#D9624F" stroke="#D9624F" stroke-width="4"/></g>
+      <text x="0" y="112" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="20" letter-spacing="3" fill="#654C36">APPLES</text>
+    </g><g transform="translate(300 120)">
+      <circle cx="0" cy="0" r="86" fill="#FFFDF7" stroke="#526B4C" stroke-width="9"/>
+      <circle cx="0" cy="0" r="72" fill="none" stroke="#526B4C" stroke-width="3" stroke-dasharray="8 9" opacity="0.7"/>
+      <g transform="translate(0 -10) scale(0.85)"><path d="M -38 34 C -42 -22 6 -52 42 -44 C 42 -2 14 46 -38 34 Z M -32 28 Q 0 2 26 -28" fill="#799670" stroke="#526B4C" stroke-width="6" stroke-linecap="round"/></g>
+      <text x="0" y="112" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="20" letter-spacing="3" fill="#654C36">LEAF</text>
+    </g><g transform="translate(500 120)">
+      <circle cx="0" cy="0" r="86" fill="#FFFDF7" stroke="#346E6C" stroke-width="9"/>
+      <circle cx="0" cy="0" r="72" fill="none" stroke="#346E6C" stroke-width="3" stroke-dasharray="8 9" opacity="0.7"/>
+      <g transform="translate(0 -10) scale(0.85)"><path d="M -46 0 C -20 -30 18 -30 38 0 C 18 30 -20 30 -46 0 Z M 36 0 L 60 -26 L 58 0 L 62 26 Z" fill="#5E9A97" stroke="#346E6C" stroke-width="6" stroke-linejoin="round"/><circle cx="-22" cy="-6" r="5" fill="#F7F1E4"/></g>
+      <text x="0" y="112" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="20" letter-spacing="3" fill="#654C36">FRESH FISH</text>
+    </g><g transform="translate(700 120)">
+      <circle cx="0" cy="0" r="86" fill="#FFFDF7" stroke="#C39E48" stroke-width="9"/>
+      <circle cx="0" cy="0" r="72" fill="none" stroke="#C39E48" stroke-width="3" stroke-dasharray="8 9" opacity="0.7"/>
+      <g transform="translate(0 -10) scale(0.85)"><g stroke="#C39E48" stroke-width="7" stroke-linecap="round"><line x1="40" y1="4" x2="58" y2="4"/><line x1="34.64101615137755" y1="23.999999999999996" x2="50.229473419497445" y2="33"/><line x1="20.000000000000004" y1="38.64101615137754" x2="29.000000000000007" y2="54.22947341949744"/><line x1="2.4492935982947065e-15" y1="44" x2="3.5514757175273244e-15" y2="62"/><line x1="-19.999999999999993" y1="38.64101615137755" x2="-28.999999999999986" y2="54.229473419497445"/><line x1="-34.64101615137755" y1="23.999999999999996" x2="-50.229473419497445" y2="33"/><line x1="-40" y1="4.000000000000005" x2="-58" y2="4.000000000000007"/><line x1="-34.64101615137754" y1="-16.000000000000004" x2="-50.22947341949744" y2="-25.000000000000007"/><line x1="-20.000000000000018" y1="-30.641016151377542" x2="-29.000000000000025" y2="-46.22947341949743"/><line x1="-7.347880794884118e-15" y1="-36" x2="-1.0654427152581972e-14" y2="-54"/><line x1="20.000000000000004" y1="-30.641016151377542" x2="29.000000000000007" y2="-46.22947341949744"/><line x1="34.641016151377535" y1="-16.000000000000018" x2="50.229473419497424" y2="-25.000000000000025"/></g><circle cx="0" cy="4" r="26" fill="#E7C978"/><g fill="none" stroke="#346E6C" stroke-width="6" stroke-linecap="round" opacity="0.9"><path d="M -46 30 Q -37.5 19, -29 30 T -12 30 Q -3.5 19, 5 30 T 22 30 Q 30.5 19, 39 30 T 56 30"/><path d="M -46 50 Q -37.5 39, -29 50 T -12 50 Q -3.5 39, 5 50 T 22 50 Q 30.5 39, 39 50 T 56 50"/></g></g>
+      <text x="0" y="112" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="20" letter-spacing="3" fill="#654C36">SUNRISE</text>
+    </g></g></g>
+<g transform="translate(56 1138)">
+    <text x="0" y="26" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="16" letter-spacing="3" fill="#654C36">PALETTE</text>
+<rect x="110" y="4" width="132" height="30" rx="15" fill="#F7F1E4" stroke="#E8DCC7" stroke-width="2"/><text x="176" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#F7F1E4</text>
+<rect x="260" y="4" width="132" height="30" rx="15" fill="#799670" stroke="#E8DCC7" stroke-width="2"/><text x="326" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#799670</text>
+<rect x="410" y="4" width="132" height="30" rx="15" fill="#2F5D46" stroke="#E8DCC7" stroke-width="2"/><text x="476" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#2F5D46</text>
+<rect x="560" y="4" width="132" height="30" rx="15" fill="#346E6C" stroke="#E8DCC7" stroke-width="2"/><text x="626" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#346E6C</text>
+<rect x="710" y="4" width="132" height="30" rx="15" fill="#C39E48" stroke="#E8DCC7" stroke-width="2"/><text x="776" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#C39E48</text>
+<rect x="860" y="4" width="132" height="30" rx="15" fill="#D9624F" stroke="#E8DCC7" stroke-width="2"/><text x="926" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#D9624F</text>
+<rect x="1010" y="4" width="132" height="30" rx="15" fill="#654C36" stroke="#E8DCC7" stroke-width="2"/><text x="1076" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#654C36</text>
+<rect x="1160" y="4" width="132" height="30" rx="15" fill="#3A3832" stroke="#E8DCC7" stroke-width="2"/><text x="1226" y="52" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="13" fill="#847C6E">#3A3832</text>
+<text x="1688" y="26" text-anchor="end" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-size="15" fill="#847C6E">Also in decals/: flower-box-motif.svg · wave-border.svg · heartwood-repeat.svg</text>
+  </g>
+</svg>

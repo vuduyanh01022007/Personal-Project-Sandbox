@@ -240,10 +240,14 @@ and saves your progress locally in the browser.
       Resin and writes the Journal entry; repeat inspections give only a
       gentle toast with no duplicate; discovery survives rejoin.
 - [ ] **Woodcutter's Axe & choppable trees:** `tool_axe` appears in Satchel
-      (new and migrated saves), renders when equipped, and gates prompts
-      ("Equip your Woodcutter's Axe"). Chopping from within 16 studs consumes
-      the prompt, grants Cedar Timber + possible Heartwood Plank / Forest Fiber
-      / Pine Resin / River Stone, and the tree respawns after 28–50 s.
+      (new and migrated saves), renders cleanly in hand when equipped (no
+      intersecting blade/handle geometry), and gates prompts ("Equip your
+      Woodcutter's Axe"). Chopping from within 16 studs takes several swings
+      based on tree species and scale; each swing advances a floating progress
+      bar over the tree, leaving it untouched for 6 s resets the bar to empty,
+      and the final swing grants Cedar Timber + possible Heartwood Plank /
+      Forest Fiber / Pine Resin / River Stone before the tree respawns after
+      28-50 s.
 - [ ] **Wild Material Caches:** visually distinct cache props scatter through
       the forest and near districts; E gathers within 14 studs, grants weighted
       materials, respects the interaction cooldown, and respawns after 26–45 s.
@@ -262,10 +266,13 @@ and saves your progress locally in the browser.
       straddle walls/yard/interior. Yard placement still works, and move mode
       (`G`) moves pieces between yard and interior without dupes/loss; `Esc`
       cancels without losing the piece.
-- [ ] **Cove Bike:** bike is parked near the farm `(32, 26)`. Ride Bike (E)
-      welds the bike and boosts WalkSpeed to 26 / JumpPower 58; pressing E after
-      the arm delay parks it upright, restores prior speeds, and enables the
-      prompt. Death, respawn, and leaving return it home with no stuck weld.
+- [ ] **Cove Bike:** scaled-up bike is parked near the farm `(32, 26)`. Ride
+      Bike (E) welds the bike under the rider, hides the Ride Bike prompt while
+      riding, boosts WalkSpeed to 26 / JumpPower 58, and plays a pedaling ride
+      pose (seated, knees pumping, arms reaching the handlebar, slight lean;
+      wheels and crank spin with travel). Pressing E after the arm delay parks
+      it upright, restores prior speeds/pose, and re-enables the prompt. Death,
+      respawn, and leaving return it home with no stuck weld.
 - [ ] **Admin materials:** unlock Admin Mode and verify coins and all five
       materials stay topped up (9,999+ for materials) without chat/toast spam;
       exit still restores normal behavior; passcode never appears client-side.

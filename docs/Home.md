@@ -2,6 +2,12 @@
 
 Cozy, server-authoritative seaside homestead for Roblox. This vault covers the project's planning, world map, testing guides, and expansion notes. Code and the root handoff live one folder up in the repository.
 
+## Workflow & progress
+
+- [[Workflow]] - development loop, decision chain, workstreams, recent chain-of-thought entries, and open items.
+- [[Workflow.canvas]] - visual Obsidian canvas of the request -> server -> client -> verify -> ship loop with subsystem cards.
+- [[PHASE6_TESTING]] - interactive Studio and live-server checklist.
+
 ## World build map
 
 - [Interactive world map](world-map.html) — pan/zoom, layer toggles, click features, search, build tracker, and Studio checklist (open in a browser or serve the `docs/` folder).
@@ -54,7 +60,7 @@ Roblox needs these uploaded to Creator Hub first; then swap the returned `rbxass
 | Folder | What it holds |
 | --- | --- |
 | [Obsidian](../Obsidian/README.md) | Vault guide/index. The live vault is the repo root, with this `docs/` folder holding the notes (`Home.md`, phase checklists, jazz playlist). `.obsidian/` workspace state stays local and ignored. |
-| [Figma](../Figma/README.md) | Import copy of the world map SVG, rendered 1800×1200 preview PNG, screenshot of the editable Figma canvas, and re-import workflow. |
+| [Figma](../Figma/README.md) | World map SVG/preview, decal & decoration kit (`saltpine-cove-decal-kit.svg` + 9 standalone decals + preview), Figma import screenshot, and re-import workflow. |
 | [SFXMint](../SFXMint/README.md) | SFXMint dashboard proof screenshot and audio index. The actual CC0 WAV files and manifest live in `src/assets/Sounds/`. |
 
 ## Repository docs

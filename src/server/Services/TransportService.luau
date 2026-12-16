@@ -19,6 +19,15 @@ local MOUNT_ARM_DELAY = 1.5
 local RIDE_WALK_SPEED = 26
 local RIDE_JUMP_HEIGHT = 8.6
 local RIDE_JUMP_POWER = 58
+-- Scaled-up bicycle geometry. All authored bike coordinates are multiplied by
+-- this factor in makePart, while seat/mount offsets use the same constants so
+-- the rider sits over the saddle instead of floating above the basket.
+local BIKE_SCALE = 1.35
+local BIKE_PIVOT_HEIGHT = 1.05 * BIKE_SCALE
+local BIKE_SEAT_Z = 1.0 * BIKE_SCALE
+local MOUNT_GROUND_DROP = 3.1
+local MOUNT_OFFSET_Y = BIKE_PIVOT_HEIGHT - MOUNT_GROUND_DROP
+local PARK_KEY_GRACE = 0.35
 
 type RideState = {
 	Player: Player,
@@ -59,8 +68,8 @@ local function makePart(
 ): Part
 	local part = Instance.new("Part")
 	part.Name = name
-	part.Size = size
-	part.CFrame = cframe
+	part.Size = size * BIKE_SCALE
+	part.CFrame = CFrame.new(cframe.Position * BIKE_SCALE) * (cframe - cframe.Position)
 	part.Anchored = true
 	part.CanCollide = canCollide == true
 	part.CanTouch = false
@@ -130,10 +139,10 @@ local function yawFromCFrame(cframe: CFrame): number
 	return math.atan2(-flat.X, -flat.Z)
 end
 
--- Pivot CFrame for the bike model: the PrimaryPart (Root) sits 1.05 studs
--- above the model's ground origin, so targets are groundY + 1.05.
+-- Pivot CFrame for the bike model: the PrimaryPart (Root) sits
+-- BIKE_PIVOT_HEIGHT above the ground origin (1.05 authored studs * scale).
 local function pivotAt(x: number, groundY: number, z: number, yaw: number): CFrame
-	return CFrame.new(x, groundY + 1.05, z) * CFrame.Angles(0, yaw, 0)
+	return CFrame.new(x, groundY + BIKE_PIVOT_HEIGHT, z) * CFrame.Angles(0, yaw, 0)
 end
 
 local FRAME_TEAL = Color3.fromRGB(52, 110, 108)
@@ -142,12 +151,22 @@ local WOOD_DARK = Color3.fromRGB(110, 82, 56)
 local TIRE_DARK = Color3.fromRGB(42, 42, 46)
 local STEEL = Color3.fromRGB(150, 154, 158)
 
-local function buildWheel(model: Model, name: string, centreZ: number)
+type SpinGroup = {
+	JointName: string,
+	Hub: BasePart,
+	Parts: { BasePart },
+}
+
+local function buildWheel(model: Model, name: string, centreZ: number): SpinGroup
 	local centre = Vector3.new(0, 1.05, centreZ)
-	makePart(model, name, Vector3.new(0.34, 2.1, 2.1), CFrame.new(centre), TIRE_DARK, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, true)
-	makePart(model, `{name}Hub`, Vector3.new(0.44, 0.5, 0.5), CFrame.new(centre), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder, false)
+	local hub = makePart(model, `{name}Hub`, Vector3.new(0.44, 0.5, 0.5), CFrame.new(centre), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder, false)
+	local parts: { BasePart } = {}
+
+	local tire = makePart(model, name, Vector3.new(0.34, 2.1, 2.1), CFrame.new(centre), TIRE_DARK, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, true)
+	table.insert(parts, tire)
+
 	for index = 1, 3 do
-		makePart(
+		local spoke = makePart(
 			model,
 			`{name}Spoke`,
 			Vector3.new(0.38, 1.95, 0.13),
@@ -157,8 +176,10 @@ local function buildWheel(model: Model, name: string, centreZ: number)
 			nil,
 			false
 		)
+		table.insert(parts, spoke)
 	end
-	-- Mudguard segments hugging the top of the tire.
+
+	-- Mudguard segments hug the top of the tire and stay welded to the frame.
 	for _, da in { -0.7, 0, 0.7 } do
 		local offset = Vector3.new(0, math.cos(da) * 1.18, math.sin(da) * 1.18)
 		makePart(
@@ -172,6 +193,42 @@ local function buildWheel(model: Model, name: string, centreZ: number)
 			false
 		)
 	end
+
+	return { JointName = `{name}Joint`, Hub = hub, Parts = parts }
+end
+
+local function buildCrank(model: Model, bottomBracket: Vector3): SpinGroup
+	local hub = makePart(model, "CrankAxle", Vector3.new(0.85, 0.16, 0.16), CFrame.new(bottomBracket), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder, false)
+	local parts: { BasePart } = {}
+
+	for _, side in { -1, 1 } do
+		local armY = bottomBracket.Y + side * 0.26
+		local pedalY = bottomBracket.Y + side * 0.52
+		local arm = makePart(
+			model,
+			`CrankArm`,
+			Vector3.new(0.1, 0.52, 0.12),
+			CFrame.new(side * 0.36, armY, bottomBracket.Z),
+			STEEL,
+			Enum.Material.Metal,
+			nil,
+			false
+		)
+		table.insert(parts, arm)
+		local pedal = makePart(
+			model,
+			if side == 1 then "PedalRight" else "PedalLeft",
+			Vector3.new(0.36, 0.09, 0.34),
+			CFrame.new(side * 0.58, pedalY, bottomBracket.Z),
+			TIRE_DARK,
+			Enum.Material.Metal,
+			nil,
+			false
+		)
+		table.insert(parts, pedal)
+	end
+
+	return { JointName = "CrankJoint", Hub = hub, Parts = parts }
 end
 
 local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
@@ -185,8 +242,8 @@ local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
 	root.Massless = true
 	model.PrimaryPart = root
 
-	buildWheel(model, "FrontWheel", -1.55)
-	buildWheel(model, "RearWheel", 1.45)
+	local frontGroup = buildWheel(model, "FrontWheel", -1.55)
+	local rearGroup = buildWheel(model, "RearWheel", 1.45)
 
 	local rearAxle = Vector3.new(0, 1.05, 1.45)
 	local seatTop = Vector3.new(0, 2.5, 0.95)
@@ -235,10 +292,8 @@ local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
 	tubeBetween(model, "SeatPost", seatTop, Vector3.new(0, 2.62, 0.98), 0.12, STEEL, Enum.Material.Metal)
 	local seat = makePart(model, "BikeSeat", Vector3.new(0.85, 0.18, 1.15), CFrame.new(0, 2.66, 1.0) * CFrame.Angles(math.rad(-6), 0, 0), Color3.fromRGB(122, 86, 58), Enum.Material.Fabric, nil, true)
 
-	-- Cranks, pedals, and chain guard.
-	makePart(model, "CrankAxle", Vector3.new(0.85, 0.14, 0.14), CFrame.new(bottomBracket), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder, false)
-	makePart(model, "PedalRight", Vector3.new(0.5, 0.1, 0.38), CFrame.new(0.48, 1.05, 0.3), TIRE_DARK, Enum.Material.Metal, nil, false)
-	makePart(model, "PedalLeft", Vector3.new(0.5, 0.1, 0.38), CFrame.new(-0.48, 1.78, -0.12), TIRE_DARK, Enum.Material.Metal, nil, false)
+	-- Rotating cranks, pedals, and a fixed chain guard.
+	local crankGroup = buildCrank(model, bottomBracket)
 	makePart(model, "ChainGuard", Vector3.new(0.08, 0.5, 1.5), CFrame.new(-0.22, 1.28, 0.78) * CFrame.Angles(math.rad(6), 0, 0), FRAME_TEAL, Enum.Material.Metal, nil, false)
 
 	-- Front basket with a sage cloth and a few apples.
@@ -264,13 +319,39 @@ local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
 	-- Kickstand resting toward the ground when parked.
 	tubeBetween(model, "Kickstand", Vector3.new(-0.22, 1.3, 0.35), Vector3.new(-0.66, 0.06, 0.58), 0.09, STEEL, Enum.Material.Metal)
 
-	-- Remember each part's parked collision setting for parkRide, and weld
-	-- the whole bike into one rigid assembly under the Root part.
+	-- Remember each part's parked collision setting for parkRide, then build
+	-- two joint kinds:
+	--   * Motor6D spin joints on the wheels and crank so the client can animate
+	--     them locally while ridden.
+	--   * rigid WeldConstraints for every static frame part (and wheel spokes
+	--     to their hubs) so the parked assembly never comes apart on respawn.
 	for _, part in bikeParts do
 		part:SetAttribute("ParkedCollide", part.CanCollide)
 	end
+
+	local grouped: { [BasePart]: boolean } = {}
+	local spinGroups = { frontGroup, rearGroup, crankGroup }
+	for _, group in spinGroups do
+		grouped[group.Hub] = true
+		local motor = Instance.new("Motor6D")
+		motor.Name = group.JointName
+		motor.Part0 = root
+		motor.Part1 = group.Hub
+		motor.C0 = root.CFrame:Inverse() * group.Hub.CFrame
+		motor.C1 = CFrame.new()
+		motor.Parent = group.Hub
+		for _, child in group.Parts do
+			grouped[child] = true
+			local spinWeld = Instance.new("WeldConstraint")
+			spinWeld.Name = "BikeSpinWeld"
+			spinWeld.Part0 = group.Hub
+			spinWeld.Part1 = child
+			spinWeld.Parent = child
+		end
+	end
+
 	for _, part in bikeParts do
-		if part ~= root then
+		if part ~= root and not grouped[part] then
 			local weld = Instance.new("WeldConstraint")
 			weld.Name = "BikeFrameWeld"
 			weld.Part0 = root
@@ -284,7 +365,7 @@ local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
 	prompt.ActionText = "Ride Bike"
 	prompt.ObjectText = "Cove Bike"
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 10
+	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
@@ -333,6 +414,16 @@ local function parkRide(toHome: boolean)
 		humanoid.JumpHeight = state.JumpHeight
 		local humanoidAny: any = humanoid
 		humanoidAny.JumpPower = state.JumpPower
+	end
+
+	-- Reset any client-only wheel/crank rotation before re-anchoring so the
+	-- parked bike has both wheels upright.
+	if model and rootPart then
+		for _, descendant in model:GetDescendants() do
+			if descendant:IsA("Motor6D") then
+				descendant.Transform = CFrame.new()
+			end
+		end
 	end
 
 	-- Settle the bike on the ground where it stops (or send it home), with
@@ -403,7 +494,9 @@ local function mountBike(player: Player)
 	-- it follows every step. Parts stop colliding so slopes never snag the
 	-- wheels, and the rider's client simulates the assembly.
 	local flatRoot = CFrame.new(rootPart.Position) * CFrame.Angles(0, yawFromCFrame(rootPart.CFrame), 0)
-	model:PivotTo(flatRoot * CFrame.new(0, -2.05, -0.2))
+	-- The saddle sits BIKE_SEAT_Z behind the model pivot, so push the bike that
+	-- far forward and keep the wheels level with the character's feet.
+	model:PivotTo(flatRoot * CFrame.new(0, MOUNT_OFFSET_Y, -BIKE_SEAT_Z))
 	for _, part in bikeParts do
 		part.Anchored = false
 		part.CanCollide = false
@@ -425,8 +518,11 @@ local function mountBike(player: Player)
 	humanoid.JumpHeight = RIDE_JUMP_HEIGHT
 	local humanoidAny: any = humanoid
 	humanoidAny.JumpPower = RIDE_JUMP_POWER
+	if bikePrompt then
+		bikePrompt.Enabled = false
+	end
 	player:SetAttribute("RidingBike", true)
-	toast(player, "Cove Bike mounted! Ride the trails. Press E near the bike to park.", "success")
+	toast(player, "Cove Bike mounted! Ride the trails. Press E to park.", "success")
 end
 
 local function onRidePrompt(player: Player)
@@ -443,6 +539,17 @@ local function onRidePrompt(player: Player)
 		return
 	end
 	mountBike(player)
+end
+
+local function onParkRequest(player: Player)
+	local state = rideState
+	if not state or state.Player ~= player then
+		return
+	end
+	if os.clock() - state.MountedAt < PARK_KEY_GRACE then
+		return
+	end
+	parkRide(false)
 end
 
 local function hookPlayer(player: Player)
@@ -484,6 +591,7 @@ function TransportService.init()
 	model:PivotTo(homePivot)
 	model.Parent = Workspace
 	prompt.Triggered:Connect(onRidePrompt)
+	Net.on(Net.Events.ParkBike, onParkRequest)
 
 	Players.PlayerAdded:Connect(hookPlayer)
 	for _, player in Players:GetPlayers() do

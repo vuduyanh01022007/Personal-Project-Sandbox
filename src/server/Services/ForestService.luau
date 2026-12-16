@@ -45,6 +45,7 @@ local CHOP_DISTANCE = 16
 local CACHE_DISTANCE = 14
 local SHRINE_DISTANCE = 18
 local INTERACT_COOLDOWN = 0.4
+local CHOP_RESET_SECONDS = 6
 local HEARTWOOD_ITEM_ID = "rare_heartwood_bloom"
 
 local EXCLUSIONS: { WorldLayout.Rect } = WorldLayout.getExclusions()
@@ -62,6 +63,12 @@ type TreeRuntime = {
 	Z: number,
 	Available: boolean,
 	Generation: number,
+	RequiredHits: number,
+	Hits: number,
+	DecayGeneration: number,
+	ProgressGui: BillboardGui?,
+	ProgressFill: Frame?,
+	ProgressLabel: TextLabel?,
 }
 
 type CacheRuntime = {
@@ -369,11 +376,48 @@ local function rollTreeRewards(kind: string, scale: number, rng: Random): { Rewa
 	return rewards
 end
 
-local function handleChop(runtime: TreeRuntime, player: Player)
-	if not runtime.Available then
+local function setTreeProgress(runtime: TreeRuntime)
+	local gui = runtime.ProgressGui
+	if not gui then
 		return
 	end
-	if not beginInteract(player) then
+	if runtime.Hits <= 0 then
+		gui.Enabled = false
+		return
+	end
+	gui.Enabled = true
+	local fraction = math.clamp(runtime.Hits / runtime.RequiredHits, 0, 1)
+	if runtime.ProgressFill then
+		runtime.ProgressFill.Size = UDim2.new(fraction, 0, 1, 0)
+	end
+	if runtime.ProgressLabel then
+		local speciesName = KIND_NAMES[runtime.Kind] or "Tree"
+		runtime.ProgressLabel.Text = `{speciesName}  {runtime.Hits}/{runtime.RequiredHits}`
+	end
+end
+
+local function resetTreeProgress(runtime: TreeRuntime)
+	runtime.Hits = 0
+	runtime.DecayGeneration += 1
+	setTreeProgress(runtime)
+end
+
+local function requiredHitsForTree(kind: string, scale: number): number
+	-- Bigger species and larger scaled trees take more swings; light orchard
+	-- trees are quicker while tall pines and old broadleaves need a long run.
+	local base = if kind == "tall" or kind == "pine"
+		then 6
+		elseif kind == "broadleaf" or kind == "wide"
+			then 5
+			elseif kind == "birch"
+				then 4
+				else 4
+	local sizeBonus = math.ceil(math.max(0.25, scale) * 2)
+	return math.clamp(base + sizeBonus, 5, 12)
+end
+
+local function handleChop(runtime: TreeRuntime, player: Player)
+	if not runtime.Available then
 		return
 	end
 	local root = playerRoot(player)
@@ -392,9 +436,39 @@ local function handleChop(runtime: TreeRuntime, player: Player)
 		toast(player, "Equip your Woodcutter's Axe to chop trees.", "info")
 		return
 	end
+	if not beginInteract(player) then
+		return
+	end
 
+	-- Each successful swing builds progress. When no further swing arrives
+	-- within CHOP_RESET_SECONDS the decay timer below restores the bar to full
+	-- so a single stray chop never finishes a tree later.
+	runtime.Hits += 1
+	runtime.DecayGeneration += 1
+	setTreeProgress(runtime)
+
+	if runtime.Hits < runtime.RequiredHits then
+		local decayToken = runtime.DecayGeneration
+		task.delay(CHOP_RESET_SECONDS, function()
+			if not runtime.Available then
+				return
+			end
+			if runtime.DecayGeneration ~= decayToken then
+				return
+			end
+			if runtime.Hits > 0 then
+				resetTreeProgress(runtime)
+			end
+		end)
+		return
+	end
+
+	-- Final swing: fell the tree and pay out the material bundle.
 	runtime.Available = false
 	runtime.Generation += 1
+	runtime.Hits = 0
+	runtime.DecayGeneration += 1
+	setTreeProgress(runtime)
 	local generation = runtime.Generation
 	if runtime.Prompt then
 		runtime.Prompt.Enabled = false
@@ -422,6 +496,9 @@ local function handleChop(runtime: TreeRuntime, player: Player)
 			return
 		end
 		runtime.Available = true
+		runtime.Hits = 0
+		runtime.DecayGeneration += 1
+		setTreeProgress(runtime)
 		model.Parent = folder
 		if prompt then
 			prompt.Enabled = true
@@ -475,6 +552,63 @@ local function spawnTree(
 	local prompt = newPrompt("ChopTree", "Chop Tree", `{speciesName} Tree`, 11)
 	prompt.Parent = anchor
 
+	-- Floating chop-progress bar: hidden until the first swing, shown to the
+	-- chopping player (local-only BillboardGui visibility), and reset by the
+	-- server after CHOP_RESET_SECONDS of inactivity.
+	local progressGui = Instance.new("BillboardGui")
+	progressGui.Name = "ChopProgress"
+	progressGui.Size = UDim2.fromOffset(170, 42)
+	progressGui.StudsOffsetWorldSpace = Vector3.new(0, 4.5 * scale, 0)
+	progressGui.AlwaysOnTop = true
+	progressGui.LightInfluence = 0
+	progressGui.MaxDistance = 150
+	progressGui.Active = false
+	progressGui.Enabled = false
+	progressGui.Parent = anchor
+
+	local progressLabel = Instance.new("TextLabel")
+	progressLabel.Name = "Label"
+	progressLabel.Size = UDim2.new(1, 0, 0, 22)
+	progressLabel.BackgroundTransparency = 1
+	progressLabel.BorderSizePixel = 0
+	progressLabel.Font = Enum.Font.GothamBold
+	progressLabel.Text = `${speciesName}`
+	progressLabel.TextColor3 = Color3.fromRGB(247, 241, 228)
+	progressLabel.TextStrokeColor3 = Color3.fromRGB(38, 36, 32)
+	progressLabel.TextStrokeTransparency = 0
+	progressLabel.TextSize = 14
+	progressLabel.TextXAlignment = Enum.TextXAlignment.Center
+	progressLabel.TextYAlignment = Enum.TextYAlignment.Center
+	progressLabel.Parent = progressGui
+
+	local progressBack = Instance.new("Frame")
+	progressBack.Name = "Back"
+	progressBack.Position = UDim2.fromOffset(4, 24)
+	progressBack.Size = UDim2.new(1, -8, 0, 14)
+	progressBack.BackgroundColor3 = Color3.fromRGB(46, 42, 36)
+	progressBack.BackgroundTransparency = 0.08
+	progressBack.BorderSizePixel = 0
+	progressBack.Parent = progressGui
+	local backCorner = Instance.new("UICorner")
+	backCorner.CornerRadius = UDim.new(0, 7)
+	backCorner.Parent = progressBack
+	local backStroke = Instance.new("UIStroke")
+	backStroke.Color = Color3.fromRGB(247, 241, 228)
+	backStroke.Thickness = 1.2
+	backStroke.Transparency = 0.25
+	backStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	backStroke.Parent = progressBack
+
+	local progressFill = Instance.new("Frame")
+	progressFill.Name = "Fill"
+	progressFill.Size = UDim2.fromScale(0, 1)
+	progressFill.BackgroundColor3 = Color3.fromRGB(151, 184, 122)
+	progressFill.BorderSizePixel = 0
+	progressFill.Parent = progressBack
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0, 6)
+	fillCorner.Parent = progressFill
+
 	local runtime: TreeRuntime = {
 		Model = model,
 		Prompt = prompt,
@@ -486,6 +620,12 @@ local function spawnTree(
 		Z = z,
 		Available = true,
 		Generation = 0,
+		RequiredHits = requiredHitsForTree(kind, scale),
+		Hits = 0,
+		DecayGeneration = 0,
+		ProgressGui = progressGui,
+		ProgressFill = progressFill,
+		ProgressLabel = progressLabel,
 	}
 	treesById[treeId] = runtime
 	prompt.Triggered:Connect(function(player: Player)

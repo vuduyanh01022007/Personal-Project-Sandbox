@@ -42,6 +42,7 @@ local EVENTS: { [string]: string } = {
 
 	-- Client -> server
 	EquipItem = "EquipItem",
+	ParkBike = "ParkBike",
 	PlantRequest = "PlantRequest",
 	WaterRequest = "WaterRequest",
 	HarvestRequest = "HarvestRequest",

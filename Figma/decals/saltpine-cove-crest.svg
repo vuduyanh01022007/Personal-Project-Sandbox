@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Saltpine Cove crest">
+<g transform="translate(256 250) scale(1)">
+    <circle cx="0" cy="0" r="190" fill="#FFFDF7" stroke="#654C36" stroke-width="16"/>
+    <circle cx="0" cy="0" r="158" fill="#799670" opacity="0.22"/>
+    <circle cx="0" cy="0" r="158" fill="none" stroke="#C39E48" stroke-width="6" stroke-dasharray="10 12"/>
+    <g stroke="#C39E48" stroke-width="7" stroke-linecap="round"><line x1="60" y1="-60" x2="78" y2="-60"/><line x1="51.96152422706632" y1="-30.000000000000004" x2="67.54998149518622" y2="-21.000000000000007"/><line x1="30.000000000000007" y1="-8.038475772933687" x2="39.00000000000001" y2="7.549981495186216"/><line x1="3.67394039744206e-15" y1="0" x2="4.776122516674678e-15" y2="18"/><line x1="-29.999999999999986" y1="-8.03847577293368" x2="-38.999999999999986" y2="7.549981495186216"/><line x1="-51.96152422706632" y1="-30.000000000000004" x2="-67.54998149518622" y2="-21.000000000000007"/><line x1="-60" y1="-59.99999999999999" x2="-78" y2="-59.99999999999999"/><line x1="-51.96152422706631" y1="-90" x2="-67.54998149518622" y2="-99"/><line x1="-30.00000000000003" y1="-111.9615242270663" x2="-39.000000000000036" y2="-127.5499814951862"/><line x1="-1.1021821192326178e-14" y1="-120" x2="-1.432836755002403e-14" y2="-138"/><line x1="30.000000000000007" y1="-111.96152422706632" x2="39.00000000000001" y2="-127.54998149518622"/><line x1="51.961524227066306" y1="-90.00000000000003" x2="67.54998149518619" y2="-99.00000000000003"/></g>
+    <circle cx="0" cy="-60" r="44" fill="#E7C978"/>
+    <g transform="translate(0 -70) scale(1.2)">
+    <rect x="-7" y="68" width="14" height="34" rx="6" fill="#654C36"/>
+    <path d="M0 0 L-42 46 L-25 46 L-56 86 L-32 86 L-66 128 L66 128 L32 86 L56 86 L25 46 L42 46 Z" fill="#2F5D46"/>
+    <path d="M0 10 L-28 43 L-11 43 L-38 78 L-18 78 L-44 112 L0 112 Z" fill="#4F8060" opacity="0.55"/>
+  </g>
+    <g fill="none" stroke="#346E6C" stroke-width="8" stroke-linecap="round" opacity="0.9"><path d="M -112 102 Q -103.5 91, -95 102 T -78 102 Q -69.5 91, -61 102 T -44 102 Q -35.5 91, -27 102 T -10 102 Q -1.5 91, 7 102 T 24 102 Q 32.5 91, 41 102 T 58 102 Q 66.5 91, 75 102 T 92 102 Q 100.5 91, 109 102 T 126 102"/><path d="M -112 122 Q -103.5 111, -95 122 T -78 122 Q -69.5 111, -61 122 T -44 122 Q -35.5 111, -27 122 T -10 122 Q -1.5 111, 7 122 T 24 122 Q 32.5 111, 41 122 T 58 122 Q 66.5 111, 75 122 T 92 122 Q 100.5 111, 109 122 T 126 122"/></g>
+    <path d="M -142 128 Q 0 188 142 128 L 128 180 Q 0 230 -128 180 Z" fill="#D9624F"/>
+    <text x="0" y="172" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="28" letter-spacing="4" fill="#F7F1E4">SALT PINE COVE</text>
+    <text x="0" y="-148" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="22" fill="#654C36">seaside homestead</text>
+  </g>
+</svg>

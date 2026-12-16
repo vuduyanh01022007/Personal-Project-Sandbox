@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384" role="img" aria-label="Market flower box motif">
+<g>
+    <rect x="20" y="180" width="440" height="86" rx="14" fill="#654C36"/>
+    <rect x="20" y="180" width="440" height="20" rx="10" fill="#453224" opacity="0.5"/>
+    <rect x="46" y="202" width="388" height="48" rx="10" fill="#C39E48" opacity="0.28"/>
+    <path d="M 70 180 Q 60 120 66 78" fill="none" stroke="#526B4C" stroke-width="8" stroke-linecap="round"/>
+        <ellipse cx="48" cy="132" rx="22" ry="10" transform="rotate(-28 48 132)" fill="#799670"/>
+        <ellipse cx="92" cy="112" rx="22" ry="10" transform="rotate(28 92 112)" fill="#4F8060"/>
+        <g transform="translate(70 72)">
+          <ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(0)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(60)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(120)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(180)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(240)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#D9624F" transform="rotate(300)"/>
+          <circle cx="0" cy="0" r="12" fill="#E7C978"/>
+        </g><path d="M 154 180 Q 144 120 150 78" fill="none" stroke="#526B4C" stroke-width="8" stroke-linecap="round"/>
+        <ellipse cx="132" cy="132" rx="22" ry="10" transform="rotate(-28 132 132)" fill="#799670"/>
+        <ellipse cx="176" cy="112" rx="22" ry="10" transform="rotate(28 176 112)" fill="#4F8060"/>
+        <g transform="translate(154 72)">
+          <ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(0)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(60)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(120)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(180)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(240)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#C39E48" transform="rotate(300)"/>
+          <circle cx="0" cy="0" r="12" fill="#E7C978"/>
+        </g><path d="M 238 180 Q 228 120 234 78" fill="none" stroke="#526B4C" stroke-width="8" stroke-linecap="round"/>
+        <ellipse cx="216" cy="132" rx="22" ry="10" transform="rotate(-28 216 132)" fill="#799670"/>
+        <ellipse cx="260" cy="112" rx="22" ry="10" transform="rotate(28 260 112)" fill="#4F8060"/>
+        <g transform="translate(238 72)">
+          <ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(0)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(60)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(120)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(180)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(240)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#EFA9B6" transform="rotate(300)"/>
+          <circle cx="0" cy="0" r="12" fill="#E7C978"/>
+        </g><path d="M 322 180 Q 312 120 318 78" fill="none" stroke="#526B4C" stroke-width="8" stroke-linecap="round"/>
+        <ellipse cx="300" cy="132" rx="22" ry="10" transform="rotate(-28 300 132)" fill="#799670"/>
+        <ellipse cx="344" cy="112" rx="22" ry="10" transform="rotate(28 344 112)" fill="#4F8060"/>
+        <g transform="translate(322 72)">
+          <ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(0)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(60)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(120)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(180)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(240)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#799670" transform="rotate(300)"/>
+          <circle cx="0" cy="0" r="12" fill="#E7C978"/>
+        </g><path d="M 406 180 Q 396 120 402 78" fill="none" stroke="#526B4C" stroke-width="8" stroke-linecap="round"/>
+        <ellipse cx="384" cy="132" rx="22" ry="10" transform="rotate(-28 384 132)" fill="#799670"/>
+        <ellipse cx="428" cy="112" rx="22" ry="10" transform="rotate(28 428 112)" fill="#4F8060"/>
+        <g transform="translate(406 72)">
+          <ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(0)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(60)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(120)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(180)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(240)"/><ellipse cx="0" cy="-20" rx="13" ry="22" fill="#346E6C" transform="rotate(300)"/>
+          <circle cx="0" cy="0" r="12" fill="#E7C978"/>
+        </g>
+    <text x="240" y="308" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="20" letter-spacing="4" fill="#654C36">MARKET FLOWER BOX MOTIF</text>
+  </g>
+</svg>

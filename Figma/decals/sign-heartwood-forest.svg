@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="320" viewBox="0 0 1024 320" role="img" aria-label="Heartwood Forest signboard">
+<g transform="translate(18 32)"><g>
+    <rect x="0" y="0" width="988" height="256" rx="28" fill="#453224" opacity="0.35" transform="translate(0 12)"/>
+    <rect x="0" y="0" width="988" height="256" rx="28" fill="#654C36"/>
+    <rect x="14" y="14" width="960" height="228" rx="20" fill="#F7F1E4"/>
+    <rect x="14" y="14" width="960" height="14" rx="7" fill="#2F5D46"/>
+    <rect x="14" y="228" width="960" height="14" rx="7" fill="#2F5D46" opacity="0.9"/>
+    <circle cx="86" cy="128" r="48" fill="#2F5D46" opacity="0.18"/>
+    <g transform="translate(84 86) scale(0.33)">
+    <rect x="-7" y="68" width="14" height="34" rx="6" fill="#654C36"/>
+    <path d="M0 0 L-42 46 L-25 46 L-56 86 L-32 86 L-66 128 L66 128 L32 86 L56 86 L25 46 L42 46 Z" fill="#2F5D46"/>
+    <path d="M0 10 L-28 43 L-11 43 L-38 78 L-18 78 L-44 112 L0 112 Z" fill="#4F8060" opacity="0.55"/>
+  </g>
+    <text x="550" y="116" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="59" letter-spacing="3" fill="#3A3832">HEARTWOOD FOREST</text>
+    <text x="550" y="166" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="27" letter-spacing="4" fill="#2F5D46">CHOP · CRAFT · EXPLORE</text>
+    <path d="M 916 102 L 948 128 L 916 154" fill="none" stroke="#654C36" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g></g>
+</svg>

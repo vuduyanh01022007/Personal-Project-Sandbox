@@ -767,58 +767,102 @@ end
 
 local function buildAxe(item: Types.ItemDef): Tool
 	local tool = newTool(item)
-	local handle = makePart(tool, "Handle", Vector3.new(0.2, 1.9, 0.2), CFrame.new(0, -0.3, 0), Color3.fromRGB(139, 103, 70), Enum.Material.Wood)
 
+	-- Hand-held woodcutter's axe. The haft is held near its middle (tool
+	-- origin), with the forged head sitting just above the fist and a modest
+	-- bit that clears the hand instead of clipping through the head.
+	local handle = makePart(
+		tool,
+		"Handle",
+		Vector3.new(0.17, 1.5, 0.17),
+		CFrame.new(0, 0.17, 0),
+		Color3.fromRGB(139, 103, 70),
+		Enum.Material.Wood
+	)
+
+	-- Leather grip wrap centred on the hand position.
 	addWelded(
 		tool,
 		handle,
 		"GripWrap",
-		Vector3.new(0.27, 0.55, 0.27),
-		CFrame.new(0, -0.7, 0),
-		Color3.fromRGB(104, 76, 52),
+		Vector3.new(0.23, 0.54, 0.23),
+		CFrame.new(0, 0.02, 0),
+		Color3.fromRGB(100, 72, 48),
 		Enum.Material.Fabric
 	)
-	-- Steel eye block where the bit meets the haft.
+	for _, y in { -0.24, 0.28 } do
+		addWelded(
+			tool,
+			handle,
+			"GripBand",
+			Vector3.new(0.26, 0.07, 0.26),
+			CFrame.new(0, y, 0),
+			Color3.fromRGB(72, 54, 38),
+			Enum.Material.Fabric
+		)
+	end
+	-- Rounded butt cap at the bottom of the haft.
+	addWelded(
+		tool,
+		handle,
+		"AxeButt",
+		Vector3.new(0.24, 0.18, 0.24),
+		CFrame.new(0, -0.64, 0),
+		Color3.fromRGB(96, 74, 52),
+		Enum.Material.Wood
+	)
+
+	-- Forged eye wraps the top of the haft.
 	addWelded(
 		tool,
 		handle,
 		"AxeEye",
-		Vector3.new(0.34, 0.44, 0.55),
-		CFrame.new(0, 0.45, -0.08),
-		Color3.fromRGB(112, 116, 120),
+		Vector3.new(0.25, 0.42, 0.36),
+		CFrame.new(0, 0.78, 0),
+		Color3.fromRGB(104, 108, 112),
 		Enum.Material.Metal
 	)
-	-- Wedge-shaped bit flaring toward the cutting edge at the front (-Z).
-	addWelded(
-		tool,
-		handle,
-		"AxeBit",
-		Vector3.new(0.16, 0.85, 1.0),
-		CFrame.new(0, 0.5, -0.7),
-		Color3.fromRGB(148, 152, 156),
-		Enum.Material.Metal,
-		Enum.PartType.Wedge
-	)
-	addWelded(
-		tool,
-		handle,
-		"AxeEdge",
-		Vector3.new(0.18, 0.9, 0.18),
-		CFrame.new(0, 0.5, -1.18),
-		Color3.fromRGB(196, 200, 204),
-		Enum.Material.Metal
-	)
+	-- Poll (back cheek) and a compact bearded blade (front, -Z).
 	addWelded(
 		tool,
 		handle,
 		"AxePoll",
-		Vector3.new(0.3, 0.36, 0.42),
-		CFrame.new(0, 0.45, 0.36),
-		Color3.fromRGB(96, 100, 104),
+		Vector3.new(0.22, 0.32, 0.22),
+		CFrame.new(0, 0.78, 0.27),
+		Color3.fromRGB(92, 96, 100),
+		Enum.Material.Metal
+	)
+	addWelded(
+		tool,
+		handle,
+		"AxeCheek",
+		Vector3.new(0.13, 0.52, 0.34),
+		CFrame.new(0, 0.78, -0.33),
+		Color3.fromRGB(128, 132, 136),
+		Enum.Material.Metal
+	)
+	addWelded(
+		tool,
+		handle,
+		"AxeBit",
+		Vector3.new(0.1, 0.66, 0.26),
+		CFrame.new(0, 0.78, -0.61),
+		Color3.fromRGB(160, 164, 168),
+		Enum.Material.Metal
+	)
+	-- Bright cutting edge at the leading edge of the bit.
+	addWelded(
+		tool,
+		handle,
+		"AxeEdge",
+		Vector3.new(0.07, 0.7, 0.09),
+		CFrame.new(0, 0.78, -0.78),
+		Color3.fromRGB(216, 220, 224),
 		Enum.Material.Metal
 	)
 
-	tool.Grip = CFrame.Angles(math.rad(-24), 0, math.rad(8))
+	-- Held slightly pitched forward so the bit points away from the avatar.
+	tool.Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-26), 0, math.rad(-10))
 	return tool
 end
 

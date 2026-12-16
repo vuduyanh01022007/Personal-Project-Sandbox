@@ -1,0 +1,255 @@
+{
+  "nodes": [
+    {
+      "id": "a1b2c3d4e5f60001",
+      "type": "text",
+      "text": "# Saltpine Cove\nCozy, server-authoritative seaside homestead for Roblox.\n\n**Current focus:** expansion polish, visual detail, and verification.",
+      "x": 0,
+      "y": 0,
+      "width": 340,
+      "height": 170,
+      "color": "5"
+    },
+    {
+      "id": "a1b2c3d4e5f60002",
+      "type": "text",
+      "text": "## 1. Request & scope\nPlayer feedback, expansion brief, bug reports.\n\n**Guardrails**\n- Strict `--!strict` Luau\n- Old saves stay valid\n- Server owns state; client renders intent\n- Keep `UIController` exports/contracts",
+      "x": 400,
+      "y": 0,
+      "width": 340,
+      "height": 190,
+      "color": "3"
+    },
+    {
+      "id": "a1b2c3d4e5f60003",
+      "type": "text",
+      "text": "## 2. Server truth\nConfigs, services, save schema.\n\n`TerrainBuilder` · `ForestService`\n`EquipService` · `TransportService`\n`EconomyService` · `ShelterBuilder`\n`EnvironmentService`",
+      "x": 800,
+      "y": 0,
+      "width": 340,
+      "height": 190,
+      "color": "4"
+    },
+    {
+      "id": "a1b2c3d4e5f60004",
+      "type": "text",
+      "text": "## 3. Client presentation\nControllers, UI, feedback, animations.\n\n`UIController` · `BikeRideController`\n`BuildController` · `FeedbackController`\n`ChopProgress` BillboardGui",
+      "x": 1200,
+      "y": 0,
+      "width": 340,
+      "height": 190,
+      "color": "4"
+    },
+    {
+      "id": "a1b2c3d4e5f60005",
+      "type": "text",
+      "text": "## 4. Automated checks\n```powershell\nluau-compile (full)\nluau-lsp analyze\nrojo build\nnode scripts/build-world-map.mjs\nnode scripts/build-figma-decals.mjs\n```",
+      "x": 1200,
+      "y": 270,
+      "width": 340,
+      "height": 180,
+      "color": "6"
+    },
+    {
+      "id": "a1b2c3d4e5f60006",
+      "type": "text",
+      "text": "## 5. Studio / live pass\n**Pending**\n- Visual + perf checks\n- `PHASE6_TESTING.md` K/L\n- Map Tracker tab\n\nIf fail -> root-cause, do not paper over.",
+      "x": 800,
+      "y": 270,
+      "width": 340,
+      "height": 180,
+      "color": "2"
+    },
+    {
+      "id": "a1b2c3d4e5f60007",
+      "type": "text",
+      "text": "## 6. Document & ship\nUpdate `README`, `PROJECT_HANDOFF`, `PHASE6_TESTING`, `world-map-data.js`, `docs/Workflow.md`.\n\nCommit + push to `origin/main`.",
+      "x": 400,
+      "y": 270,
+      "width": 340,
+      "height": 180,
+      "color": "5"
+    },
+    {
+      "id": "a1b2c3d4e5f60008",
+      "type": "text",
+      "text": "## 7. Observe & iterate\nWatch real playback, logs, and feedback.\n\n**Recent catches**\n- UI vanished: 200-local overflow -> table refactor\n- Font cast error: `GetTextSize` argument order\n- Axe clipped by head -> rebuilt around haft\n- Bike prompt stayed visible + static -> hide on mount + ride controller\n- One-press chop -> server hit counter + progress bar reset",
+      "x": 0,
+      "y": 270,
+      "width": 340,
+      "height": 240,
+      "color": "2"
+    },
+    {
+      "id": "a1b2c3d4e5f60009",
+      "type": "text",
+      "text": "### World\n- Border mountain ring\n- 6 extra peaks\n- Ocean barriers + pier gap\n- Heartwood Forest + Grove",
+      "x": 0,
+      "y": 600,
+      "width": 300,
+      "height": 170,
+      "color": "4"
+    },
+    {
+      "id": "a1b2c3d4e5f6000a",
+      "type": "text",
+      "text": "### Crafting\n- 5 materials\n- CraftCost + atomic rollback\n- 4 new furniture pieces\n- Indoor Build Mode",
+      "x": 340,
+      "y": 600,
+      "width": 300,
+      "height": 170,
+      "color": "4"
+    },
+    {
+      "id": "a1b2c3d4e5f6000b",
+      "type": "text",
+      "text": "### UI & icons\n- Procedural category pictograms\n- Item pictograms (satchel/shop/sell/craft/journal)\n- Filter pill layout fixed\n- 193 top-level locals",
+      "x": 680,
+      "y": 600,
+      "width": 300,
+      "height": 170,
+      "color": "5"
+    },
+    {
+      "id": "a1b2c3d4e5f6000c",
+      "type": "text",
+      "text": "### Figma decals\n- 9 standalone vector decals\n- 1800x1200 kit preview\n- Built by `build-figma-decals.mjs`\n- See [[Figma/README|Figma folder]]",
+      "x": 1020,
+      "y": 600,
+      "width": 300,
+      "height": 170,
+      "color": "3"
+    },
+    {
+      "id": "a1b2c3d4e5f6000d",
+      "type": "text",
+      "text": "### Audio (SFXMint)\n- 3 CC0 WAVs staged\n- Manifest + SHA-256 recorded\n- Pending Creator Hub upload\n- API key only in Windows env",
+      "x": 1360,
+      "y": 600,
+      "width": 300,
+      "height": 170,
+      "color": "1"
+    },
+    {
+      "id": "a1b2c3d4e5f6000e",
+      "type": "file",
+      "file": "docs/Home.md",
+      "x": 400,
+      "y": 830,
+      "width": 460,
+      "height": 300
+    },
+    {
+      "id": "a1b2c3d4e5f6000f",
+      "type": "file",
+      "file": "docs/Workflow.md",
+      "x": 900,
+      "y": 830,
+      "width": 460,
+      "height": 300
+    }
+  ],
+  "edges": [
+    {
+      "id": "e000000000000001",
+      "fromNode": "a1b2c3d4e5f60001",
+      "fromSide": "right",
+      "toNode": "a1b2c3d4e5f60002",
+      "toSide": "left"
+    },
+    {
+      "id": "e000000000000002",
+      "fromNode": "a1b2c3d4e5f60002",
+      "fromSide": "right",
+      "toNode": "a1b2c3d4e5f60003",
+      "toSide": "left"
+    },
+    {
+      "id": "e000000000000003",
+      "fromNode": "a1b2c3d4e5f60003",
+      "fromSide": "right",
+      "toNode": "a1b2c3d4e5f60004",
+      "toSide": "left"
+    },
+    {
+      "id": "e000000000000004",
+      "fromNode": "a1b2c3d4e5f60004",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f60005",
+      "toSide": "top"
+    },
+    {
+      "id": "e000000000000005",
+      "fromNode": "a1b2c3d4e5f60005",
+      "fromSide": "left",
+      "toNode": "a1b2c3d4e5f60006",
+      "toSide": "right"
+    },
+    {
+      "id": "e000000000000006",
+      "fromNode": "a1b2c3d4e5f60006",
+      "fromSide": "left",
+      "toNode": "a1b2c3d4e5f60007",
+      "toSide": "right"
+    },
+    {
+      "id": "e000000000000007",
+      "fromNode": "a1b2c3d4e5f60007",
+      "fromSide": "left",
+      "toNode": "a1b2c3d4e5f60008",
+      "toSide": "right"
+    },
+    {
+      "id": "e000000000000008",
+      "fromNode": "a1b2c3d4e5f60008",
+      "fromSide": "top",
+      "toNode": "a1b2c3d4e5f60002",
+      "toSide": "left",
+      "label": "fix loop"
+    },
+    {
+      "id": "e000000000000009",
+      "fromNode": "a1b2c3d4e5f60006",
+      "fromSide": "top",
+      "toNode": "a1b2c3d4e5f60003",
+      "toSide": "bottom",
+      "label": "rework",
+      "color": "1"
+    },
+    {
+      "id": "e00000000000000a",
+      "fromNode": "a1b2c3d4e5f60008",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f60009",
+      "toSide": "top"
+    },
+    {
+      "id": "e00000000000000b",
+      "fromNode": "a1b2c3d4e5f60003",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f6000a",
+      "toSide": "top"
+    },
+    {
+      "id": "e00000000000000c",
+      "fromNode": "a1b2c3d4e5f60004",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f6000b",
+      "toSide": "top"
+    },
+    {
+      "id": "e00000000000000d",
+      "fromNode": "a1b2c3d4e5f60004",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f6000c",
+      "toSide": "top"
+    },
+    {
+      "id": "e00000000000000e",
+      "fromNode": "a1b2c3d4e5f60003",
+      "fromSide": "bottom",
+      "toNode": "a1b2c3d4e5f6000d",
+      "toSide": "top"
+    }
+  ]
+}

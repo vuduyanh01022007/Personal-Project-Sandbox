@@ -17,6 +17,7 @@ local TravelCameraController = require(script.Controllers.TravelCameraController
 local TravelTransitionController = require(script.Controllers.TravelTransitionController)
 local ShoreWavesController = require(script.Controllers.ShoreWavesController)
 local PerspectiveController = require(script.Controllers.PerspectiveController)
+local BikeRideController = require(script.Controllers.BikeRideController)
 
 SettingsController.start()
 SoundController.start()
@@ -34,3 +35,4 @@ TravelCameraController.start()
 TravelTransitionController.start()
 ShoreWavesController.start()
 PerspectiveController.start()
+BikeRideController.start()

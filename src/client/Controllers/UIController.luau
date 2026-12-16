@@ -339,6 +339,8 @@ type IconPart = {
 	Rotation: number?,
 	-- When set the part is drawn as an outline (UIStroke) instead of a fill.
 	Stroke: number?,
+	-- Optional lighten (>0) / darken (<0) amount for item pictograms, 0..1.
+	Shade: number?,
 }
 
 type IconSpec = {
@@ -358,8 +360,11 @@ type IconKit = {
 	TravelKeys: { [string]: boolean },
 	TravelById: { [string]: string },
 	SatchelHandles: { [string]: IconHandle },
+	SatchelLabels: { [string]: TextLabel },
 	JournalHandles: { [string]: IconHandle },
+	ItemCategoryIcons: { [string]: string },
 	resolveTravel: (string, string) -> string,
+	resolveItemKey: (any) -> string,
 	draw: (GuiObject, string, number, Color3) -> IconHandle,
 	setColor: (IconHandle, Color3) -> (),
 }
@@ -624,7 +629,12 @@ function IconKit.draw(parent: GuiObject, key: string, size: number, color: Color
 		shape.Position = UDim2.fromScale(part.X, part.Y)
 		shape.Size = UDim2.fromScale(part.W, part.H)
 		shape.Rotation = part.Rotation or 0
-		shape.BackgroundColor3 = color
+		local partColor = color
+		if part.Shade and part.Shade ~= 0 then
+			local target = if part.Shade > 0 then Color3.new(1, 1, 1) else Palette.CHARCOAL
+			partColor = color:Lerp(target, math.clamp(math.abs(part.Shade), 0, 1))
+		end
+		shape.BackgroundColor3 = partColor
 		shape.BackgroundTransparency = if part.Stroke then 1 else 0
 		shape.BorderSizePixel = 0
 		if part.Round then
@@ -633,7 +643,7 @@ function IconKit.draw(parent: GuiObject, key: string, size: number, color: Color
 			corner.Parent = shape
 		end
 		if part.Stroke then
-			table.insert(strokes, addStroke(shape, color, part.Stroke))
+			table.insert(strokes, addStroke(shape, partColor, part.Stroke))
 		end
 		shape.Parent = root
 		table.insert(parts, shape)
@@ -652,6 +662,384 @@ function IconKit.setColor(handle: IconHandle, color: Color3)
 end
 
 IconKit.Icons.seeds = IconKit.Icons.sprout
+
+-- Item pictograms -------------------------------------------------------------
+-- Every carried item draws a tailored procedural icon inside its satchel,
+-- shop, selling, build and journal bubble instead of a single-letter glyph.
+IconKit.Icons.crop_turnip = {
+	Parts = {
+		{ X = 0.5, Y = 0.7, W = 0.46, H = 0.44, Round = 0.45 },
+		{ X = 0.34, Y = 0.31, W = 0.14, H = 0.32, Round = 0.5, Rotation = -32, Shade = -0.25 },
+		{ X = 0.54, Y = 0.24, W = 0.14, H = 0.36, Round = 0.5, Rotation = 6, Shade = -0.15 },
+		{ X = 0.72, Y = 0.34, W = 0.14, H = 0.28, Round = 0.5, Rotation = 38, Shade = -0.25 },
+		{ X = 0.5, Y = 0.92, W = 0.1, H = 0.14, Round = 0.5, Shade = -0.3 },
+		{ X = 0.4, Y = 0.63, W = 0.12, H = 0.08, Round = 0.5, Shade = 0.3 },
+	},
+}
+IconKit.Icons.crop_mint = {
+	Parts = {
+		{ X = 0.5, Y = 0.58, W = 0.08, H = 0.7, Round = 0.5, Shade = -0.2 },
+		{ X = 0.3, Y = 0.36, W = 0.36, H = 0.2, Round = 0.5, Rotation = -32 },
+		{ X = 0.7, Y = 0.3, W = 0.36, H = 0.2, Round = 0.5, Rotation = -32, Shade = 0.18 },
+		{ X = 0.3, Y = 0.62, W = 0.34, H = 0.18, Round = 0.5, Rotation = 30, Shade = -0.15 },
+		{ X = 0.7, Y = 0.58, W = 0.34, H = 0.18, Round = 0.5, Rotation = -30, Shade = 0.12 },
+		{ X = 0.5, Y = 0.19, W = 0.16, H = 0.26, Round = 0.5, Rotation = 4 },
+	},
+}
+IconKit.Icons.crop_lavender = {
+	Parts = {
+		{ X = 0.52, Y = 0.64, W = 0.07, H = 0.56, Round = 0.5, Rotation = 8, Shade = -0.25 },
+		{ X = 0.4, Y = 0.35, W = 0.16, H = 0.2, Round = 0.5, Rotation = -22 },
+		{ X = 0.58, Y = 0.27, W = 0.16, H = 0.2, Round = 0.5, Rotation = 10, Shade = 0.15 },
+		{ X = 0.64, Y = 0.44, W = 0.16, H = 0.2, Round = 0.5, Rotation = 28, Shade = -0.12 },
+		{ X = 0.4, Y = 0.54, W = 0.14, H = 0.18, Round = 0.5, Rotation = -35, Shade = -0.08 },
+		{ X = 0.6, Y = 0.86, W = 0.2, H = 0.08, Round = 0.5, Rotation = -22, Shade = -0.3 },
+	},
+}
+IconKit.Icons.crop_tea = {
+	Parts = {
+		{ X = 0.5, Y = 0.52, W = 0.12, H = 0.56, Round = 0.5, Rotation = -8, Shade = -0.25 },
+		{ X = 0.31, Y = 0.38, W = 0.4, H = 0.24, Round = 0.5, Rotation = -30 },
+		{ X = 0.69, Y = 0.34, W = 0.4, H = 0.24, Round = 0.5, Rotation = 26, Shade = 0.18 },
+		{ X = 0.33, Y = 0.68, W = 0.38, H = 0.22, Round = 0.5, Rotation = 32, Shade = 0.1 },
+		{ X = 0.68, Y = 0.65, W = 0.36, H = 0.2, Round = 0.5, Rotation = -30, Shade = -0.15 },
+		{ X = 0.5, Y = 0.86, W = 0.08, H = 0.2, Round = 0.5, Rotation = 28, Shade = -0.25 },
+	},
+}
+IconKit.Icons.crop_moon_orchid = {
+	Parts = {
+		{ X = 0.5, Y = 0.2, W = 0.22, H = 0.34, Round = 0.5 },
+		{ X = 0.24, Y = 0.4, W = 0.3, H = 0.2, Round = 0.5, Rotation = -38, Shade = 0.14 },
+		{ X = 0.76, Y = 0.4, W = 0.3, H = 0.2, Round = 0.5, Rotation = 38, Shade = 0.14 },
+		{ X = 0.3, Y = 0.7, W = 0.32, H = 0.2, Round = 0.5, Rotation = 32, Shade = -0.12 },
+		{ X = 0.7, Y = 0.7, W = 0.32, H = 0.2, Round = 0.5, Rotation = -32, Shade = -0.12 },
+		{ X = 0.5, Y = 0.52, W = 0.18, H = 0.18, Round = 0.5, Shade = 0.35 },
+		{ X = 0.53, Y = 0.86, W = 0.07, H = 0.24, Round = 0.5, Rotation = 24, Shade = -0.3 },
+	},
+}
+-- Tools
+IconKit.Icons.tool_wateringcan = {
+	Parts = {
+		{ X = 0.42, Y = 0.62, W = 0.44, H = 0.36, Round = 0.22 },
+		{ X = 0.68, Y = 0.52, W = 0.16, H = 0.46, Round = 0.5, Rotation = 36, Shade = 0.18 },
+		{ X = 0.42, Y = 0.34, W = 0.34, H = 0.3, Round = 0.5, Stroke = 2, Shade = 0.1 },
+		{ X = 0.42, Y = 0.73, W = 0.34, H = 0.06, Round = 0.5, Shade = -0.2 },
+	},
+}
+IconKit.Icons.tool_fishingrod = {
+	Parts = {
+		{ X = 0.42, Y = 0.52, W = 0.08, H = 0.84, Round = 0.5, Rotation = 24 },
+		{ X = 0.36, Y = 0.76, W = 0.2, H = 0.2, Round = 0.5, Shade = -0.2 },
+		{ X = 0.72, Y = 0.56, W = 0.035, H = 0.52, Shade = -0.2 },
+		{ X = 0.72, Y = 0.86, W = 0.14, H = 0.14, Round = 0.5, Stroke = 2, Shade = 0.22 },
+	},
+}
+IconKit.Icons.tool_basket = {
+	Parts = {
+		{ X = 0.5, Y = 0.62, W = 0.58, H = 0.38, Round = 0.2 },
+		{ X = 0.5, Y = 0.38, W = 0.44, H = 0.4, Round = 0.5, Stroke = 2, Shade = -0.15 },
+		{ X = 0.5, Y = 0.61, W = 0.56, H = 0.08, Round = 0.5, Shade = -0.22 },
+		{ X = 0.5, Y = 0.76, W = 0.56, H = 0.07, Round = 0.5, Shade = -0.22 },
+		{ X = 0.5, Y = 0.57, W = 0.08, H = 0.36, Round = 0.3, Shade = -0.18 },
+	},
+}
+IconKit.Icons.tool_axe = {
+	Parts = {
+		{ X = 0.38, Y = 0.56, W = 0.1, H = 0.76, Round = 0.45, Rotation = 26 },
+		{ X = 0.34, Y = 0.82, W = 0.18, H = 0.14, Round = 0.5, Rotation = 26, Shade = -0.25 },
+		{ X = 0.62, Y = 0.33, W = 0.34, H = 0.28, Round = 0.15, Rotation = -20, Shade = -0.12 },
+		{ X = 0.76, Y = 0.25, W = 0.14, H = 0.34, Round = 0.35, Rotation = -20, Shade = 0.28 },
+		{ X = 0.51, Y = 0.38, W = 0.14, H = 0.18, Round = 0.2, Rotation = -20, Shade = -0.25 },
+	},
+}
+-- Materials
+IconKit.Icons.mat_wood = {
+	Parts = {
+		{ X = 0.44, Y = 0.34, W = 0.62, H = 0.22, Round = 0.5, Shade = 0.1 },
+		{ X = 0.56, Y = 0.58, W = 0.62, H = 0.22, Round = 0.5, Shade = -0.1 },
+		{ X = 0.46, Y = 0.82, W = 0.62, H = 0.22, Round = 0.5, Shade = 0.05 },
+		{ X = 0.19, Y = 0.34, W = 0.14, H = 0.12, Round = 0.5, Shade = -0.3 },
+		{ X = 0.31, Y = 0.58, W = 0.14, H = 0.12, Round = 0.5, Shade = 0.3 },
+		{ X = 0.21, Y = 0.82, W = 0.14, H = 0.12, Round = 0.5, Shade = -0.3 },
+	},
+}
+IconKit.Icons.mat_hardwood = {
+	Parts = {
+		{ X = 0.5, Y = 0.5, W = 0.72, H = 0.44, Round = 0.12, Rotation = -16 },
+		{ X = 0.47, Y = 0.47, W = 0.58, H = 0.06, Round = 0.5, Rotation = -16, Shade = 0.28 },
+		{ X = 0.53, Y = 0.55, W = 0.5, H = 0.05, Round = 0.5, Rotation = -16, Shade = -0.22 },
+		{ X = 0.58, Y = 0.34, W = 0.08, H = 0.08, Round = 0.5, Rotation = -16, Shade = -0.3 },
+		{ X = 0.38, Y = 0.68, W = 0.08, H = 0.08, Round = 0.5, Rotation = -16, Shade = -0.3 },
+	},
+}
+IconKit.Icons.mat_fiber = {
+	Parts = {
+		{ X = 0.36, Y = 0.52, W = 0.11, H = 0.74, Round = 0.5, Rotation = -12, Shade = -0.12 },
+		{ X = 0.5, Y = 0.48, W = 0.11, H = 0.8, Round = 0.5, Shade = 0.18 },
+		{ X = 0.65, Y = 0.52, W = 0.11, H = 0.74, Round = 0.5, Rotation = 14, Shade = -0.1 },
+		{ X = 0.5, Y = 0.62, W = 0.48, H = 0.12, Round = 0.5, Shade = -0.32 },
+		{ X = 0.5, Y = 0.2, W = 0.16, H = 0.18, Round = 0.5, Shade = 0.25 },
+	},
+}
+IconKit.Icons.mat_resin = {
+	Parts = {
+		{ X = 0.5, Y = 0.6, W = 0.48, H = 0.48, Round = 0.5 },
+		{ X = 0.5, Y = 0.31, W = 0.26, H = 0.3, Round = 0.5, Shade = 0.08 },
+		{ X = 0.39, Y = 0.55, W = 0.12, H = 0.18, Round = 0.5, Rotation = 24, Shade = 0.45 },
+	},
+}
+IconKit.Icons.mat_stone = {
+	Parts = {
+		{ X = 0.42, Y = 0.6, W = 0.54, H = 0.44, Round = 0.5 },
+		{ X = 0.68, Y = 0.38, W = 0.32, H = 0.28, Round = 0.5, Shade = 0.18 },
+		{ X = 0.32, Y = 0.74, W = 0.3, H = 0.22, Round = 0.5, Shade = -0.18 },
+	},
+}
+-- Forage & rare finds
+IconKit.Icons.forage_pine_cone = {
+	Parts = {
+		{ X = 0.5, Y = 0.54, W = 0.44, H = 0.68, Round = 0.5 },
+		{ X = 0.5, Y = 0.26, W = 0.2, H = 0.26, Round = 0.5, Shade = -0.25 },
+		{ X = 0.4, Y = 0.42, W = 0.15, H = 0.1, Round = 0.5, Shade = 0.25 },
+		{ X = 0.62, Y = 0.44, W = 0.15, H = 0.1, Round = 0.5, Shade = 0.25 },
+		{ X = 0.4, Y = 0.6, W = 0.15, H = 0.1, Round = 0.5, Shade = 0.2 },
+		{ X = 0.62, Y = 0.62, W = 0.15, H = 0.1, Round = 0.5, Shade = 0.2 },
+		{ X = 0.5, Y = 0.76, W = 0.15, H = 0.1, Round = 0.5, Shade = 0.18 },
+	},
+}
+IconKit.Icons.forage_chanterelle = {
+	Parts = {
+		{ X = 0.5, Y = 0.4, W = 0.64, H = 0.34, Round = 0.45 },
+		{ X = 0.5, Y = 0.72, W = 0.22, H = 0.4, Round = 0.3, Shade = 0.18 },
+		{ X = 0.5, Y = 0.24, W = 0.42, H = 0.16, Round = 0.5, Shade = 0.2 },
+		{ X = 0.34, Y = 0.39, W = 0.1, H = 0.08, Round = 0.5, Shade = -0.25 },
+		{ X = 0.65, Y = 0.37, W = 0.08, H = 0.08, Round = 0.5, Shade = -0.25 },
+	},
+}
+IconKit.Icons.forage_ginseng = {
+	Parts = {
+		{ X = 0.5, Y = 0.62, W = 0.26, H = 0.48, Round = 0.4 },
+		{ X = 0.32, Y = 0.78, W = 0.14, H = 0.3, Round = 0.5, Rotation = 38, Shade = -0.12 },
+		{ X = 0.68, Y = 0.78, W = 0.14, H = 0.3, Round = 0.5, Rotation = -38, Shade = -0.12 },
+		{ X = 0.38, Y = 0.3, W = 0.32, H = 0.18, Round = 0.5, Rotation = -30, Shade = -0.2 },
+		{ X = 0.62, Y = 0.28, W = 0.32, H = 0.18, Round = 0.5, Rotation = 30, Shade = -0.12 },
+		{ X = 0.5, Y = 0.34, W = 0.08, H = 0.24, Round = 0.5, Shade = -0.28 },
+	},
+}
+IconKit.Icons.forage_driftwood = {
+	Parts = {
+		{ X = 0.46, Y = 0.52, W = 0.76, H = 0.2, Round = 0.5, Rotation = -18 },
+		{ X = 0.24, Y = 0.64, W = 0.3, H = 0.16, Round = 0.5, Rotation = 18, Shade = -0.16 },
+		{ X = 0.7, Y = 0.42, W = 0.28, H = 0.16, Round = 0.5, Rotation = -42, Shade = 0.18 },
+		{ X = 0.56, Y = 0.58, W = 0.14, H = 0.22, Round = 0.5, Rotation = 34, Shade = -0.22 },
+	},
+}
+IconKit.Icons.forage_sea_glass = {
+	Parts = {
+		{ X = 0.5, Y = 0.52, W = 0.46, H = 0.56, Round = 0.18, Rotation = 32 },
+		{ X = 0.44, Y = 0.44, W = 0.18, H = 0.3, Round = 0.2, Rotation = 32, Shade = 0.4 },
+		{ X = 0.58, Y = 0.66, W = 0.14, H = 0.2, Round = 0.2, Rotation = 32, Shade = -0.18 },
+	},
+}
+IconKit.Icons.forage_moon_shell = {
+	Parts = {
+		{ X = 0.48, Y = 0.55, W = 0.64, H = 0.64, Round = 0.5 },
+		{ X = 0.56, Y = 0.46, W = 0.34, H = 0.34, Round = 0.5, Stroke = 2, Shade = 0.2 },
+		{ X = 0.58, Y = 0.48, W = 0.12, H = 0.12, Round = 0.5, Shade = -0.22 },
+		{ X = 0.24, Y = 0.72, W = 0.26, H = 0.18, Round = 0.5, Rotation = -28, Shade = -0.12 },
+	},
+}
+IconKit.Icons.rare_heartwood_bloom = {
+	Parts = {
+		{ X = 0.5, Y = 0.22, W = 0.22, H = 0.32, Round = 0.5 },
+		{ X = 0.26, Y = 0.42, W = 0.3, H = 0.2, Round = 0.5, Rotation = -38, Shade = 0.18 },
+		{ X = 0.74, Y = 0.42, W = 0.3, H = 0.2, Round = 0.5, Rotation = 38, Shade = 0.18 },
+		{ X = 0.3, Y = 0.7, W = 0.32, H = 0.2, Round = 0.5, Rotation = 30, Shade = -0.1 },
+		{ X = 0.7, Y = 0.7, W = 0.32, H = 0.2, Round = 0.5, Rotation = -30, Shade = -0.1 },
+		{ X = 0.5, Y = 0.52, W = 0.24, H = 0.24, Round = 0.5, Shade = 0.45 },
+		{ X = 0.5, Y = 0.9, W = 0.08, H = 0.2, Round = 0.5, Shade = -0.28 },
+	},
+}
+IconKit.Icons.rare_quartz_crystal = {
+	Parts = {
+		{ X = 0.5, Y = 0.42, W = 0.26, H = 0.6, Round = 0.14 },
+		{ X = 0.29, Y = 0.6, W = 0.2, H = 0.46, Round = 0.14, Rotation = -20, Shade = 0.18 },
+		{ X = 0.71, Y = 0.62, W = 0.2, H = 0.42, Round = 0.14, Rotation = 20, Shade = -0.16 },
+		{ X = 0.45, Y = 0.33, W = 0.06, H = 0.36, Round = 0.2, Shade = 0.4 },
+	},
+}
+IconKit.Icons.rare_amber_pearl = {
+	Parts = {
+		{ X = 0.5, Y = 0.52, W = 0.56, H = 0.56, Round = 0.5 },
+		{ X = 0.5, Y = 0.52, W = 0.68, H = 0.68, Round = 0.5, Stroke = 1.8, Shade = 0.25 },
+		{ X = 0.38, Y = 0.38, W = 0.16, H = 0.12, Round = 0.5, Rotation = -28, Shade = 0.55 },
+		{ X = 0.5, Y = 0.86, W = 0.44, H = 0.1, Round = 0.5, Shade = -0.25 },
+	},
+}
+IconKit.Icons.fish = {
+	Parts = {
+		{ X = 0.44, Y = 0.52, W = 0.56, H = 0.4, Round = 0.5 },
+		{ X = 0.79, Y = 0.36, W = 0.22, H = 0.16, Round = 0.5, Rotation = 34, Shade = -0.15 },
+		{ X = 0.79, Y = 0.66, W = 0.22, H = 0.16, Round = 0.5, Rotation = -34, Shade = -0.15 },
+		{ X = 0.48, Y = 0.31, W = 0.2, H = 0.18, Round = 0.5, Rotation = -22, Shade = -0.2 },
+		{ X = 0.25, Y = 0.46, W = 0.08, H = 0.08, Round = 0.5, Shade = 0.5 },
+		{ X = 0.42, Y = 0.62, W = 0.28, H = 0.06, Round = 0.5, Shade = 0.25 },
+	},
+}
+-- Furniture
+IconKit.Icons.furn_campfire = {
+	Parts = {
+		{ X = 0.3, Y = 0.82, W = 0.58, H = 0.16, Round = 0.5, Rotation = 16, Shade = -0.25 },
+		{ X = 0.7, Y = 0.82, W = 0.58, H = 0.16, Round = 0.5, Rotation = -16, Shade = -0.25 },
+		{ X = 0.5, Y = 0.56, W = 0.34, H = 0.44, Round = 0.5 },
+		{ X = 0.5, Y = 0.32, W = 0.22, H = 0.34, Round = 0.5 },
+		{ X = 0.5, Y = 0.62, W = 0.16, H = 0.24, Round = 0.5, Shade = 0.45 },
+	},
+}
+IconKit.Icons.furn_lantern = {
+	Parts = {
+		{ X = 0.5, Y = 0.54, W = 0.52, H = 0.52, Round = 0.42 },
+		{ X = 0.5, Y = 0.54, W = 0.26, H = 0.28, Round = 0.5, Shade = 0.5 },
+		{ X = 0.5, Y = 0.22, W = 0.34, H = 0.1, Round = 0.3, Shade = -0.25 },
+		{ X = 0.5, Y = 0.86, W = 0.3, H = 0.1, Round = 0.3, Shade = -0.25 },
+		{ X = 0.5, Y = 0.9, W = 0.06, H = 0.16, Round = 0.5, Shade = -0.2 },
+	},
+}
+IconKit.Icons.furn_chair = {
+	Parts = {
+		{ X = 0.34, Y = 0.38, W = 0.18, H = 0.68, Round = 0.25 },
+		{ X = 0.62, Y = 0.32, W = 0.12, H = 0.44, Round = 0.25, Shade = -0.12 },
+		{ X = 0.52, Y = 0.66, W = 0.52, H = 0.18, Round = 0.2, Shade = 0.12 },
+		{ X = 0.32, Y = 0.86, W = 0.12, H = 0.2, Round = 0.3, Shade = -0.25 },
+		{ X = 0.74, Y = 0.86, W = 0.12, H = 0.2, Round = 0.3, Shade = -0.25 },
+	},
+}
+IconKit.Icons.furn_tea_table = {
+	Parts = {
+		{ X = 0.5, Y = 0.42, W = 0.72, H = 0.18, Round = 0.3 },
+		{ X = 0.3, Y = 0.7, W = 0.12, H = 0.44, Round = 0.3, Shade = -0.2 },
+		{ X = 0.7, Y = 0.7, W = 0.12, H = 0.44, Round = 0.3, Shade = -0.2 },
+		{ X = 0.5, Y = 0.62, W = 0.5, H = 0.08, Round = 0.5, Shade = -0.15 },
+		{ X = 0.5, Y = 0.29, W = 0.18, H = 0.12, Round = 0.4, Shade = 0.3 },
+	},
+}
+IconKit.Icons.furn_rug = {
+	Parts = {
+		{ X = 0.5, Y = 0.5, W = 0.8, H = 0.56, Round = 0.14, Rotation = -6 },
+		{ X = 0.5, Y = 0.5, W = 0.64, H = 0.4, Round = 0.1, Stroke = 1.6, Rotation = -6, Shade = 0.15 },
+		{ X = 0.3, Y = 0.5, W = 0.06, H = 0.46, Round = 0.5, Rotation = -6, Shade = -0.2 },
+		{ X = 0.7, Y = 0.5, W = 0.06, H = 0.46, Round = 0.5, Rotation = -6, Shade = -0.2 },
+	},
+}
+IconKit.Icons.furn_herb_rack = {
+	Parts = {
+		{ X = 0.5, Y = 0.26, W = 0.76, H = 0.12, Round = 0.3 },
+		{ X = 0.18, Y = 0.56, W = 0.1, H = 0.62, Round = 0.3, Shade = -0.2 },
+		{ X = 0.82, Y = 0.56, W = 0.1, H = 0.62, Round = 0.3, Shade = -0.2 },
+		{ X = 0.38, Y = 0.54, W = 0.16, H = 0.36, Round = 0.45, Shade = -0.12 },
+		{ X = 0.62, Y = 0.56, W = 0.16, H = 0.34, Round = 0.45, Shade = 0.18 },
+	},
+}
+IconKit.Icons.furn_wind_chime = {
+	Parts = {
+		{ X = 0.5, Y = 0.2, W = 0.46, H = 0.16, Round = 0.5 },
+		{ X = 0.34, Y = 0.5, W = 0.1, H = 0.5, Round = 0.4, Shade = 0.15 },
+		{ X = 0.5, Y = 0.58, W = 0.1, H = 0.62, Round = 0.4, Shade = -0.12 },
+		{ X = 0.66, Y = 0.46, W = 0.1, H = 0.42, Round = 0.4, Shade = 0.2 },
+		{ X = 0.5, Y = 0.86, W = 0.28, H = 0.08, Round = 0.5, Shade = -0.2 },
+	},
+}
+IconKit.Icons.furn_koi_pond = {
+	Parts = {
+		{ X = 0.5, Y = 0.56, W = 0.8, H = 0.52, Round = 0.5 },
+		{ X = 0.5, Y = 0.56, W = 0.64, H = 0.36, Round = 0.5, Stroke = 1.8, Shade = 0.25 },
+		{ X = 0.4, Y = 0.56, W = 0.24, H = 0.14, Round = 0.5, Rotation = -16, Shade = 0.35 },
+		{ X = 0.68, Y = 0.66, W = 0.1, H = 0.12, Round = 0.5, Shade = -0.2 },
+		{ X = 0.72, Y = 0.42, W = 0.1, H = 0.1, Round = 0.5, Shade = 0.2 },
+	},
+}
+IconKit.Icons.furn_bed = {
+	Parts = {
+		{ X = 0.5, Y = 0.7, W = 0.78, H = 0.3, Round = 0.2 },
+		{ X = 0.24, Y = 0.42, W = 0.16, H = 0.54, Round = 0.3 },
+		{ X = 0.34, Y = 0.6, W = 0.28, H = 0.16, Round = 0.45, Shade = 0.35 },
+		{ X = 0.48, Y = 0.62, W = 0.44, H = 0.26, Round = 0.22, Shade = 0.12 },
+		{ X = 0.84, Y = 0.79, W = 0.1, H = 0.2, Round = 0.3, Shade = -0.25 },
+		{ X = 0.2, Y = 0.84, W = 0.1, H = 0.12, Round = 0.3, Shade = -0.25 },
+	},
+}
+IconKit.Icons.furn_cupboard = {
+	Parts = {
+		{ X = 0.5, Y = 0.52, W = 0.6, H = 0.72, Round = 0.12 },
+		{ X = 0.5, Y = 0.52, W = 0.34, H = 0.52, Round = 0.06, Stroke = 1.6, Shade = 0.22 },
+		{ X = 0.5, Y = 0.5, W = 0.05, H = 0.56, Round = 0.5, Shade = -0.28 },
+		{ X = 0.43, Y = 0.52, W = 0.07, H = 0.07, Round = 0.5, Shade = 0.35 },
+		{ X = 0.57, Y = 0.52, W = 0.07, H = 0.07, Round = 0.5, Shade = 0.35 },
+		{ X = 0.5, Y = 0.91, W = 0.68, H = 0.08, Round = 0.3, Shade = -0.25 },
+	},
+}
+IconKit.Icons.furn_painting = {
+	Parts = {
+		{ X = 0.5, Y = 0.5, W = 0.72, H = 0.68, Round = 0.1 },
+		{ X = 0.5, Y = 0.5, W = 0.54, H = 0.5, Round = 0.06, Shade = 0.45 },
+		{ X = 0.38, Y = 0.62, W = 0.32, H = 0.3, Round = 0.08, Rotation = 45, Shade = -0.25 },
+		{ X = 0.62, Y = 0.66, W = 0.26, H = 0.24, Round = 0.08, Rotation = 45, Shade = 0.25 },
+		{ X = 0.66, Y = 0.36, W = 0.1, H = 0.1, Round = 0.5, Shade = 0.15 },
+	},
+}
+IconKit.Icons.furn_dining_table = {
+	Parts = {
+		{ X = 0.5, Y = 0.4, W = 0.82, H = 0.2, Round = 0.25 },
+		{ X = 0.24, Y = 0.68, W = 0.12, H = 0.48, Round = 0.3, Shade = -0.2 },
+		{ X = 0.76, Y = 0.68, W = 0.12, H = 0.48, Round = 0.3, Shade = -0.2 },
+		{ X = 0.5, Y = 0.58, W = 0.66, H = 0.08, Round = 0.5, Shade = -0.15 },
+		{ X = 0.5, Y = 0.28, W = 0.2, H = 0.12, Round = 0.4, Shade = 0.3 },
+	},
+}
+
+IconKit.SatchelLabels = {}
+IconKit.ItemCategoryIcons = {
+	Seed = "crop_turnip",
+	Crop = "crop_turnip",
+	Tool = "tool_basket",
+	Material = "mat_wood",
+	Forage = "forage_pine_cone",
+	Fish = "fish",
+	RareFind = "rare_heartwood_bloom",
+	Furniture = "furn_chair",
+}
+
+function IconKit.resolveItemKey(item: any): string
+	if typeof(item) ~= "table" then
+		return "sprout"
+	end
+	local id = if typeof(item.Id) == "string" then item.Id else ""
+	local category = if typeof(item.Category) == "string" then item.Category else ""
+	if category == "Seed" or category == "Crop" then
+		local base = string.gsub(id, "^seed_", "")
+		base = string.gsub(base, "^crop_", "")
+		base = string.gsub(base, "_mutated$", "")
+		local key = `crop_{base}`
+		if IconKit.Icons[key] then
+			return key
+		end
+	elseif category == "Tool" then
+		local kind = item.ToolKind
+		if kind == "WateringCan" then
+			return "tool_wateringcan"
+		elseif kind == "FishingRod" then
+			return "tool_fishingrod"
+		elseif kind == "ForageBasket" then
+			return "tool_basket"
+		elseif kind == "Axe" then
+			return "tool_axe"
+		end
+	end
+	if IconKit.Icons[id] then
+		return id
+	end
+	return IconKit.ItemCategoryIcons[category] or "sprout"
+end
 
 local function makeLabel(parent: Instance, properties: { [string]: any }): TextLabel
 	local label = Instance.new("TextLabel")
@@ -779,7 +1167,7 @@ local function boundedTextWidth(text: string, font: Enum.Font, textSize: number,
 	if text == "" then
 		return 0
 	end
-	local natural = TextService:GetTextSize(text, font, textSize, Vector2.new(100000, 1000)).X
+	local natural = TextService:GetTextSize(text, textSize, font, Vector2.new(100000, 1000)).X
 	return math.clamp(math.min(natural, maxWidth), 1, maxWidth)
 end
 
@@ -1249,7 +1637,6 @@ end
 
 local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: number, position: UDim2): Frame
 	local isSeed = item.Category == "Seed"
-	local isCrop = item.Category == "Crop"
 	local isSquare = isSeed or item.Category == "Furniture"
 
 	local bubble = Instance.new("Frame")
@@ -1286,16 +1673,13 @@ local function makeIconBubble(parent: Instance, item: Types.ItemDef, size: numbe
 		aura.Parent = bubble
 	end
 
-	local glyph = makeLabel(bubble, {
-		Size = UDim2.fromScale(1, 1),
-		Text = item.Icon,
-		TextColor3 = item.AccentColor:Lerp(Palette.CHARCOAL, 0.2),
-		TextSize = math.floor(size * (if isCrop then 0.5 else 0.46)),
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center,
-	})
-	glyph.Name = "Glyph"
+	local icon = IconKit.draw(
+		bubble,
+		IconKit.resolveItemKey(item),
+		math.floor(size * 0.64),
+		item.AccentColor:Lerp(Palette.CHARCOAL, 0.3)
+	)
+	icon.Root.Position = UDim2.fromScale(0.5, 0.5)
 	return bubble
 end
 
@@ -1325,10 +1709,14 @@ local function refreshSatchelFilterStyles()
 	for name, button in satchelFilterButtons do
 		local active = name == satchelFilter
 		button.BackgroundColor3 = if active then Palette.SAGE else Palette.SAND
-		button.TextColor3 = if active then Palette.CREAM else Palette.MUTED
+		local tint = if active then Palette.CREAM else Palette.MUTED
+		local label = IconKit.SatchelLabels[name]
+		if label then
+			label.TextColor3 = tint
+		end
 		local icon = IconKit.SatchelHandles[name]
 		if icon then
-			IconKit.setColor(icon, if active then Palette.CREAM else Palette.MUTED)
+			IconKit.setColor(icon, tint)
 		end
 	end
 end
@@ -3513,30 +3901,40 @@ local function buildHotbar(screenGui: ScreenGui): (Frame, ScrollingFrame, TextLa
 	filterLayout.Parent = filterRow
 
 	local filterDefs: { { Id: SatchelFilter, Label: string, Width: number, Icon: string } } = {
-		{ Id = "All", Label = "ALL", Width = 50, Icon = "all" },
-		{ Id = "Seeds", Label = "SEEDS", Width = 55, Icon = "seeds" },
-		{ Id = "Crops", Label = "CROPS", Width = 55, Icon = "crops" },
-		{ Id = "Materials", Label = "MATS", Width = 55, Icon = "materials" },
-		{ Id = "Finds", Label = "FINDS", Width = 55, Icon = "finds" },
-		{ Id = "Tools", Label = "TOOLS", Width = 55, Icon = "tools" },
+		{ Id = "All", Label = "ALL", Width = 54, Icon = "all" },
+		{ Id = "Seeds", Label = "SEEDS", Width = 59, Icon = "seeds" },
+		{ Id = "Crops", Label = "CROPS", Width = 59, Icon = "crops" },
+		{ Id = "Materials", Label = "MATS", Width = 59, Icon = "materials" },
+		{ Id = "Finds", Label = "FINDS", Width = 59, Icon = "finds" },
+		{ Id = "Tools", Label = "TOOLS", Width = 59, Icon = "tools" },
 	}
 	for _, filter in filterDefs do
 		local captured: SatchelFilter = filter.Id
 		local button = makeButton(filterRow, {
 			Name = filter.Id,
-			Size = UDim2.fromOffset(filter.Width, 22),
+			Size = UDim2.fromOffset(filter.Width, 24),
 			BackgroundColor3 = Palette.SAND,
+			Text = "",
+			AutoButtonColor = false,
+		})
+		addCorner(button, 9)
+		local icon = IconKit.draw(button, filter.Icon, 13, Palette.MUTED)
+		icon.Root.AnchorPoint = Vector2.new(0, 0.5)
+		icon.Root.Position = UDim2.new(0, 7, 0.5, 0)
+		IconKit.SatchelHandles[captured] = icon
+		local label = makeLabel(button, {
+			Name = "Label",
+			Size = UDim2.new(1, -26, 1, 0),
+			Position = UDim2.fromOffset(24, 0),
+			BackgroundTransparency = 1,
 			Text = filter.Label,
 			TextColor3 = Palette.MUTED,
 			TextSize = 9,
+			Font = Enum.Font.GothamBold,
 			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
 		})
-		addCorner(button, 8)
-		addPadding(button, 18, 0, 4, 0)
-		local icon = IconKit.draw(button, filter.Icon, 12, Palette.MUTED)
-		icon.Root.AnchorPoint = Vector2.new(0, 0.5)
-		icon.Root.Position = UDim2.new(0, 4, 0.5, 0)
-		IconKit.SatchelHandles[captured] = icon
+		IconKit.SatchelLabels[captured] = label
 		satchelFilterButtons[captured] = button
 		button.Activated:Connect(function()
 			satchelFilter = captured

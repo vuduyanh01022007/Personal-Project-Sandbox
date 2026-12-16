@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="320" viewBox="0 0 1024 320" role="img" aria-label="Cove Bike signboard">
+<g transform="translate(18 32)"><g>
+    <rect x="0" y="0" width="988" height="256" rx="28" fill="#453224" opacity="0.35" transform="translate(0 12)"/>
+    <rect x="0" y="0" width="988" height="256" rx="28" fill="#654C36"/>
+    <rect x="14" y="14" width="960" height="228" rx="20" fill="#F7F1E4"/>
+    <rect x="14" y="14" width="960" height="14" rx="7" fill="#346E6C"/>
+    <rect x="14" y="228" width="960" height="14" rx="7" fill="#346E6C" opacity="0.9"/>
+    <circle cx="86" cy="128" r="48" fill="#346E6C" opacity="0.18"/>
+    <g transform="translate(42 94)" fill="none" stroke="#346E6C" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="18" cy="50" r="25"/>
+    <circle cx="72" cy="50" r="25"/>
+    <path d="M 18 50 L 40 20 L 64 20 L 50 50 Z M 40 20 L 44 50 L 66 50 M 60 12 L 70 12"/>
+    <circle cx="45" cy="50" r="6" fill="#346E6C" stroke="none"/>
+  </g>
+    <text x="550" y="116" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="59" letter-spacing="3" fill="#3A3832">COVE BIKE</text>
+    <text x="550" y="166" text-anchor="middle" font-family="'Trebuchet MS', 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="27" letter-spacing="4" fill="#346E6C">RIDE THE TRAILS</text>
+    <path d="M 916 102 L 948 128 L 916 154" fill="none" stroke="#654C36" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g></g>
+</svg>
