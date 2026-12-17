@@ -443,7 +443,7 @@ local function buildWater(parent: Folder)
 		waterFolder,
 		"SeaHorizon",
 		Vector3.new(3200, 0.2, 1400),
-		CFrame.new(0, baseY + 0.2, -1361),
+		CFrame.new(0, baseY + 0.35, -1361),
 		horizonColor,
 		Enum.Material.SmoothPlastic,
 		{ Transparency = 0.32, CanQuery = false, CastShadow = false }
@@ -453,7 +453,7 @@ local function buildWater(parent: Folder)
 			waterFolder,
 			"SeaHorizonSide",
 			Vector3.new(1000, 0.2, 498),
-			CFrame.new(side * 1100, baseY + 0.2, -412),
+			CFrame.new(side * 1100, baseY + 0.35, -412),
 			horizonColor,
 			Enum.Material.SmoothPlastic,
 			{ Transparency = 0.32, CanQuery = false, CastShadow = false }
@@ -473,7 +473,7 @@ local function buildSeabed(parent: Folder)
 	-- the darker trench shelf starts at z = -520 and continues under the horizon.
 	addPart(seabed, "DeepShelf", Vector3.new(1420, 0.12, 112), CFrame.new(0, baseY + 0.07, -484), Color3.fromRGB(22, 58, 82), Enum.Material.SmoothPlastic, {})
 	addPart(seabed, "TrenchShelf", Vector3.new(1420, 0.12, 190), CFrame.new(0, baseY + 0.03, -625), Color3.fromRGB(14, 38, 58), Enum.Material.SmoothPlastic, {})
-	addPart(seabed, "HorizonSeabed", Vector3.new(3200, 0.1, 1500), CFrame.new(0, baseY + 0.015, -1340), Color3.fromRGB(16, 44, 68), Enum.Material.SmoothPlastic, {})
+	addPart(seabed, "HorizonSeabed", Vector3.new(3200, 0.1, 2000), CFrame.new(0, baseY + 0.015, -1090), Color3.fromRGB(16, 44, 68), Enum.Material.SmoothPlastic, {})
 	for _, island in OceanConfig.Islands do
 		addPart(
 			seabed,
@@ -603,7 +603,7 @@ local function buildBeachDressing(parent: Folder)
 		addPart(parent, "UmbrellaPole", Vector3.new(0.18, 6, 0.18), base * CFrame.new(2.1, 3, 0), WOOD_DARK, Enum.Material.Wood, {})
 		local canopy = base * CFrame.new(2.1, 5.9, 0) * CFrame.Angles(0, 0, math.rad(90))
 		addPart(parent, "UmbrellaCanopy", Vector3.new(0.16, 6.4, 6.4), canopy, Color3.fromRGB(238, 228, 205), Enum.Material.Fabric, { Shape = Enum.PartType.Cylinder })
-		addPart(parent, "UmbrellaCap", Vector3.new(0.16, 3.2, 3.2), canopy * CFrame.new(0.3, 0, 0), Color3.fromRGB(226, 208, 172), Enum.Material.Fabric, { Shape = Enum.PartType.Cylinder })
+		addPart(parent, "UmbrellaCap", Vector3.new(0.16, 3.2, 3.2), canopy * CFrame.new(0.14, 0, 0), Color3.fromRGB(226, 208, 172), Enum.Material.Fabric, { Shape = Enum.PartType.Cylinder })
 	end
 	beachMat(-132, -150, 12)
 	beachMat(128, -150, -18)
@@ -683,15 +683,15 @@ end
 local function buildShoreline(parent: Folder)
 	addPart(parent, "Beach", Vector3.new(380, 0.6, 68), CFrame.new(40, baseY + 0.3, -129), SAND, Enum.Material.SmoothPlastic, { CanCollide = true, CanQuery = true, CastShadow = true, Tag = "OceanWalkable" })
 	addPart(parent, "BeachWest", Vector3.new(80, 0.6, 33), CFrame.new(-190, baseY + 0.3, -146.5), SAND, Enum.Material.SmoothPlastic, { CanCollide = true, CanQuery = true, Tag = "OceanWalkable" })
-	addPart(parent, "WetSand", Vector3.new(460, 0.03, 8), CFrame.new(0, baseY + 0.615, -159.0), WET_SAND, Enum.Material.SmoothPlastic, { Tag = "OceanWalkable" })
+	addPart(parent, "WetSand", Vector3.new(460, 0.03, 9), CFrame.new(0, baseY + 0.615, -158.5), WET_SAND, Enum.Material.SmoothPlastic, { Tag = "OceanWalkable" })
 
 	-- Foam + breaker anchors (direct children of CoastalShore so the wave
 	-- controller still finds them by name).
-	local foam = addPart(parent, "ShoreFoam", Vector3.new(460, 0.025, 2.2), CFrame.new(0, waterY + 0.025, OceanConfig.WaterlineZ - 2.4), FOAM, Enum.Material.SmoothPlastic, { Transparency = 0.55 })
+	local foam = addPart(parent, "ShoreFoam", Vector3.new(460, 0.025, 2.2), CFrame.new(0, waterY + 0.21, OceanConfig.WaterlineZ - 2.4), FOAM, Enum.Material.SmoothPlastic, { Transparency = 0.55 })
 	foam:SetAttribute("WaveBaseZ", foam.Position.Z)
 	foam:SetAttribute("WaveBaseY", foam.Position.Y)
 	foam:SetAttribute("WaveBaseTransparency", foam.Transparency)
-	addPart(parent, "ShoreFoamInset", Vector3.new(460, 0.03, 1.0), CFrame.new(0, waterY + 0.03, OceanConfig.WaterlineZ - 1.0), Color3.fromRGB(245, 251, 248), Enum.Material.SmoothPlastic, { Transparency = 0.76 })
+	addPart(parent, "ShoreFoamInset", Vector3.new(460, 0.03, 1.0), CFrame.new(0, waterY + 0.22, OceanConfig.WaterlineZ - 1.0), Color3.fromRGB(245, 251, 248), Enum.Material.SmoothPlastic, { Transparency = 0.76 })
 
 	local waveRng = Random.new(20261216)
 	local waveIndex = 0
@@ -734,8 +734,8 @@ local function buildShoreline(parent: Folder)
 
 	local shoreDeco = ensureFolder(parent, "ShorelineDetail")
 	-- Two low sandbars in the shallows.
-	addPart(shoreDeco, "SandbarWest", Vector3.new(46, 0.5, 10), CFrame.new(-70, baseY - 0.02, -202) * CFrame.Angles(0, math.rad(8), 0), Color3.fromRGB(214, 198, 156), Enum.Material.SmoothPlastic, {})
-	addPart(shoreDeco, "SandbarEast", Vector3.new(38, 0.5, 9), CFrame.new(95, baseY - 0.02, -212) * CFrame.Angles(0, math.rad(-12), 0), Color3.fromRGB(214, 198, 156), Enum.Material.SmoothPlastic, {})
+	addPart(shoreDeco, "SandbarWest", Vector3.new(46, 0.5, 10), CFrame.new(-70, baseY + 0.32, -202) * CFrame.Angles(0, math.rad(8), 0), Color3.fromRGB(214, 198, 156), Enum.Material.SmoothPlastic, {})
+	addPart(shoreDeco, "SandbarEast", Vector3.new(38, 0.5, 9), CFrame.new(95, baseY + 0.32, -212) * CFrame.Angles(0, math.rad(-12), 0), Color3.fromRGB(214, 198, 156), Enum.Material.SmoothPlastic, {})
 
 	-- Tide pools with little rock rings on the dry sand.
 	for _, pool in {
@@ -772,8 +772,8 @@ local function buildPier(parent: Folder)
 	addPart(
 		pier,
 		"PierDeck",
-		Vector3.new(12, 0.4, 98),
-		CFrame.new(0, deckY, -203),
+		Vector3.new(12, 0.4, 96),
+		CFrame.new(0, deckY, -202),
 		WOOD,
 		Enum.Material.WoodPlanks,
 		{ CanCollide = true, CanQuery = true, CastShadow = true, Tag = "OceanWalkable" }
@@ -803,8 +803,8 @@ local function buildPier(parent: Folder)
 	addPart(
 		pier,
 		"BoatSlipGangway",
-		Vector3.new(8.4, 0.25, 2.4),
-		CFrame.new(-10, waterY + 0.72, -238),
+		Vector3.new(2.6, 0.2, 8.6),
+		CFrame.lookAt(Vector3.new(-6.2, deckTop - 0.1, -238), Vector3.new(-14.0, waterY + 0.2, -238)) * CFrame.new(0, -0.1, 0),
 		WOOD_TRIM,
 		Enum.Material.WoodPlanks,
 		{ CanCollide = true, CanQuery = true, Tag = "OceanWalkable" }
@@ -859,15 +859,17 @@ local function buildPier(parent: Folder)
 	end
 	-- Rope arcs from the slip posts toward the boat berth.
 	for _, rope in {
-		{ From = Vector3.new(-22.2, waterY + 0.5, -226), To = Vector3.new(-26.0, waterY + 0.7, -233) },
-		{ From = Vector3.new(-22.2, waterY + 0.5, -246), To = Vector3.new(-26.0, waterY + 0.7, -239) },
+		{ From = Vector3.new(-22.2, waterY + 0.45, -226), To = Vector3.new(-26.0, waterY + 0.42, -233) },
+		{ From = Vector3.new(-22.2, waterY + 0.45, -246), To = Vector3.new(-26.0, waterY + 0.42, -239) },
 	} do
 		local mid = (rope.From + rope.To) * 0.5
 		local delta = rope.To - rope.From
 		local cf = CFrame.lookAt(mid, rope.To) * CFrame.Angles(0, math.rad(90), 0)
 		addPart(pier, "MooringRope", Vector3.new(delta.Magnitude, 0.12, 0.12), cf, Color3.fromRGB(198, 174, 133), Enum.Material.Fabric, { Shape = Enum.PartType.Cylinder })
 		-- Small mooring float at the loose end so the line never ends in mid-air.
-		addPart(pier, "MooringFloat", Vector3.new(0.9, 0.55, 0.9), CFrame.new(rope.To.X, waterY + 0.16, rope.To.Z), CREAM, Enum.Material.SmoothPlastic, { Tag = "BobbingFloat" })
+		local float = addPart(pier, "MooringFloat", Vector3.new(0.9, 0.55, 0.9), CFrame.new(rope.To.X, waterY + 0.16, rope.To.Z), CREAM, Enum.Material.SmoothPlastic, { Tag = "BobbingFloat" })
+		float:SetAttribute("BobPhase", rope.To.Z * 0.21)
+		float:SetAttribute("BobBaseY", float.Position.Y)
 	end
 
 	-- Railings on the main walkway; the west rail splits around the slip
@@ -959,7 +961,7 @@ local function buildPier(parent: Folder)
 		pier,
 		"DockPromptAnchor",
 		Vector3.new(0.6, 0.6, 0.6),
-		CFrame.new(-6, deckTop + 2.4, -255.0),
+		CFrame.new(3.8, deckTop + 2.4, -254.6),
 		CREAM,
 		Enum.Material.SmoothPlastic,
 		{ Transparency = 1, CanCollide = false, CanQuery = false }
@@ -1097,7 +1099,7 @@ local function buildBuoyLine(parent: Folder)
 		model.Name = "ChannelMarker"
 		addPart(model, "MarkerBase", Vector3.new(1.6, 0.5, 1.6), CFrame.new(x, waterY + 0.05, z), STONE, Enum.Material.Slate, {})
 		addPart(model, "MarkerPole", Vector3.new(0.3, 4.4, 0.3), CFrame.new(x, waterY + 2.1, z), WOOD_DARK, Enum.Material.Wood, {})
-		addPart(model, "MarkerFlag", Vector3.new(1.5, 1.1, 0.16), CFrame.new(x + math.cos(yaw) * 0.7, waterY + 4.0, z + math.sin(yaw) * 0.7) * CFrame.Angles(0, yaw, 0), color, Enum.Material.Fabric, {})
+		addPart(model, "MarkerFlag", Vector3.new(1.5, 1.1, 0.16), CFrame.new(x + math.cos(yaw) * 0.72, waterY + 4.0, z - math.sin(yaw) * 0.72) * CFrame.Angles(0, yaw, 0), color, Enum.Material.Fabric, {})
 		model.PrimaryPart = model:FindFirstChild("MarkerPole") :: BasePart
 		model.Parent = buoys
 	end
@@ -1136,7 +1138,7 @@ local function buildLighthouse(parent: Folder)
 			model,
 			"LighthouseRock",
 			Vector3.new(sx, sy, sz),
-			CFrame.new(lh.X + math.cos(angle) * radius * 0.55, isletBaseY - sy * 0.25, lh.Z + math.sin(angle) * radius * 0.55)
+			CFrame.new(lh.X + math.cos(angle) * radius * 0.55, isletBaseY - sy * 0.5 + 0.2, lh.Z + math.sin(angle) * radius * 0.55)
 				* CFrame.Angles(rockRng:NextNumber(-0.08, 0.08), rockRng:NextNumber(0, math.pi * 2), rockRng:NextNumber(-0.08, 0.08)),
 			Color3.fromRGB(118, 118, 118),
 			Enum.Material.Slate,
@@ -1226,7 +1228,7 @@ local function buildIsland(parent: Folder, index: number, spec: { Name: string, 
 			model,
 			"IslandRock",
 			Vector3.new(sx, sy, sz),
-			CFrame.new(spec.X + math.cos(angle) * dist, topY - sy * 0.4, spec.Z + math.sin(angle) * dist)
+			CFrame.new(spec.X + math.cos(angle) * dist, topY - sy * 0.5 + 0.1, spec.Z + math.sin(angle) * dist)
 				* CFrame.Angles(rng:NextNumber(-0.06, 0.06), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.06, 0.06)),
 			Color3.fromRGB(126, 122, 110),
 			Enum.Material.Slate,
@@ -1282,8 +1284,9 @@ local function buildShipwreck(parent: Folder)
 	-- Broken hull ribs and planks.
 	for i = 0, 5 do
 		local z = -8 + i * 3.2
+		local segLen = 3.25
 		local width = 7.0 - math.abs(i - 2.5) * 0.55
-		addPart(model, "WreckKeel", Vector3.new(width, 0.9, 2.4), base * CFrame.new(0, 0.5, z), hullColor, Enum.Material.WoodPlanks, { CanCollide = true, CanQuery = false })
+		addPart(model, "WreckKeel", Vector3.new(width, 0.9, segLen), base * CFrame.new(0, 0.5, z), hullColor, Enum.Material.WoodPlanks, { CanCollide = true, CanQuery = false })
 		addPart(model, "WreckRib", Vector3.new(0.55, 4.4 - i * 0.3, 0.7), base * CFrame.new(-width * 0.46, 2.1, z) * CFrame.Angles(0, 0, math.rad(16)), hullColor, Enum.Material.Wood, { CanCollide = true, CanQuery = false })
 		if i ~= 4 then
 			addPart(model, "WreckRibB", Vector3.new(0.55, 4.0 - i * 0.3, 0.7), base * CFrame.new(width * 0.46, 1.9, z) * CFrame.Angles(0, 0, math.rad(-16)), hullColor, Enum.Material.Wood, { CanCollide = true, CanQuery = false })
@@ -1291,10 +1294,10 @@ local function buildShipwreck(parent: Folder)
 	end
 	addPart(model, "WreckBow", Vector3.new(8.4, 3.8, 3.2), base * CFrame.new(0, 1.8, -10.2) * CFrame.Angles(math.rad(18), 0, 0), Color3.fromRGB(108, 84, 62), Enum.Material.WoodPlanks, { CanCollide = true, CanQuery = false })
 	addWedge(model, "WreckBowTip", Vector3.new(8.4, 3.6, 5.0), base * CFrame.new(0, 2.2, -13.2) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(96, 76, 56), Enum.Material.WoodPlanks, {})
-	addPart(model, "WreckMast", Vector3.new(0.7, 19, 0.7), base * CFrame.new(2.2, 7.0, 1.2) * CFrame.Angles(0, 0, math.rad(22)), WOOD_DARK, Enum.Material.Wood, { CanCollide = true, CanQuery = false })
+	addPart(model, "WreckMast", Vector3.new(0.7, 17, 0.7), base * CFrame.new(0.2, 6.5, 1.2) * CFrame.Angles(0, 0, math.rad(12)), WOOD_DARK, Enum.Material.Wood, { CanCollide = true, CanQuery = false })
 	addPart(model, "WreckMastBroken", Vector3.new(0.5, 2.6, 0.5), base * CFrame.new(-4.6, 1.6, -4.2) * CFrame.Angles(math.rad(70), 0, math.rad(12)), WOOD_DARK, Enum.Material.Wood, {})
-	addPart(model, "WreckSail", Vector3.new(0.15, 5.2, 6.4), base * CFrame.new(3.8, 6.4, 2.2) * CFrame.Angles(0, 0, math.rad(16)), Color3.fromRGB(206, 196, 172), Enum.Material.Fabric, { Transparency = 0.25 })
-	addPart(model, "WreckSpar", Vector3.new(0.3, 0.3, 7.2), base * CFrame.new(3.2, 9.1, 2.2) * CFrame.Angles(0, math.rad(14), math.rad(20)), WOOD_DARK, Enum.Material.Wood, {})
+	addPart(model, "WreckSail", Vector3.new(0.15, 5.2, 6.4), base * CFrame.new(1.1, 6.3, 1.3) * CFrame.Angles(0, 0, math.rad(12)), Color3.fromRGB(206, 196, 172), Enum.Material.Fabric, { Transparency = 0.25 })
+	addPart(model, "WreckSpar", Vector3.new(0.3, 0.3, 7.2), base * CFrame.new(1.5, 9.1, 1.3) * CFrame.Angles(0, math.rad(14), math.rad(12)), WOOD_DARK, Enum.Material.Wood, {})
 	for i = 0, 4 do
 		local angle = i * 1.3 + 0.4
 		addPart(
@@ -1416,18 +1419,19 @@ local function buildKelp(parent: Folder)
 				Enum.Material.Grass,
 				{ Tag = "KelpStrand" }
 			)
-			part:SetAttribute("SwayPhase", i * 0.7 + s * 0.4)
+			part:SetAttribute("SwayPhase", i * 0.7)
 		end
 		-- Broad top leaf.
-		addPart(
+		local leaf = addPart(
 			kelp,
 			"KelpLeaf",
 			Vector3.new(1.5, 0.16, 0.7),
-			CFrame.new(x, startY + segments * segH + 0.3, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), math.rad(rng:NextNumber(-16, 16))),
+			CFrame.new(x, startY + segments * segH + 0.08, z) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), math.rad(rng:NextNumber(-16, 16))),
 			Color3.fromRGB(112, 156, 98),
 			Enum.Material.Grass,
 			{ Tag = "KelpStrand" }
 		)
+		leaf:SetAttribute("SwayPhase", i * 0.7)
 	end
 end
 

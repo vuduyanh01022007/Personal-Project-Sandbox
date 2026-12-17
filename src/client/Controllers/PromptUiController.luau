@@ -284,27 +284,6 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 	local haloCorner = Instance.new("UICorner")
 	haloCorner.CornerRadius = UDim.new(0.5, 0)
 	haloCorner.Parent = halo
-	task.spawn(function()
-		local grow = TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		while halo.Parent do
-			local outTween = TweenService:Create(halo, grow, {
-				Size = UDim2.fromOffset(98, 98),
-				BackgroundTransparency = 0.86,
-			})
-			outTween:Play()
-			outTween.Completed:Wait()
-			if not halo.Parent then
-				break
-			end
-			local inTween = TweenService:Create(halo, grow, {
-				Size = UDim2.fromOffset(88, 88),
-				BackgroundTransparency = 0.68,
-			})
-			inTween:Play()
-			inTween.Completed:Wait()
-		end
-	end)
-
 	local shadow = Instance.new("Frame")
 	shadow.Name = "Shadow"
 	shadow.Size = UDim2.fromOffset(68, 68)
@@ -575,7 +554,7 @@ end
 local function refreshPromptUi()
 	local root = characterRoot()
 	local camera = Workspace.CurrentCamera
-	if not root or not panel or not camera or UIController.isModalOpen() then
+	if not root or not panel or not camera or UIController.isModalOpen() or player:GetAttribute("OceanPanelOpen") == true then
 		if #activeEntries > 0 then
 			clearEntries()
 		end

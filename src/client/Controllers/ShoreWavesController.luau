@@ -82,7 +82,7 @@ local dolphins: { DolphinState } = {}
 local gulls: { GullState } = {}
 local turtles: { OrbitState } = {}
 local whale: WhaleState? = nil
-local hotspotRings: { { Part: BasePart, Base: CFrame, Phase: number, Ring: number } } = {}
+local hotspotRings: { { Part: BasePart, Base: CFrame, Phase: number, Ring: number, SizeX: number, SizeZ: number } } = {}
 local hotspotBubbles: { BobState } = {}
 local reefGlows: { { Part: BasePart, Phase: number } } = {}
 
@@ -90,6 +90,7 @@ local wavesEnabled = true
 local weatherEffectsEnabled = true
 local graphicsQuality: "High" | "Lite" = "High"
 local started = false
+local collected = false
 local lastRefresh = 0
 local dolphinSoundAt = 0
 local pocks: { PockState } = {}
@@ -357,6 +358,8 @@ local function collectTagged()
 				Base = part.CFrame,
 				Phase = if typeof(phase) == "number" then phase else 0,
 				Ring = if typeof(ring) == "number" then ring else 0,
+				SizeX = part.Size.X,
+				SizeZ = part.Size.Z,
 			})
 		end
 	end
@@ -445,7 +448,43 @@ local function collectTagged()
 	end
 end
 
+local function collectHotspots()
+	hotspotRings = {}
+	hotspotBubbles = {}
+	for _, part in CollectionService:GetTagged("HotspotRipple") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("RipplePhase")
+			local ring = part:GetAttribute("RippleRing")
+			table.insert(hotspotRings, {
+				Part = part,
+				Base = part.CFrame,
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Ring = if typeof(ring) == "number" then ring else 0,
+				SizeX = part.Size.X,
+				SizeZ = part.Size.Z,
+			})
+		end
+	end
+	for _, part in CollectionService:GetTagged("HotspotBubble") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("BubblePhase")
+			local baseY = part:GetAttribute("BubbleBaseY")
+			table.insert(hotspotBubbles, {
+				Part = part,
+				Base = Vector3.new(part.Position.X, if typeof(baseY) == "number" then baseY else part.Position.Y, part.Position.Z),
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Amp = 0.16,
+				DriftX = 0,
+				DriftZ = 0,
+			})
+		end
+	end
+end
+
 local function collect()
+	if collected and #waterParts > 0 then
+		return
+	end
 	resetLists()
 	foam = nil
 	foamBase = nil
@@ -453,6 +492,9 @@ local function collect()
 	foamInsetBase = nil
 	collectFromCoastalShore()
 	collectTagged()
+	if #waterParts > 0 then
+		collected = true
+	end
 	if not wavesEnabled then
 		settleWater()
 	end
@@ -666,10 +708,13 @@ local function updateKelp(clock: number, info: WeatherInfo)
 	for _, k in kelp do
 		if k.Part.Parent then
 			local basePos = k.Base.Position
+			local bottom = basePos - Vector3.new(0, k.Part.Size.Y * 0.5, 0)
+			local pivot = CFrame.new(bottom)
 			local angle = math.sin(clock * 1.05 + k.Phase) * sway
-			k.Part.CFrame = CFrame.new(basePos)
+			k.Part.CFrame = pivot
 				* CFrame.Angles(angle, 0, math.cos(clock * 0.8 + k.Phase) * sway * 0.6)
-				* (k.Base - basePos)
+				* pivot:Inverse()
+				* k.Base
 		end
 	end
 end
@@ -756,7 +801,7 @@ local function updateHotspots(clock: number)
 		if ring.Part.Parent then
 			local pulse = 0.5 + 0.5 * math.sin(clock * 1.8 + ring.Phase)
 			local scale = if ring.Ring == 0 then 0.92 + pulse * 0.14 else 0.96 + pulse * 0.08
-			ring.Part.Size = Vector3.new(ring.Part.Size.X, 0.06, ring.Part.Size.Z * scale)
+			ring.Part.Size = Vector3.new(ring.SizeX, 0.06, ring.SizeZ * scale)
 			ring.Part.CFrame = ring.Base + Vector3.new(0, 0.02 * pulse, 0)
 			ring.Part.Transparency = 0.52 - pulse * 0.16
 		end
@@ -790,26 +835,28 @@ local function refreshIfNeeded(now: number)
 	lastRefresh = now
 	-- Re-scan tags so dynamically spawned hotspots and new ambient models are
 	-- picked up; static lists are cheap to rebuild every 3 seconds.
-	local beforeWater = #waterParts
-	if beforeWater == 0 then
+	if #waterParts == 0 then
 		collect()
-	else
-		local previousBeams = #beams
-		local previousHotspots = #hotspotRings
-		-- Collect only dynamic tags if counts look stale.
-		local taggedBeams = #CollectionService:GetTagged("RotatingBeam")
-		local taggedRings = #CollectionService:GetTagged("HotspotRipple")
-		if taggedBeams ~= previousBeams or taggedRings ~= previousHotspots then
-			local savedWater = waterParts
-			local savedBreakers = breakers
-			local savedRipples = ripples
-			collect()
-			if #waterParts == 0 and #savedWater > 0 then
-				waterParts = savedWater
-				breakers = savedBreakers
-				ripples = savedRipples
-			end
+		return
+	end
+	-- Only hotspot visuals are dynamic. Rebuild their lists without touching
+	-- the static bases of foam, breakers, tiles, buoys, kelp, or sea life.
+	local taggedRings = #CollectionService:GetTagged("HotspotRipple")
+	local taggedBubbles = #CollectionService:GetTagged("HotspotBubble")
+	local liveRings = 0
+	for _, ring in hotspotRings do
+		if ring.Part.Parent then
+			liveRings += 1
 		end
+	end
+	local liveBubbles = 0
+	for _, bubble in hotspotBubbles do
+		if bubble.Part.Parent then
+			liveBubbles += 1
+		end
+	end
+	if taggedRings ~= liveRings or taggedBubbles ~= liveBubbles then
+		collectHotspots()
 	end
 end
 

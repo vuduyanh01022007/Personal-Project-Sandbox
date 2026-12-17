@@ -104,7 +104,7 @@ OceanConfig.PierDeckTopOffset = 1.3
 OceanConfig.DockSafePoint = Vector3.new(0, 1.3, -247)
 OceanConfig.DockSignPosition = Vector3.new(-6, 1.3, -255.4)
 OceanConfig.DockPromptPosition = Vector3.new(-6, 5.4, -255.4)
-OceanConfig.DockInteractionRadius = 22
+OceanConfig.DockInteractionRadius = 16
 OceanConfig.BoatSpawnPosition = Vector3.new(-26, 0, -236)
 OceanConfig.SlipFingerCenter = Vector3.new(-18, 0, -238)
 OceanConfig.SlipFingerSize = Vector3.new(8, 0.35, 24)
@@ -212,13 +212,21 @@ end
 -- Returns (distance past the allowed foot zone, nearest allowed point X, Z).
 -- Distance 0 means the position is already allowed.
 function OceanConfig.walkerOvershoot(x: number, z: number): (number, number, number)
-	if z >= OceanConfig.ShoreWalkLimitZ then
+	-- Allowed on-foot band: the wading strip inside SeaBounds (with a small
+	-- margin from the world edge) and shoreward of ShoreWalkLimitZ+0.25.
+	local minX = OceanConfig.SeaBounds.MinX + 8
+	local maxX = OceanConfig.SeaBounds.MaxX - 8
+	local bestX = math.clamp(x, minX, maxX)
+	local bestZ = math.max(z, OceanConfig.ShoreWalkLimitZ + 0.25)
+	if x == bestX and z == bestZ then
 		return 0, x, z
 	end
-	-- Straight, gentle push back toward the wading line. Standing on a raised
-	-- walkable (pier, dock, islands) is exempted separately by BoatService.
-	local bestZ = OceanConfig.ShoreWalkLimitZ + 0.25
-	return (OceanConfig.ShoreWalkLimitZ - z), x, bestZ
+	local dx = bestX - x
+	local dz = bestZ - z
+	local overshoot = math.sqrt(dx * dx + dz * dz)
+	-- Standing on a raised walkable (pier, dock, islands) is exempted
+	-- separately by BoatService.
+	return overshoot, bestX, bestZ
 end
 
 function OceanConfig.findCoastSafePoint(x: number, z: number): Vector3

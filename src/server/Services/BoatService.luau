@@ -954,9 +954,11 @@ local function boundsTick()
 					end
 				end
 				runtime.Speed *= 0.5
-				if not runtime.NearLimit then
-					runtime.NearLimit = true
-				end
+				-- Only the three outer edges trigger the fog warning, never the
+				-- shoreward buoy edge.
+				local rect = OceanConfig.BoatBounds
+				local outerDist = math.min(pos.X - rect.MinX, rect.MaxX - pos.X, pos.Z - rect.MinZ)
+				runtime.NearLimit = outerDist <= BoatConfig.BoatLimitNearDistance
 				sync(player)
 			end
 		end

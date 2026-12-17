@@ -86,6 +86,17 @@ Studio* are interactive follow-ups.
   - The HUD Boat button overlapped a wide bottom satchel; it now lifts above
     the satchel on viewports narrower than 1040 studs and responds to resize.
 
+## Second audit wave (model + client surface audit)
+
+- **Shore/hotspot re-anchor drift (High):** `ShoreWavesController.refreshIfNeeded` used to re-run full collection whenever hotspot tags changed, treating already-animated CFrames as new bases. Static ocean state is now collected once; hotspot refresh rebuilds only hotspot rings/bubbles, and the hotspot ring size is computed from stored base dimensions (no exponential shrink).
+- **Kelp sway & leaf attachment:** kelp segments now share a per-plant phase and the leaf is attached to the stem top; client sway pivots each segment around its bottom rather than its centre.
+- **Boat panel stacking/input (High):** `SaltpineOceanUI` now has DisplayOrder 30 (above HUD 20, below prompts 75), sets `OceanPanelOpen` so world prompts hide while it is open, closes on Escape, and guards the dock prompt against other modals and Build Mode.
+- **Dock prompt range/signage:** dock interaction radius reduced from 22 to 16 studs and the invisible prompt anchor moved beside the sign board instead of directly beneath it.
+- **Dock pier geometry:** `PierDeck` butts `PierHeadDeck` at z = -250 (no coplanar z-fight); `BoatSlipGangway` is now a sloped ramp connecting deck top to finger top; mooring ropes anchor to floats with bob attributes; `HorizonSeabed` extends under the side horizon sheets; sandbars, umbrella cap, island/lighthouse rock heights and shipwreck keel/mast/sail/spar were corrected; channel-marker flags align with their poles.
+- **Foam/wet sand:** shore foam and inset are raised above the wet-sand slab so the wash stays visible instead of clipping beneath it.
+- **Wading boundaries:** `walkerOvershoot` now clamps X to the sea bounds as well as Z; `coast_5` forage node moved from z=-185 (beyond the wading limit) to walkable sand at z=-168.
+- **Boat bounds fog:** `boundsTick` only flags `NearLimit` on the three outer edges, not the shoreward buoy line.
+
 ## Latent / follow-up items from the model audit
 - *Verify in Studio after the bootstrap fix:* boat summon/drive/dock loop,
   VehicleSeat seating fallback, hotspot & collectible spawning, and lamp

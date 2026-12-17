@@ -566,7 +566,7 @@ function ExplorationService.init()
 	createNode(nodeFolder, "coast_2", "Coast", 55, -120)
 	createNode(nodeFolder, "coast_3", "Coast", -20, -140)
 	createNode(nodeFolder, "coast_4", "Coast", 22, -150)
-	createNode(nodeFolder, "coast_5", "Coast", 0, -185)
+	createNode(nodeFolder, "coast_5", "Coast", 0, -168)
 
 	Net.on(Net.Events.ForageRequest, function(player: Player, nodeId: any)
 		handleForageRequest(player, nodeId)

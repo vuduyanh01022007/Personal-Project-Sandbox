@@ -186,7 +186,7 @@ local function buildGui(): UiRefs
 	screenGui.Name = "SaltpineOceanUI"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 19
+	screenGui.DisplayOrder = 30
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
@@ -852,6 +852,7 @@ local function openPanel(tab: "Boat" | "Chart"?)
 		panelTab = tab
 	end
 	panelOpen = true
+	player:SetAttribute("OceanPanelOpen", true)
 	ui.panel.Visible = true
 	refreshPanelStatus()
 	sendRequest({ Action = "Sync" })
@@ -863,6 +864,7 @@ local function closePanel()
 		return
 	end
 	panelOpen = false
+	player:SetAttribute("OceanPanelOpen", nil)
 	ui.panel.Visible = false
 end
 
@@ -1216,7 +1218,7 @@ local function updateHint()
 	local root = getRoot()
 	local now = os.clock()
 	local near = false
-	if root and not state.Seated and not UIController.isModalOpen() and not UIController.isBuildMode() then
+	if root and not state.Seated and not panelOpen and not UIController.isModalOpen() and not UIController.isBuildMode() then
 		if now >= hintSuppressedUntil then
 			near = nearShoreLimit(root)
 		end
@@ -1312,10 +1314,18 @@ local function wireInput(ui: UiRefs)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if panelOpen and input.KeyCode == Enum.KeyCode.Escape then
+			closePanel()
+			return
+		end
 		if input.KeyCode ~= Enum.KeyCode.C then
 			return
 		end
-		if UserInputService:GetFocusedTextBox() then
+		if panelOpen then
+			closePanel()
 			return
 		end
 		if state.Seated then
@@ -1327,9 +1337,7 @@ local function wireInput(ui: UiRefs)
 		if gameProcessed then
 			return
 		end
-		if panelOpen then
-			closePanel()
-		elseif not UIController.isModalOpen() and not UIController.isBuildMode() then
+		if not UIController.isModalOpen() and not UIController.isBuildMode() then
 			openPanel("Boat")
 		end
 	end)
@@ -1338,7 +1346,7 @@ local function wireInput(ui: UiRefs)
 		if prompt.Name == "OpenBoatDock" then
 			if panelOpen and panelTab == "Boat" then
 				closePanel()
-			else
+			elseif not UIController.isModalOpen() and not UIController.isBuildMode() then
 				openPanel("Boat")
 			end
 		end
