@@ -246,24 +246,17 @@ and saves your progress locally in the browser.
       edges; ridges read as tall continuous walls (~95–130 studs) on those three
       sides only. The coast and open ocean at −Z remain completely free of
       mountains. Watch frame rate on a full walkthrough.
-- [ ] **Denser shorter interior peaks:** basin contains the six new 18–24-stud
-      peaks (South-West, North-East, East Basin, North-West, Beachside Crag,
-      Central Basin), all visibly shorter than the border ring and shorter than
-      the 81-stud Main Cliff. Trails, stairs, forage nodes, waterfall, and
-      Cascade Pond stay clear.
-- [ ] **Ocean extension & barriers:** ocean sheets look seamless to the horizon
-      with no gaps or z-fighting. Walking off the wet-sand edge is blocked by
-      invisible walls (no bumpy blocking props); the pier gap (x −6.4..6.4) is
-      open, pier end/sides are closed, and ocean outer limits (±690 / −1100)
-      hold. Water still supports fishing.
+- [ ] **Connected blocky mountain range:** six connected blocky peaks (Foothills Gateway 27, Waterfall Shelf 65, Saltpine Summit 130, Mist Ridge 95, Saddle Knoll 75, Quartz Spire 104) with switchback/ridge/saddle trails, a stone arch, two timber bridges, summit markers, benches/lamps, and the waterfall; 8 mountain forage nodes.
+
+
+
+- [ ] **Ocean rework (superseded barriers test):** the old invisible `OceanBarrier` shoreline walls are gone (that was the beach-access bug). Ocean tiles look seamless to the horizon, every part of the beach/wet sand/promenade/pier/T-head/slip is walkable, and the sea uses the new region water and boat limits. Run the full checklist in [`PHASE6_OCEAN_TESTING.md`](PHASE6_OCEAN_TESTING.md).
 
 ### Heartwood Forest, Grove, axe & caches
 - [ ] **Forest:** dense mixed species and heights fill the land outside the
       flat districts, with no trees inside farms, market, lots, roads, water, or
       travel clearings; tree positions sit on the hills. Check performance.
-- [ ] **Heartwood Forest travel:** Travel app shows **Heartwood Forest** with
-      the new pine icon (order 7); arrival lands at `(0, 500)` facing into a
-      tree-free clearing and the fades complete normally.
+- [ ] **Heartwood Forest travel:** Travel app shows **Heartwood Forest** with the new pine icon (order 7); arrival lands in the Heartwood Grove clearing at `(57, 537)` facing the Heartwood and the fades complete normally.
 - [ ] **Heartwood Grove:** follow the straight sandy path to `(70, 545)`; the
       HEARTWOOD GROVE signpost and standing-stone ring around the glowing
       Whispering Heartwood are visible. First E inspection grants

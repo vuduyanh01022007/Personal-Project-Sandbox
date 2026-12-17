@@ -4,7 +4,7 @@
 
 Farm a small plot by the water, build and furnish a cabin, then wander the pine-covered mountain and the tide line for forage, fish, and rare finds. Saltpine Cove is designed to be a calm place you return to — short, satisfying sessions instead of a grind.
 
-> **Status:** Phases 1-6 plus the **Expansion Pass** (border mountain ring, denser interior peaks, dense mixed Heartwood Forest with choppable trees, Woodcutter's Axe and wild caches, Heartwood Grove discovery, material-cost furniture crafting, indoor homestead building, Cove Bike, expanded ocean + invisible barriers, admin materials, and the procedural pictogram/UI pass) are implemented in code. Automated parsing, type analysis, and `rojo build` are clean. Uncommitted at the time of writing; the expansion's Studio visual/functional checklist is in [`docs/PHASE6_TESTING.md`](docs/PHASE6_TESTING.md#k-expansion-pass). A visual build tracker and interactive world map live in [`docs/world-map.html`](docs/world-map.html) and [`docs/world-map.svg`](docs/world-map.svg).
+> **Status:** Phases 1-6 plus the **Expansion Pass** (border mountain ring, denser interior peaks, dense mixed Heartwood Forest with choppable trees, Woodcutter's Axe and wild caches, Heartwood Grove discovery, material-cost furniture crafting, indoor homestead building, Cove Bike, ocean rework with a walkable beach, boat rentals, four fishing regions, 14 fish, lighthouse/reef/islands/hotspots/collectibles/ambient life, admin materials, and the procedural pictogram/UI pass) are implemented in code. Automated parsing, type analysis, and `rojo build` are clean. Studio visual/functional checklists live in [`docs/PHASE6_TESTING.md`](docs/PHASE6_TESTING.md#k-expansion-pass) and [`docs/PHASE6_OCEAN_TESTING.md`](docs/PHASE6_OCEAN_TESTING.md). A visual build tracker and interactive world map live in [`docs/world-map.html`](docs/world-map.html) and [`docs/world-map.svg`](docs/world-map.svg).
 
 ---
 
@@ -270,7 +270,16 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 A **hiking trail network** connects every peak without jumping: switchback spirals climb Foothills Gateway and Saltpine Summit, a stone arch bridge and wooden plank bridge span the gaps, ridgeline saddles link Saltpine ? Mist ? Saddle, and a descending loop rejoins Saddle from Saltpine; another timber bridge leads to the Quartz Summit shelf. Trails use 6?8-stud horizontal dirt/cobble steps (?1.5-stud rise, ?2.5-stud landing depth), ?10-stud flat landings, curbs, rope rails, cairns, benches, and night-lit lamp posts. Every summit has a carved name board and flag marker. The **Waterfall Shelf** carries a three-drop smooth-plastic waterfall into a blocky pool ringed with angular chunks.
 
-**Coastal Shore & Pier** — an expanded **460-stud** smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade (18 promenade lamps, 24 palms, scrub, shells, driftwood, boulders, mats, parasols, and lanterns). The west end steps seaward in a notch so it does not bury the South Crag stairs/pass trail. The sea continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
+**Coastal Shore & Pier** ? an expanded **460-stud** smooth sand beach along `z = -163..-95` with a seaward west notch around South Crag, five coastal forage nodes, a lantern promenade (18 promenade lamps, 24 palms, scrub, shells, driftwood, boulders, mats, parasols), and a longer wooden pier ending in a **32?10 T-head** with a **27?10 floating boat-slip finger**, benches, mooring posts, fish-cleaning counter, paired pier lanterns, and the **BOAT DOCK** sign. There are **no invisible walk-blocking walls**: the beach, wet sand, promenade, pier, dock, and slip are all walkable.
+
+**Ocean rework (OceanConfig / OceanBuilder / BoatService / BoatController / ShoreWavesController):**
+- **Three explicit limits** (`src/shared/Config/OceanConfig.luau`): waterline at `z = -163`, **ShoreWalkLimit** = **16 studs offshore** (`z = -179`, wading depth only); **BoatLimit/BoatBounds** `x -560..560, z -620..-184` (40 studs inside the sea); **FishingBounds** = full fishable sea `x -600..600, z -660..-163`. The server applies a gentle 4 Hz pushback past the wading line and a soft turn-back/fog wall at the boat limit ? no damage, kills, teleport spikes, or giant walls. Raised OceanWalkable decks (pier, T-head, slip finger, islands, lighthouse pad) are always allowed.
+- **Fishing regions** (attribute `FishingRegion` on 200 tiled water slabs, 20?10 grid of 60?48 slabs, tinted turquoise?deep navy with a stepped seabed): **Shallows** (`z > -225`), **Reef** (circle at `(110, -350)`, r=58), **OpenSea** (`z > -430`), **DeepTrench** (`z ? -430`). The server derives the region from its own downward water raycast and stores it on the session; the client never sends a region.
+- **Boats**: **BOAT DOCK** prompt/sign at the T-head `(-6, 1.3, -255.4)`, C key or Phone **Boat & Chart** app. One boat per player at the slip `(-26, water, -236)`, `VehicleSeat` hull held at water level by server `LinearVelocity` + `AlignOrientation` with a gentle bob, client hull network ownership, server speed/bounds validation. Free **Driftwood Rowboat** (tier 1), **Cedar Skiff** (tier 2, 180c + 4 Cedar Timber), **Tideglass Sailboat** (tier 3, 520c + 3 Heartwood Plank + 2 Pine Resin, storm-capable). Boats despawn on dismiss/dock, death/respawn, leave, fast travel, visit, or 60 s empty; the bow lantern registers with `EnvironmentService.registerNightLamp`. Fishing from a boat requires speed < 3 studs/s; moving over 4 studs/s cancels the line. Boat parts are `CanQuery = false` and excluded from both cast raycasts.
+- **Guidance**: buoy rope line with **SHALLOWS END HERE ? BOATS ONLY BEYOND / Rent a boat at the Pier Dock** boards along `z = -179`; **BOAT DOCK** board with boat glyph; on-foot proximity pill (*The tide pulls hard past here. / A boat will take you further. Rent one at the Pier Dock.*) with 20 s dismissal cooldown; one friendly pushback toast + ?0.15-opacity blue edge vignette; once-per-profile gold **New Idea: Sail the Cove.** banner with dialog arrow + dock beam; outer fog warning (*Thick fog ahead. The cove's edge. Turn back.*) plus client `Lighting.FogEnd`/fog-color lerp in `AtmosphereController`; first-boarding tutorial card; Sea Chart tab.
+- **Ocean life & landmarks**: **Lighthouse Islet** `(-250, -470)` (night-registered lamp + sweeping neon beam), **Gull Rock** `(130, -280)` and **Heron Cay** `(-170, -330)` fishing islands with palms and thatch huts, **Shipwreck** `(280, -500)`, **Coral Reef** `(110, -350)` with glowing tips, **Kelp Forest** `(-430, -330)`, **Whale Spout** `(-110, -610)`, floating outer buoys + channel markers, sandbars, tide pools, seagull flocks, leaping dolphins, reef turtles, and night-only glowing plankton.
+- **Hotspots & collectibles**: server-spawned **fish-school hotspots** every 55-110 s (lasting 120-180 s, `HotspotRadius = 10`, **1.3? luck** on casts landing inside, toast e.g. *Fish are jumping near the reef.*); drifting **floating crates** (24-64 Coins) and **message bottles** (Coast forage/rare item recorded in the Journal), respawning 75-120 s / 90-150 s, picked up from a boat via ProximityPrompt.
+- **Weather & waves**: `ShoreWavesController` drives coherent swell, storm-chopped breakers, rain pocks, night plankton, rotating lighthouse beam, swaying kelp, buoys, gulls, dolphins, whale spout, turtles, and hotspot ripples. Storm increases bob amplitude and slows tier 1-2 boats; Mist keeps its horizon fog. All client-side visual only.
 
 ### Rarity and loot
 
@@ -281,17 +290,26 @@ A **hiking trail network** connects every peak without jumping: switchback spira
 | Rare | 13 | Mist-Kissed Ginseng, Spiral Moon Shell |
 | Mythic | 4 | Quartz Summit Crystal, Sunken Amber Pearl |
 
-Twelve discoveries fill the journal: eight forage/rare finds plus four fish. Forage nodes respawn after **38s** on the mountain and **46s** on the coast.
+Twenty-two discoveries fill the journal: eight forage/rare finds plus fourteen fish across the four regional tables. Forage nodes respawn after **38s** on the mountain and **46s** on the coast.
 
 ### Fishing
 
-Fishing is a server-owned state machine: `Idle → Casting → WaitingForBite → Reeling`.
+Fishing is a server-owned state machine: `Idle ? WaitingForBite ? Reeling` (the cast validation is the "Casting" check).
 
-- Bites arrive after 2.5–6 seconds.
-- The client shows a cozy timing bar with a local bobber, line, and ripple.
-- Casts only succeed when the first surface hit is `FishingZone` water; sand, pier decks, and props reject the line.
+- **14 fish** in `FishingConfig`: the original four plus Sandbar Goby, Opal Sardine, Coral Clownfish, Coral Pipefish, Kelp Seahorse, Twilight Mackerel, Moonlit Halibut, Angler Lanternfish, Tideglass Marlin, and Abyssal Gulper. Each region has its own weighted pool (`Shallows`, `Reef`, `OpenSea`, `DeepTrench`); rarity weights still come from `ExplorationConfig.Rarity`, so deep water naturally yields Rarer/Mythic catches while `getLuckMultiplier` (rod tier ? Serenity) stacks as before. Deeper fish have smaller sweet spots and faster markers.
+- Bites arrive after 2.5-6 seconds; a server-checked timing bar decides the reel.
+- Casts only succeed when the server's downward raycast hits `FishingZone` water inside `FishingBounds`; sand, pier decks, props, boats, collectibles, and hotspot rings are ignored or rejected. The client preview uses the same exclusions.
+- Beach, pier, and shallows casts use the **Shallows** pool and work exactly as before. From a boat, the same `CastDistance/CancelDistance` rules apply plus a speed gate (< 3 studs/s to cast; moving over 4 studs/s cancels the line with a friendly message).
+- A cast landing inside an active fish-school hotspot gets a **1.3? luck** multiplier (server-computed from the hotspot model's own coordinates).
 - Tool luck widens the sweet spot and nudges Rare/Mythic odds.
-- Travel and cancellation cleanly abort an active cast.
+- Travel, visits, and cancellation cleanly abort an active cast.
+
+### Boats and the outer sea
+
+- **Dock `C` key / BOAT pill / Phone ? Boat & Chart**: summon the free boat at the slip, buy tier 2/3 upgrades (at the dock, coins respect the 75-Coin reserve), or dock/return. WASD steers; speed is a cozy 23 / 31 / 40 studs/s.
+- **Tutorial card** on first boarding names the controls; the **Sea Chart** tab lists every region, fish discovered there, and the boat's live position.
+- Cross the buoy line and the bay opens: Reef fish around the coral, open-sea mackerel/seahorse, trench marlins and gulpers. Approach the outer rectangle and the fog thickens, the boat slows and nudges back, and *Thick fog ahead. The cove's edge. Turn back.* appears.
+- Fast travel, visits, respawn, and death clear the boat state and return the character to safe ground; the Ferryman, coastal forage nodes, serenity, day/night lamps, and fast travel are untouched.
 
 ### Journal and fast travel
 
@@ -409,7 +427,7 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 - **Market:** raised plaza at `(0, 0, 180)`, 96×46, stalls at `x = -28 / 0 / 28`, workshop at `z = 208`.
 - **Shelter district:** 3 columns × 4 rows, base `x = 250`, start `z = -142`, spacing 142, flat paved lanes and framing groves.
 - **Mountain:** six connected blocky peaks (Saltpine Summit 130 studs, Mist Ridge 95, Quartz Spire 104, Saddle Knoll 75, Waterfall Shelf 65, Foothills Gateway 27) spanning x -390 to -94, z -140 to 170; 8 mountain forage nodes on trail landings/shelves; exclusion rect updated to `{ MinX = -430, MaxX = -90, MinZ = -180, MaxZ = 195 }`.
-- **Coast:** 460-stud sand beach along `z ≈ -163..-95` with a seaward west notch around South Crag, pier and Ferryman dock, promenade lamps/palms, and open layered ocean.
+- **Coast:** 460-stud sand beach along `z -163..-95` with a seaward west notch around South Crag, pier to `z -252` plus a 32?10 T-head at `-255` and a floating slip finger at `(-18, -238)`; buoy line at `z -179`; ocean footprint `x -600..600, z -660..-163` with exclusion `{ MinX = -680, MaxX = 680, MinZ = -680, MaxZ = -95 }`; Boat Dock at the T-head and boat slip spawn `(-26, -236)`.
 - **Shared anchors:** `src/shared/Config/WorldLayout.luau` is the single source of truth for flat areas, exclusion rectangles, and shelter lane positions.
 
 ---
@@ -436,7 +454,8 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 | **Materials & crafting** | `MaterialConfig` defines five non-sellable Material items (Cedar Timber, Heartwood Plank, Forest Fiber, Pine Resin, River Stone). Every furniture definition has `CraftCost`; Carpenter validates coins + materials atomically (rollback on failure). Adds Pine Bed (2x3), Pantry Cupboard (2x1), Framed Cove Painting (1x1), Pine Dining Table (3x2). Sell All protects craft materials. |
 | **Indoor building** | `ShelterBuilder` marks interior floor parts `BuildInteriorFloor`; `ShelterState` syncs `InteriorMinX/MaxX/MinZ/MaxZ`, `InteriorFloorY`, `HasInterior`. `BuildController` raycasts yard + interior floors and accepts furniture only wholly in the yard or wholly in the interior; move mode spans both. |
 | **Cove Bike** | Server-only `TransportService.luau` parks the scaled-up (1.35x) low-poly Cove Bike near the farm `(32, 26)`. Ride prompt mounts/welds it under the root (WalkSpeed 26, JumpPower 58, JumpHeight 8.6), the prompt hides while riding, `BikeRideController` plays a seated pedaling pose plus spinning wheels/crank, E parks it upright and restores prior stats/pose; death, respawn, and leave clean up and send it home. |
-| **Expanded ocean + barriers** | Larger SeaWater/sea-floor sheets (FishingZone) framed by invisible `OceanBarrier` walls (16 studs tall, CanQuery=false): shoreline at z -166 split around the pier gap (x -6.4..6.4), pier end/side closures, outer perimeter at x +/-690 and z -1100. |
+| **Ocean rework & boats** | `OceanConfig` + `OceanBuilder` replace the old invisible `OceanBarriers` (the bug that sealed the beach) with a 20?10 grid of region-tinted `FishingZone` water slabs (Shallows/Reef/OpenSea/DeepTrench), stepped seabed, extended pier + 32?10 T-head + floating boat slip, buoy rope line and "SHALLOWS END HERE" boards, BOAT DOCK sign/prompt, lighthouse islet with night beam, two fishing islands with palms/huts, shipwreck, coral reef, kelp forest, outer buoys/channel markers, sandbars, tide pools, and closed-loop ambient life (gulls, dolphins, whale spout, reef turtles, night plankton). _No walk-blocking ocean walls remain._ |
+| **Boats, fishing regions & life** | `BoatService` owns boat rental/upgrades (Rowboat free, Cedar Skiff 180c+4 Cedar Timber, Tideglass Sailboat 520c+3 Heartwood+Pine Resin), one boat per player, seat/bounds/speed validation, 4 Hz soft wading pushback past `ShoreWalkLimitZ = -179`, outer fog limit `x -560..560, z -620..-184`, once-per-profile "Sail the Cove" idea, fish-school hotspots (1.3? luck), and drifting crates/message bottles. `FishingService`/client use server-derived regions and 14 fish across four pools; boat parts never block casts. `BoatController` renders Boat & Sea Chart panels, proximity pill, pushback toast/vignette, idea banner/arrow/beam, fog warning, tutorial card, edge-fog lerp. `ShoreWavesController` adds weather-reactive waves, rain pocks, and ambient motion. |
 | **Admin materials** | `AdminService` tops up every MaterialConfig item to 9,999 every 2 seconds for admins (sync only when changed); passcode remains only in `AdminService.luau`. |
 | **UI / audio pass** | Procedural pictograms replace letter glyphs on Phone apps, Travel bubbles, Satchel filter pills (including Materials), and Journal tabs; material tints, CraftCost owned/needed rows + Craft buttons with live refresh; `pine` travel icon; updated guide copy. Three CC0 SFXMint sounds are staged in `src/assets/Sounds/` for Creator Hub upload and `SoundConfig` wiring. |
 
@@ -727,7 +746,7 @@ Current state: parse clean, type analysis clean, `rojo build` clean.
 | **4** | Tool tiers, land expansion, traveling Ferryman | ✅ Implemented |
 | **5** | Atmosphere, weather, serenity, visits, guestbook | ✅ Implemented |
 | **6** | QoL, settings/admin, audio/feedback polish, onboarding, move mode, held-harvest fix, 2-player hardening, phone menu, terrain/travel/transition/sign polish | ✅ Implemented — Studio/live checklist pending |
-| **Expansion** | Border ring, denser inner peaks, Heartwood Forest + axe/chop + caches, Heartwood Grove, material crafting + 4 furniture pieces, indoor Build Mode, Cove Bike, expanded ocean + barriers, admin materials, procedural pictograms/UI, world map | Implemented in code - uncommitted; Studio checklist pending |
+| **Expansion** | Border ring, denser interior peaks, Heartwood Forest + axe/chop + caches, Heartwood Grove, material crafting + 4 furniture pieces, indoor Build Mode, Cove Bike, ocean rework + boats + regions + 14 fish, admin materials, procedural pictograms/UI, world map | Implemented in code; Studio checklist in `docs/PHASE6_OCEAN_TESTING.md` pending |
 
 ### Ideas for later
 

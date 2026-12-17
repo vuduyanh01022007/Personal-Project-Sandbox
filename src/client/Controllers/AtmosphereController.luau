@@ -49,6 +49,9 @@ local windFolder: Folder? = nil
 local windLeaves: { Part } = {}
 local windLeafData: { { x: number, y: number, z: number, phase: number, speed: number, lift: number } } = {}
 local WIND_LEAF_COUNT = 20
+-- 0..1 outer-sea stormwall fog added by BoatController as the player's own
+-- boat approaches OceanConfig.BoatLimit. Server state still owns weather.
+local boatEdgeFog = 0
 
 local RAIN_DROP_COUNT = 150
 local RAIN_SPREAD = 95
@@ -524,6 +527,14 @@ local function applyLighting(dt: number)
 		targetBrightness *= 1 - localCloud * 0.22
 	end
 
+	if boatEdgeFog > 0.001 then
+		-- Outer-sea fog wall: the cove's edge fades into pale sea-mist.
+		local edgeFogColor = Color3.fromRGB(176, 192, 198)
+		targetFogColor = targetFogColor:Lerp(edgeFogColor, boatEdgeFog * 0.85)
+		targetFogStart *= 1 - boatEdgeFog * 0.62
+		targetFogEnd *= 1 - boatEdgeFog * 0.72
+	end
+
 	Lighting.ClockTime = clock
 	Lighting.Ambient = Lighting.Ambient:Lerp(targetAmbient, alpha)
 	Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(targetOutdoor, alpha)
@@ -633,6 +644,14 @@ end
 
 function AtmosphereController.getClock(): number
 	return currentClock()
+end
+
+function AtmosphereController.setBoatEdgeFog(strength: number)
+	boatEdgeFog = math.clamp(strength, 0, 1)
+end
+
+function AtmosphereController.getBoatEdgeFog(): number
+	return boatEdgeFog
 end
 
 function AtmosphereController.start()

@@ -89,8 +89,10 @@ function WorldLayout.getExclusions(): { Rect }
 		-- foothills. Stays clear of Coastal Orchard (x -84..-28) and the coast
 		-- exclusions; TerrainBuilder keeps this flat for the hand-built range.
 		{ MinX = -430, MaxX = -90, MinZ = -180, MaxZ = 195 },
-		-- Coast, beach, pier, and the open sea.
-		{ MinX = -600, MaxX = 600, MinZ = -650, MaxZ = -95 },
+		-- Coast, beach, pier, sea features, and the open ocean rework. Covers
+		-- the full sea footprint plus the scatter margin out to TerrainExtent
+		-- so meadow trees and terrain tiles never spawn in the water.
+		{ MinX = -680, MaxX = 680, MinZ = -680, MaxZ = -95 },
 	}
 end
 

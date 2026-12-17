@@ -5,7 +5,7 @@
 **Branch:** `main`  
 **Latest code commit:** `e05826f` post-Phase 6 polish pass on `main`; the **Expansion Pass** is implemented on top of it in the working tree (uncommitted at the time of writing).
 **Clean test build:** `.\scripts\test-latest.ps1`, or `rojo build -o SaltpineCove.rbxlx`  
-**Status:** Phases 1-6 plus the Expansion Pass (border mountain ring, denser interior peaks, dense Heartwood Forest with axe chopping and caches, Heartwood Grove discovery, material-cost crafting with four new furniture pieces, indoor Build Mode, Cove Bike, expanded ocean + barriers, admin material top-up, procedural pictogram/UI pass) are implemented; parse, typecheck, and build are clean. Remaining work is the interactive Studio visual/functional pass, two-player live-server pass, and audio asset upload/wiring (see `docs/PHASE6_TESTING.md` and `docs/world-map.html`).
+**Status:** Phases 1-6 plus the **Expansion Pass** (border mountain ring, six-peak connected mountain range, dense Heartwood Forest with axe chopping and caches, Heartwood Grove discovery, material-cost crafting with four new furniture pieces, indoor Build Mode, Cove Bike, ocean rework with walkable beach / boat rentals / four fishing regions with 14 fish / lighthouse, reef, islands, hotspots, collectibles, ambient life, admin material top-up, procedural pictogram/UI pass) are implemented; full `luau-compile`, `luau-lsp analyze`, and `rojo build` are clean. Remaining work is the interactive Studio visual/functional pass (`docs/PHASE6_TESTING.md`, `docs/PHASE6_OCEAN_TESTING.md`), two-player live-server pass, and audio asset upload/wiring.
 
 ---
 
@@ -22,7 +22,14 @@
 - **Indoor building** (`ShelterBuilder`, `ShelterService`, `BuildController`, `GridMath`): interior floor marked `BuildInteriorFloor`; `ShelterState` exposes `InteriorMinX/MaxX/MinZ/MaxZ`, `InteriorFloorY`, `HasInterior`; `GridMath.IsWithinRegion` and BuildController accept placements wholly in yard or wholly in interior; move mode crosses regions; existing `BuildController` anti-spam/action guard preserved.
 - **Cove Bike** (`TransportService.luau`, `BikeRideController.luau`, new): server-only, no persistence, 1.35x scaled model, welded mount seated over the saddle + WalkSpeed 26/JumpPower 58/JumpHeight 8.6; `RideBike` prompt hides while riding; client `BikeRideController` applies an R6/R15 pedaling pose (seated hips/knees/arms/torso lean) and spins wheels/crank with ground travel, restoring everything on park/death; E parks after 1.5 s arm delay (server `ParkBike` remote + rider-scoped client input), restores previous stats (admin floor 18), death/respawn/leave cleanup and return home to `(32, 26)` (yaw -32 degrees).
 - **Axe, chop progress & rider fixes** (`EquipService`, `ForestService`, `TransportService`, `BikeRideController`): rebuilt `buildAxe` into clean non-overlapping haft/grip/eye/bit/edge parts; choppable trees carry `RequiredHits` derived from species/scale and server-authoritative `Hits` with a floating `ChopProgress` BillboardGui (6 s inactivity reset); bike no longer shows the Ride Bike prompt while ridden, is scaled up, and plays a riding animation.
-- **Ocean expansion + invisible barriers** (`ExplorationService`): SeaWater shelf/deep sheets and CoastSeaBed/DeepSeaBed enlarged with abutting seams; `OceanBarriers` folder with eight 16-stud, `CanQuery=false` walls: shoreline z=-166 split around pier gap x -6.4..6.4, pier end z=-212 and sides x +/-7, outer limits x +/-690 and z=-1100.
+- **Ocean border bug fixed** (was `ExplorationService.buildOceanBarriers`): eight invisible, colliding 16-stud `OceanBarrier` parts (shoreline z=-166 split at the pier gap, pier side/end walls, and outer x +/-690 / z -1100 walls) sealed the beach and blocked wading. They are removed; no walk-blocking ocean walls remain.
+- **Ocean configuration** (`src/shared/Config/OceanConfig.luau`, new): `WaterlineZ = -163`, `ShoreWalkLimit = 16` (so `ShoreWalkLimitZ = -179` wading line), `SeaBounds/FishingBounds = x -600..600, z -660..-163`, `BoatLimit/BoatBounds = x -560..560, z -620..-184` (40-stud outer safety margin). Regions: `Shallows` (z > -225), `Reef` (circle at 110,-350 r=58), `OpenSea` (z > -430), `DeepTrench` (z <= -430). `BoatConfig.luau`, new: tiers, handling, tutorial text, cooldown intervals, spawn at `(-26, water, -236)`, dock prompt key C.
+- **Ocean builder** (`src/server/Services/OceanBuilder.luau`, new; called from `ExplorationService.init` in place of the old `buildCoast`/`buildSea`/`buildOceanBarriers`): 200 `FishingZone` water slabs in a 20x10 grid named `SeaWater_<col>_<row>` (60x48 each, each carrying `FishingRegion` and tinted turquoise shallows to navy trench), stepped seabed shelves, beach/dressing, extended pier to z -252, 32x10 T-head at z -255 with railings/benches/cleaning counter, 8x24 floating slip finger at `(-18, -238)`, mooring posts/ropes, promenade + pier + T-head lamps (`EnvironmentService.registerNightLamp` alias now wraps `registerLamp`; both new ocean/boat lamps call it), buoy rope line at z -179 with "SHALLOWS END HERE ? BOATS ONLY BEYOND" boards, BOAT DOCK sign + `OpenBoatDock` ProximityPrompt, outer buoys/channel markers, Lighthouse Islet `(-250,-470)` with rotating-beam part and night lamp, Gull Rock `(130,-280)` / Heron Cay `(-170,-330)` fishing islands with palms/huts, shipwreck `(280,-500)`, coral reef, kelp forest, whale spout, seagull/dolphin/turtle props, night plankton specks, and an invisible `BoatBarrier` part (collision group `BoatBarrier`, collides only with boats, not characters) at z -182. Collision groups: `Boat`, `BoatBarrier`, `BoatWorld` (solid ocean geometry) ? boats collide with `BoatWorld`/`BoatBarrier`/boats only; characters still collide with Default/BoatWorld geometry and never with boats or the barrier. Prints `[SaltpineCove][Ocean] sea ready: 4 regions, N parts, 6 landmarks, boat dock online`.
+- **Boat service** (`src/server/Services/BoatService.luau`, new): server owns `BoatRequest` (`Sync`/`Summon`/`Dock`/`Dismiss`/`Buy`/`ClearIdea`), one boat per player in `Workspace.SaltpineBoats` with `OwnerUserId` attribute, dock proximity validation, tier upgrades with coins + materials and `EconomyService.canSpend` (75-coin reserve), hull built with `VehicleSeat` + `LinearVelocity` (water level + gentle sine bob) + `AlignOrientation`, hull network ownership to the driver, server clamp of horizontal speed and `BoatBounds` soft turn-back, 4 Hz walker check raycasting own `HumanoidRootPart` with smooth `PivotTo` pushback past the wading line (exempting seated drivers and raised `OceanWalkable` decks), 4 Hz boat bounds check, outer-fog `NearLimit` state, weather speed/bob modifiers (Storm rejects tier-1/2 speed and raises bob; tier-3 sails through), bow lantern registered via `EnvironmentService.registerNightLamp` and unregistered on destroy, 60 s unoccupied despawn, `BoatStateSync` every 0.25 s, cleanup on death/respawn/leave/travel/visit, fish-school hotspots (55-110 s spawn, 120-180 s life, radius 10, models in `Workspace.SaltpineOceanHotspots` with `HotspotX/Z/Radius` attributes used by `FishingService` for 1.3x luck), drifting crates/bottles in `Workspace.SaltpineOceanCollectibles` with ProximityPrompt pickup and config respawns. Prints `[SaltpineCove][Ocean] boat rentals, wading limit, hotspots, and drifting finds ready`.
+- **Fishing regions & fish** (`FishingConfig.luau`, `FishingService.luau`, `FishingController.luau`): 10 new fish (Sandbar Goby, Opal Sardine, Coral Clownfish, Coral Pipefish, Kelp Seahorse, Twilight Mackerel, Moonlit Halibut, Angler Lanternfish, Tideglass Marlin, Abyssal Gulper) alongside the original four = 14 total; `RegionPools` per region; `rollFish(luck, region)` uses `ExplorationConfig.Rarity` weights with existing luck adjustment. Server `isWaterPoint` raycast returns `(ok, region, hitPos)` derived from the hit's own position and `OceanConfig.getRegion`; session stores `Region`/`Target`/`FromBoat`. Boat casts require speed < 3 studs/s and cancel when the hull exceeds 4.0 studs/s or the boat is gone (1 Hz monitor + bite-delay and reel checks); hotspot luck multiplies into `getLuckMultiplier`. Boat/collectible folders are excluded from cast rays on server and client; water raycasts use `IgnoreWater = true`. Client `FishingController` speed-gates casts in its own boat, excludes boat parts (aka `BoatPart` tag/folders), and shows the cast prompt as before.
+- **Boat client** (`src/client/Controllers/BoatController.luau`, new): Boat & Sea Chart panel (tabs Boat/Chart), Boat HUD pill, C key toggles dock/dock panel (`Dock` while seated), OpenBoatDock prompt listener, `BoatStateSync` state, on-foot proximity pill (*The tide pulls hard past here.* / *A boat will take you further. Rent one at the Pier Dock.*) within 12 studs of z -179 with 20 s dismissal cooldown, pushback toast + soft-blue four-strip edge vignette (peak opacity 0.15, 0.4 s), first-time gold "New Idea: Sail the Cove." banner with dialog arrow and local gold dock beam (10 s, powered by server `IdeaSerial` and persisted `Settings.SailCoveIdeaSeen`), outer fog warning pill + `AtmosphereController.setBoatEdgeFog` lerp for fog colour/start/end, and first-boarding tutorial card. Panel calls `UIController.setBoatPanelHandler`; registered in `client/init.client.luau` after `ShoreWavesController`.
+- **Ocean client visuals** (`ShoreWavesController.luau`, `AtmosphereController.luau`, `UIController.luau`): waves/breakers/ripples gathered from `CoastalShore` + `CoastalShore/Water` (names `SeaWater_*`), weather-responsive chop; rain pocks; bobbing floats/buoys; lighthouse beam only at night; night plankton; swaying kelp; seagull/dolphin/whale/turtle/hotspot ring motion; optional SFX only through existing safe cues. `AtmosphereController` keeps its weather blend and adds the `boatEdgeFog` lerp. `UIController` adds `boat` phone icon, Phone app "Boat & Chart" (C hint), guide line, dynamic journal total (removed hard-coded "0 / 12"), and `setBoatPanelHandler`.
+- **Data schema v8**: `PlayerData.Boat = { Tier = 1..3 }`, `Settings.SailCoveIdeaSeen = boolean` (default false); `Types.luau` adds `OceanRegion`, `BoatTier`, `BoatData`, `BoatState`, `PanelKind` values `Boat`/`Chart`; `Net.luau` adds `BoatStateSync` (server->client) and `BoatRequest` (client->server, budget Rate 0.5 / Burst 2); `FishingConfig.CancelDistance` stays 30; `TravelService` and `SocialService` call `BoatService.clearForPlayer` on travel/visit/home; `WorldLayout` coast exclusion is now `{ MinX = -680, MaxX = 680, MinZ = -680, MaxZ = -95 }`; `TravelConfig` Coast & Pier subtitle mentions the Boat Dock.
 - **Admin materials** (`AdminService`): `ADMIN_MATERIAL_STOCK = 9999`, 2-second top-up alongside coins (sync only when changed); passcode still only in `AdminService.luau`.
 
 ### UI & audio
@@ -33,7 +40,7 @@
 
 ### Map & desktop tooling
 
-- `docs/world-map-data.js` is the editable world-map source (29 areas incl. 12 lots, 16 paths, 33 peaks, 37 markers, 8 ocean barriers, 9 exclusions, 19 tracker items + 14 Studio checks). `scripts/build-world-map.mjs` generates deterministic `docs/world-map.svg`; `docs/world-map.html` + `world-map.js` + `world-map.css` provide the interactive viewer.
+- `docs/world-map-data.js` is the editable world-map source (29 areas incl. 12 lots, 16 paths, 33 peaks, 37 markers, 9 exclusions, 19 tracker items + 14 Studio checks) ? *predates the ocean rework and six-peak mountain names; refresh it with `node scripts/build-world-map.mjs` before publishing a new poster*. `scripts/build-world-map.mjs` generates deterministic `docs/world-map.svg`; `docs/world-map.html` + `world-map.js` + `world-map.css` provide the interactive viewer.
 - Obsidian vault is the repo root; home note is `docs/Home.md`. `.obsidian/` is local workspace state and not committed.
 - Figma Desktop has the poster imported into an editable draft (see `Figma/README.md` and `Figma/figma-import-screenshot.png`).
 
@@ -224,6 +231,8 @@ src/
       FishingConfig.luau
       TravelConfig.luau
       WorldLayout.luau
+      OceanConfig.luau
+      BoatConfig.luau
       ToolsConfig.luau
       LandConfig.luau
       MerchantConfig.luau
@@ -254,8 +263,11 @@ src/
       TerrainBuilder.luau
       JournalService.luau
       ExplorationService.luau
+      MountainBuilder.luau
+      OceanBuilder.luau
       FishingService.luau
       TravelService.luau
+      BoatService.luau
       ToolService.luau
       LandService.luau
       MerchantService.luau
@@ -277,6 +289,7 @@ src/
       TravelCameraController.luau
       PerspectiveController.luau
       ShoreWavesController.luau
+      BoatController.luau
   assets/
 ```
 
@@ -289,28 +302,30 @@ src/
 5. `ExplorationService.init()`
 6. `FishingService.init()`
 7. `TravelService.init()`
-8. `EconomyService.init()`
-9. `AdminService.init()`
-10. `OnboardingService.setEconomyService(EconomyService)` then `OnboardingService.init()`
-11. `FarmingService.init()`
-12. `ToolService.init()`
-13. `LandService.init()`
-14. `MerchantService.init()`
-15. `EquipService.init()`
-16. `ShelterService.init()`
-17. `AtmosphereService.init()`
-18. `SerenityService.init()`
-19. `SocialService.init()`
-20. Register `DataSync` snapshot hook (built snapshots include `LockedItems`, `Onboarding`, and all Settings defaults).
-21. Register `GetSnapshot` RemoteFunction.
+8. `BoatService.init()`
+9. `EconomyService.init()`
+10. `AdminService.init()`
+11. `OnboardingService.setEconomyService(EconomyService)` then `OnboardingService.init()`
+12. `FarmingService.init()`
+13. `ToolService.init()`
+14. `LandService.init()`
+15. `MerchantService.init()`
+16. `EquipService.init()`
+17. `ShelterService.init()`
+18. `AtmosphereService.init()`
+19. `SerenityService.init()`
+20. `SocialService.init()`
+21. `TransportService.init()`
+22. Register `DataSync` snapshot hook (built snapshots include `LockedItems`, `Onboarding`, and all Settings defaults).
+23. Register `GetSnapshot` RemoteFunction.
 
-Order matters: `JournalService` registers its data-loaded sync before snapshot; `ExplorationService` must build `FishingZone` tags before `FishingService`; `TravelService` needs `FishingService`; `ExplorationService` registers lanterns with `EnvironmentService` after lamp arrays exist; `EnvironmentService` builds trails/market before economy stands; `OnboardingService` must have economy injected before any claim; Farming/Shelter callbacks register before the initial snapshot.
+Order matters: `JournalService` registers its data-loaded sync before snapshot; `ExplorationService` must build `FishingZone` tags before `FishingService`; `TravelService` needs `FishingService`; `BoatService` needs `ExplorationService` (water/ocean built) and `EnvironmentService` lamp registry; `ExplorationService` registers lanterns with `EnvironmentService` after lamp arrays exist; `EnvironmentService` builds trails/market before economy stands; `OnboardingService` must have economy injected before any claim; Farming/Shelter callbacks register before the initial snapshot.
 
 **Require-cycle rule:** `EconomyService` top-requires `OnboardingService`, so `OnboardingService` does not require `EconomyService`; `init.server` injects `{ addCoins }` via `OnboardingService.setEconomyService(EconomyService)` and has a direct-credit fallback. Do not invert this.
 
 ### Client bootstrap order (`src/client/init.client.luau`)
 
-`SettingsController.start()` → `SoundController.start()` → UI/FX wiring and `FeedbackController.start()` → gameplay controllers (Interaction, Build, Fishing, Music, Atmosphere, TravelCamera, TravelTransition, ShoreWaves, Perspective). `MusicController` and `AtmosphereController` obtain lazily created SoundGroups from `SoundController`, so they work even if started independently.
+`SettingsController.start()` → `SoundController.start()` → UI/FX wiring and `FeedbackController.start()` → gameplay controllers (Interaction, Build, Fishing, Music, Atmosphere, TravelCamera, TravelTransition, ShoreWaves, BoatController, Perspective). `MusicController` and `AtmosphereController` obtain lazily created SoundGroups from `SoundController`, so they work even if started independently.
 
 ---
 
@@ -322,13 +337,13 @@ Order matters: `JournalService` registers its data-loaded sync before snapshot; 
 
 - `DataSync`, `CoinsChanged`, `InventoryChanged`, `PlotUpdated`, `ShelterStateSync`, `Toast`, `OpenPanel`
 - `JournalSync`, `JournalDiscovery`, `ToolsSync`, `ZonesSync`, `MerchantStateSync`, `FishingState`, `AtmosphereState`, `SerenitySync`, `SocialSync`, `GuestbookSync`, `SettingsSync` (as existing)
-- **New:** `LockedItemsSync` (`{ [itemId]: boolean }`), `WorldFeedback` (`{ Position, Kind, Label, ColorHex? }`), `OnboardingSync` (`{ Steps, Claimed, Dismissed }`), `AdminStateSync` (`{ Admin: boolean }`), `TravelTransition` (`"Out"`, destinationName? / `"In"`)
+- **New:** `BoatStateSync` (`Types.BoatState`), `LockedItemsSync` (`{ [itemId]: boolean }`), `WorldFeedback` (`{ Position, Kind, Label, ColorHex? }`), `OnboardingSync` (`{ Steps, Claimed, Dismissed }`), `AdminStateSync` (`{ Admin: boolean }`), `TravelTransition` (`"Out"`, destinationName? / `"In"`)
 
 ### Client → server
 
 - Existing: `EquipItem`, `PlantRequest`, `WaterRequest`, `HarvestRequest`, `BuySeed`, `SellCrop`, `SellAll`, `BuyFurniture`, `PlaceFurniture`, `RemoveFurniture`, `UpgradeShelter`, `ToggleFurniture`, `ForageRequest`, `FishingCast`, `FishingReel`, `TravelRequest`, `TeleportRequest`, `UpgradeTool`, `ClaimLand`, `MerchantBuy`, `VisitRequest`, `VisitLeave`, `SetPrivacy`, `BlockVisitor`, `UnblockVisitor`, `GuestbookSign`, `UpdateSetting`, etc.
-- **New:** `LockItem(itemId)`, `MoveFurniture(uid, gridX, gridZ, rotation)`, `OnboardingClaim(stepId)`, `OnboardingDismiss()`
-- Budgets: LockItem 3/s burst 6; MoveFurniture 6/s burst 12; OnboardingClaim 1/s burst 3; OnboardingDismiss 0.5/s burst 2.
+- **New:** `BoatRequest(payload)` with Actions `Sync`/`Summon`/`Dock`/`Dismiss`/`Buy`/`ClearIdea`, plus `LockItem(itemId)`, `MoveFurniture(uid, gridX, gridZ, rotation)`, `OnboardingClaim(stepId)`, `OnboardingDismiss()`
+- Budgets: BoatRequest 0.5/s burst 2; LockItem 3/s burst 6; MoveFurniture 6/s burst 12; OnboardingClaim 1/s burst 3; OnboardingDismiss 0.5/s burst 2.
 
 ### `UpdateSetting` keys
 
@@ -342,11 +357,11 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 ---
 
-## 7. Data schema (v7)
+## 7. Data schema (v8)
 
 ```lua
 {
-    SchemaVersion = 7,
+    SchemaVersion = 8,
     Coins = 100,
     Inventory = { seed_turnip = 3, tool_watering_can = 1, tool_fishing_rod = 1, tool_forage_basket_reed = 1 },
     Plots = {
@@ -361,6 +376,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
     Journal = { -- [[id]] = { DiscoveredAt, Count } },
     Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
     UnlockedZones = {},
+    Boat = { Tier = 1 }, -- 1 Rowboat (free), 2 Cedar Skiff, 3 Tideglass Sailboat
     Settings = {
         Privacy = "Everyone",
         PlotPrivacy = "Everyone", -- mirrored with Privacy
@@ -376,6 +392,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
         SfxVolume = 0.85,
         GraphicsQuality = "High",
         ProtectUpgradeMaterials = true,
+        SailCoveIdeaSeen = false, -- once-per-profile "Sail the Cove" banner
     },
     LockedItems = { -- [[itemId]] = true },
     Onboarding = {
@@ -392,8 +409,8 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 ### DataService behavior
 
 - DataStore `SaltpineCove_PlayerData`; autosave every 120s; save on `PlayerRemoving` and `BindToClose`; retries loads/saves; session lock 300s TTL with stale-lock reclaim on final retry; skips autosave while leaving; in-memory fallback when Studio API access is off; never overwrites real data with defaults.
-- Migration is in-place; `SCHEMA_VERSION = 7`. Legacy v1–v6 profiles keep Coins, Inventory, Plots, Shelter, Journal, Tools, UnlockedZones, Settings, Guestbook and gain defaults for new fields.
-- Sanitation: `Shelter.PlacedItems` validates ItemId, generates missing Uids, normalizes rotation, floors grid coords, preserves `State.IsLit`; plots preserve `IsMutated`; Coins clamp up to the 75 reserve; NaN/Infinity guards in economy/inventory/merchant; `LockedItems` accepts only literal `true` for known `ItemsConfig` ids; `Onboarding` accepts only known step ids; volumes clamp 0..1 without flooring; GraphicsQuality whitelist; `Privacy`/`PlotPrivacy` mirrored both ways (valid `PlotPrivacy` wins, else `Privacy`); guestbook keeps newest 50 cleaned entries.
+- Migration is in-place; `SCHEMA_VERSION = 8`. Legacy v1-v7 profiles keep Coins, Inventory, Plots, Shelter, Journal, Tools, UnlockedZones, Settings, Guestbook and gain defaults for new fields (`Boat.Tier = 1`, `Settings.SailCoveIdeaSeen = false`).
+- Sanitation: `Boat.Tier` clamps 1..3; `Settings.SailCoveIdeaSeen` is boolean; `Shelter.PlacedItems` validates ItemId, generates missing Uids, normalizes rotation, floors grid coords, preserves `State.IsLit`; plots preserve `IsMutated`; Coins clamp up to the 75 reserve; NaN/Infinity guards in economy/inventory/merchant; `LockedItems` accepts only literal `true` for known `ItemsConfig` ids; `Onboarding` accepts only known step ids; volumes clamp 0..1 without flooring; GraphicsQuality whitelist; `Privacy`/`PlotPrivacy` mirrored both ways (valid `PlotPrivacy` wins, else `Privacy`); guestbook keeps newest 50 cleaned entries.
 - APIs: `getData`, `waitForData`, `onPlayerDataLoaded`, `forEachLoadedPlayer`, `saveNow`, `UpdateSetting`, `init`.
 
 ---
@@ -416,8 +433,9 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 ### Mountain, coast, fishing, journal, travel (Phase 3)
 
 - Central Mountain Cliff 124×96 base, 81-stud summit, six tiers, waterfall/pond, plus North/South/East/Southeast satellite peaks, gravel loop paths, stairs, and 8 mountain forage nodes. 5 coast forage nodes. 12 journal discoveries (8 forage/rare + 4 fish), rarities Common/Uncommon/Rare/Mythic with weights 55/28/13/4.
-- 460-stud sand beach with seaward west notch, pier, promenade lamps/palms, layered ocean shelf; animated shore waves on client; `FishingZone` water tag.
-- Fishing state machine `Idle → Casting → WaitingForBite → Reeling`; bite 2.5–6s; crosshair raycast requires first hit `FishingZone`; timing bar minigame; tool luck effects.
+- 460-stud sand beach with seaward west notch, pier extended to `z -252` with a 32x10 T-head and floating 8x24 slip finger, promenade/pier/dock lamps (18 promenade + pier pairs + T-head), layered seabed; animated shore waves, breakers, ripples and rain pocks on client; `FishingZone` + `FishingRegion` on 200 water slabs, 4 regions (Shallows/Reef/OpenSea/DeepTrench).
+- Ocean rework: no walk-blocking walls; server soft wading pushback past `z = -179`; free rowboat + 2 paid tiers (`Driftwood Rowboat`, `Cedar Skiff`, `Tideglass Sailboat`); fish-school hotspots (1.3x luck); drifting crates (Coins) + message bottles (forage/rare items); Lighthouse Islet with night beam, Gull Rock/Heron Cay fishing islands with palms and huts, Shipwreck, coral reef, kelp forest, outer buoys/channel markers, seagulls/dolphins/whale spout/night plankton/reef turtles.
+- Fishing state machine `Idle -> WaitingForBite -> Reeling`; bite 2.5-6s; server-derived region from the water hit (`OceanConfig.getRegion`); region-weighted `rollFish(luck, region)` over **14 fish** (original 4 + 10 new) using `ExplorationConfig.Rarity` weights (deeper pools hold rarer fish) with rod x Serenity luck stacking; crosshair raycast requires first hit `FishingZone` inside `FishingBounds`; cast ray ignores boats/collectibles/hotspots; boat casts require speed < 3 studs/s and cancel > 4.0; timing bar minigame; tool luck effects.
 - Journal (`J`) tabs and discovery banner; Fast Travel (`T`) with server-owned positions/yaw and 3s cooldown; `TravelCameraController` aligns camera on arrivals/visits/respawns; `TravelTransitionController` adds the cozy full-screen travel fade with respawn/jump fallback. Destinations are Farm, Homestead (own gate approach), Market Plaza, Mountain Cliff, Coast & Pier, and Ferry Landing; `"shelter"` remains a server alias for `"homestead"`.
 
 ### Tools, land, Ferryman (Phase 4)
@@ -426,6 +444,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 - Land zones: Cliffside Terrace (+6 plots, 300c + 4 Driftwood, `(52, 6.1, -78)`), Coastal Orchard (+8 plots, 650c + 3 Moon Shell, 1.15× growth, `(-56, 1.8, -86)`), deed signposts, fences hidden on claim, dynamic persistent plots.
 - Ferryman: first arrival 60s, docked 300s, away 120s, 3 featured goods at 1.5×–2.0×, rare stock Moonlit Orchid Seed/Chime/Koi Pond, dock `(13, 0.4, -194)`, prompt radius 18 (24 trade), live countdown modal, docked HUD pill (Phase 6).
 - Schema v5 for Tools/UnlockedZones.
+- Schema v7 added LockedItems + Onboarding; schema v8 (ocean rework) adds `Boat.Tier` and `Settings.SailCoveIdeaSeen`.
 
 ### Atmosphere, serenity, social (Phase 5)
 
@@ -494,7 +513,8 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 | Move / look | WASD / mouse |
 | Jump | Space |
 | Tend plot / forage node / stands | E near target |
-| Cast / reel fishing | E or click near water; Space/click timing bar |
+| Cast / reel fishing | E or click near water/from a still boat; Space/click timing bar |
+| Boat dock / summon / dock boat | C, BOAT HUD pill, BOAT DOCK prompt, or Phone Boat & Chart app |
 | Select hotbar item | click, 1–9, satchel filter pills |
 | Open Phone menu | MENU button |
 | Journal / Travel / Social / Workshop / First person / Mute | J / T / V / U / P / M (or Phone apps) |
@@ -531,7 +551,7 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 - Satchel filters + continuous planting; Controls & Guide keyboard/touch; Phone menu open/apps/scroll/transitions; Build app closes Phone, fires once, keeps Build Mode active, never reopens Achievements; Achievements app mark/claim/dismiss/persistence; TRAVEL [T] ready pill.
 - Held-harvest hip placement and cleanup.
 - Night interior lanterns/light spill and roof/window look; extra lamps; expanded beach/west notch vs South Crag; terrain smoothing feel; Shelter Lane sign/chat overlap.
-- Schema v6→v7 migration (real old profile or simulated save) and malformed-field sanitation.
+- Schema v7->v8 migration (real old profile or simulated save) and malformed-field sanitation.
 - **Two-player live-server pass:** visit, privacy/block, guestbook, host leave/disconnect mid-visit, Build Mode during visit end, concurrent farming/selling/building, independent saves/settings/locks/onboarding.
 
 ### Known risks to watch
@@ -562,7 +582,7 @@ Proximity prompts map to gamepad X. Build bar provides touch controls on mobile;
 
 ## 14. Important files and APIs
 
-- Server: `AdminService`, `OnboardingService`, `DataService` (schema v7/UpdateSetting), `EconomyService` (`isUpgradeMaterial`, lock/protect, feedback), `ShelterService` (`MoveFurniture`, visitor guards), `ShelterBuilder` (yard + interior lanterns), `EquipService` (held-harvest cosmetic), `SocialService` (host-leave cleanup), `init.server.luau`.
+- Server: `AdminService`, `OnboardingService`, `DataService` (schema v8/UpdateSetting), `BoatService`, `OceanBuilder`, `EconomyService` (`isUpgradeMaterial`, lock/protect, feedback), `ShelterService` (`MoveFurniture`, visitor guards), `ShelterBuilder` (yard + interior lanterns), `EquipService` (held-harvest cosmetic), `SocialService` (host-leave cleanup), `init.server.luau`.
 - Shared: `Types.luau`, `Net.luau`, `OnboardingConfig.luau`, `SoundConfig.luau`, `AtmosphereConfig.luau`, `WorldLayout.luau`, `ToolsConfig.luau`, `LandConfig.luau`, `ShelterConfig.luau`.
 - Client: `SettingsController`, `SoundController`, `FeedbackController`, `UIController` (Phone menu + Achievements), `TravelTransitionController`, `InteractionController`, `BuildController`, `AtmosphereController`, `MusicController`, `init.client.luau`.
 - Useful APIs: `DataService.getData/waitForData/onPlayerDataLoaded/forEachLoadedPlayer/UpdateSetting`; `InventoryService.add/remove/count/has/sync`; `EconomyService.spendCoins/addCoins/getCoins/canSpend/getMinimumCoins/isUpgradeMaterial/fireWorldFeedback`; `OnboardingService.markStep/getState/sync/setEconomyService`; `ShelterService.getState/MoveFurniture` via remote; `UIController.getShelterState/getBuildSelectedItemId/isBuildMode/setBuildMode/setBuildToggleHandler/openPanel/closePanel/setBuildComfortPreview/setBuildMoveActive/setBuildMoveHandler/getPlot/getToolTier`; `SoundController.start/play/getGroup`; `SettingsController.get/set/onChanged/apply`; `Net.on/fireClient/fireServer/handleFunction`.
@@ -611,7 +631,7 @@ Full detail with per-feature checks is in [`docs/PHASE6_TESTING.md`](docs/PHASE6
 - [ ] Satchel filters/hotkeys, continuous planting, Controls & Guide (`H`/`?`, touch-aware), Phone menu apps/scroll/transitions, Build app handoff, Achievements mark/claim/dismiss/persist, TRAVEL [T] ready pill.
 - [ ] Terrain tiling looks seamless; Farm vs Homestead travel and outside-gate arrival; full-screen travel fades + respawn fallback; all signboards raised/facing correctly; brighter shop campfire and paper lantern glow.
 - [ ] Held-harvest hip cosmetic visible on select and fully cleaned on switch/deselect/death/respawn/leave.
-- [ ] Schema v6→v7 migration preserves data and sanitizes malformed new fields.
+- [ ] Schema v7->v8 migration preserves data and sanitizes malformed new fields (Boat tier clamp, SailCoveIdeaSeen boolean).
 - [ ] **Two-player live server:** visit/privacy/block, guestbook, host leave/disconnect mid-visit (toast, teleport home, modal/draft clear, Build Mode exit, fishing cancel), independent concurrent farming/selling/building, no guest edits to host shelter, independent persistence.
 
 ---

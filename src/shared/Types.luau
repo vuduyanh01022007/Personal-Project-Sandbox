@@ -10,6 +10,28 @@ export type RarityTier = "Common" | "Uncommon" | "Rare" | "Mythic"
 
 export type Biome = "Mountain" | "Coast" | "Sea"
 
+export type OceanRegion = "Shallows" | "Reef" | "OpenSea" | "DeepTrench"
+
+export type BoatTier = number
+
+export type BoatData = {
+	Tier: number,
+}
+
+export type BoatState = {
+	HasBoat: boolean,
+	Seated: boolean,
+	Tier: number,
+	TierName: string,
+	MaxSpeed: number,
+	BoatPosition: Vector3?,
+	BoatYaw: number,
+	NearLimit: boolean,
+	PushSerial: number,
+	IdeaSeen: boolean,
+	IdeaSerial: number,
+}
+
 export type JournalTab = "Mountain" | "Coast" | "Fish"
 
 export type FurnitureInteraction = "ToggleLight" | "Sit" | "None"
@@ -327,6 +349,8 @@ export type SettingsData = {
 	GraphicsQuality: GraphicsQuality?,
 	-- When true, Sell All keeps upgrade materials in the satchel.
 	ProtectUpgradeMaterials: boolean?,
+	-- Wayfinding: the once-per-profile "Sail the Cove" idea banner.
+	SailCoveIdeaSeen: boolean?,
 }
 
 export type NeighborInfo = {
@@ -376,6 +400,7 @@ export type PlayerData = {
 	Guestbook: { [string]: GuestbookEntry },
 	LockedItems: LockedItems,
 	Onboarding: OnboardingState,
+	Boat: BoatData,
 }
 
 export type ClientSnapshot = {
@@ -403,6 +428,8 @@ export type PanelKind =
 	| "Merchant"
 	| "Social"
 	| "Settings"
+	| "Boat"
+	| "Chart"
 
 export type ToastTone = "info" | "success" | "error"
 

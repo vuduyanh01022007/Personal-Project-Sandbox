@@ -12,6 +12,7 @@ local Config = Shared:WaitForChild("Config")
 local TravelConfig = require(Config:WaitForChild("TravelConfig"))
 
 local FishingService = require(script.Parent.FishingService)
+local BoatService = require(script.Parent.BoatService)
 local SocialService = require(script.Parent.SocialService)
 local ShelterService = require(script.Parent.ShelterService)
 
@@ -69,6 +70,7 @@ local function travelTo(player: Player, destinationId: any)
 
 	-- A cast would keep waiting after the player jumps; pack it up first.
 	FishingService.cancelForPlayer(player, "You packed up your line and set off.")
+	BoatService.clearForPlayer(player, false)
 
 	-- "homestead" (and the legacy "shelter" alias, which TravelConfig.get
 	-- resolves to it) must resolve to the traveller's own lot, not the fixed

@@ -23,7 +23,7 @@ local Utils = Shared:WaitForChild("Utils")
 local GridMath = require(Utils:WaitForChild("GridMath"))
 local Text = require(Utils:WaitForChild("Text"))
 
-local SCHEMA_VERSION = 7
+local SCHEMA_VERSION = 8
 local STORE_NAME = "SaltpineCove_PlayerData"
 local AUTOSAVE_INTERVAL = 120
 local MAX_RETRIES = 3
@@ -72,6 +72,7 @@ local function defaultData(): Types.PlayerData
 		Journal = {},
 		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1, Axe = 1 },
 		UnlockedZones = {},
+		Boat = { Tier = 1 },
 		Settings = {
 			Privacy = "Everyone",
 			BlockedVisitors = {},
@@ -87,6 +88,7 @@ local function defaultData(): Types.PlayerData
 			SfxVolume = 0.85,
 			GraphicsQuality = "High",
 			ProtectUpgradeMaterials = true,
+			SailCoveIdeaSeen = false,
 		},
 		LockedItems = {},
 		Onboarding = { Steps = {}, Claimed = {}, Dismissed = false },
@@ -369,6 +371,7 @@ local function sanitizeData(raw: any): Types.PlayerData
 		data.Settings.FirstPerson = safeBooleanSetting(raw.Settings.FirstPerson, false)
 		data.Settings.AudioMuted = safeBooleanSetting(raw.Settings.AudioMuted, false)
 		data.Settings.ProtectUpgradeMaterials = safeBooleanSetting(raw.Settings.ProtectUpgradeMaterials, true)
+		data.Settings.SailCoveIdeaSeen = safeBooleanSetting(raw.Settings.SailCoveIdeaSeen, false)
 		data.Settings.MusicVolume = safeFloat01(raw.Settings.MusicVolume, 0.7)
 		data.Settings.AmbienceVolume = safeFloat01(raw.Settings.AmbienceVolume, 0.75)
 		data.Settings.SfxVolume = safeFloat01(raw.Settings.SfxVolume, 0.85)
@@ -409,6 +412,12 @@ local function sanitizeData(raw: any): Types.PlayerData
 			end
 		end
 		onboarding.Dismissed = raw.Onboarding.Dismissed == true
+	end
+
+	-- Ocean rework: boat tier. Unknown or legacy profiles start in the free rowboat.
+	if typeof(raw.Boat) == "table" then
+		local tier = safeInteger(raw.Boat.Tier, 1)
+		data.Boat.Tier = math.clamp(tier, 1, 3)
 	end
 
 	if typeof(raw.Guestbook) == "table" then

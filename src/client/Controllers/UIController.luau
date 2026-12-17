@@ -291,6 +291,9 @@ local modalToken = 0
 local instantActionGuardUntil = 0
 local phoneAppRefs: { [string]: PhoneAppRef } = {}
 local refreshPhoneAppsHook: (() -> ())? = nil
+-- BoatController registers an opener for the Boat & Sea Chart panel. It lives
+-- outside this file so the phone UI stays decoupled from boat gameplay.
+local boatPanelHandler: (() -> ())? = nil
 local toolsState: any = nil
 local zonesState: any = nil
 local merchantState: any = nil
@@ -591,6 +594,14 @@ IconKit.Icons = {
 			{ X = 0.2, Y = 0.64, W = 0.16, H = 0.07, Round = 0.5, Rotation = 35 },
 			{ X = 0.68, Y = 0.44, W = 0.07, H = 0.07, Round = 0.5 },
 		},
+	},
+}
+
+IconKit.Icons.boat = {
+	Parts = {
+		{ X = 0.5, Y = 0.64, W = 0.7, H = 0.24, Round = 0.35 },
+		{ X = 0.5, Y = 0.48, W = 0.1, H = 0.42, Round = 0.3 },
+		{ X = 0.64, Y = 0.42, W = 0.3, H = 0.24, Round = 0.12 },
 	},
 }
 
@@ -4883,7 +4894,7 @@ local function fillGuide(list: ScrollingFrame)
 			{ Key = "TAP", Text = "Satchel slot, plot, or button" },
 			{ Key = "DRAG", Text = "Scroll the satchel or lists" },
 			{ Key = "BUILD", Text = "Rotate · Move · Pick up · Done" },
-			{ Key = "MENU", Text = "Phone apps: Build, Journal, Achievements" },
+			{ Key = "MENU", Text = "Phone apps: Build, Journal, Boat, Achievements" },
 			{ Key = "TAP", Text = "Ferryman pill to sail to the pier" },
 			{ Key = "?", Text = "Open this guide any time" },
 		}
@@ -4902,6 +4913,7 @@ local function fillGuide(list: ScrollingFrame)
 			{ Key = "MENU", Text = "Phone apps & Achievements" },
 			{ Key = "P", Text = "First / third person" },
 			{ Key = "M", Text = "Music on / off" },
+			{ Key = "C", Text = "Boat dock / dock your boat" },
 			{ Key = "H", Text = "This guide" },
 		}
 	end
@@ -4927,6 +4939,7 @@ local function fillGuide(list: ScrollingFrame)
 	addGuideTip(right, "Crafting", "Craft furniture at the Carpentry Stand with coins plus forest materials.", 8)
 	addGuideTip(right, "Indoor building", "In Build Mode, aim at your house floor to place furniture indoors.", 9)
 	addGuideTip(right, "Cove Bike", "A Cove Bike waits at the farm. Ride it, then press E on it to park.", 10)
+	addGuideTip(right, "Boats", "Wade only a little past the shallows. Rent a boat at the Pier Dock (C or MENU > Boat) to fish the reef, open sea, and deep trench.", 11)
 end
 
 -- Phone apps -----------------------------------------------------------------
@@ -5105,7 +5118,7 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Icon = "journal",
 		Accent = Palette.GOLD,
 		KeyHint = "[J]",
-		Subtitle = "0/12 discoveries",
+		Subtitle = "Discoveries",
 		Action = function()
 			UIController.openPanel("Journal")
 		end,
@@ -5198,6 +5211,22 @@ local function buildPhonePanel(modal: Frame): (Frame, ScrollingFrame)
 		Subtitle = "Every keybind & cove tip",
 		Action = function()
 			UIController.openPanel("Guide")
+		end,
+	})
+	addPhoneApp(screen, 11, {
+		Id = "Boat",
+		Name = "Boat & Chart",
+		Icon = "boat",
+		Accent = Palette.SKY_BLUE,
+		KeyHint = "[C]",
+		Subtitle = "Rent a boat & view sea chart",
+		Action = function()
+			instantActionGuardUntil = os.clock() + 0.25
+			closePhonePanel()
+			local handler = boatPanelHandler
+			if handler then
+				handler()
+			end
 		end,
 	})
 
@@ -5317,7 +5346,7 @@ local function buildUi(): UiRefs
 		Size = UDim2.fromOffset(220, 18),
 		Position = UDim2.new(1, -20, 0, 58),
 		AnchorPoint = Vector2.new(1, 0),
-		Text = "0 / 12 discovered",
+		Text = `0 / {#ItemsConfig.getAllJournalItems()} discovered`,
 		TextColor3 = Palette.MUTED,
 		TextSize = 12,
 		Font = Enum.Font.GothamMedium,
@@ -7376,6 +7405,10 @@ end
 
 function UIController.isModalOpen(): boolean
 	return modalOpen or os.clock() < instantActionGuardUntil
+end
+
+function UIController.setBoatPanelHandler(handler: () -> ())
+	boatPanelHandler = handler
 end
 
 function UIController.setBuildToggleHandler(handler: () -> ())

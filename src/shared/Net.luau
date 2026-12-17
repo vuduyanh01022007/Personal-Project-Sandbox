@@ -42,6 +42,7 @@ local EVENTS: { [string]: string } = {
 	ForestState = "ForestState",
 	ForestRescue = "ForestRescue",
 	TreeLocked = "TreeLocked",
+	BoatStateSync = "BoatStateSync",
 
 	-- Client -> server
 	EquipItem = "EquipItem",
@@ -121,6 +122,7 @@ local CHANNEL_BUDGETS: { [string]: { Rate: number, Burst: number } } = {
 	OnboardingClaim = { Rate = 1, Burst = 3 },
 	OnboardingDismiss = { Rate = 0.5, Burst = 2 },
 	ToggleLantern = { Rate = 4, Burst = 8 },
+	BoatRequest = { Rate = 0.5, Burst = 2 },
 }
 local buckets: { [Player]: { [string]: Bucket } } = {}
 

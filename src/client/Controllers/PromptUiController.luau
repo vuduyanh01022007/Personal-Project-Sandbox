@@ -155,6 +155,12 @@ local function paintIcon(icon: Frame, prompt: ProximityPrompt)
 		kind = "lamp"
 	elseif name == "CarpentryPrompt" then
 		kind = "hammer"
+	elseif name == "OpenBoatDock" then
+		kind = "sign"
+	elseif name == "OpenFloatingCrate" then
+		kind = "basket"
+	elseif name == "ReadMessageBottle" then
+		kind = "book"
 	end
 
 	local function bar(px: number, py: number, w: number, h: number, rot: number?, shade: number?): Frame

@@ -21,6 +21,7 @@ local JournalService = require(script.Services.JournalService)
 local ExplorationService = require(script.Services.ExplorationService)
 local FishingService = require(script.Services.FishingService)
 local TravelService = require(script.Services.TravelService)
+local BoatService = require(script.Services.BoatService)
 local ToolService = require(script.Services.ToolService)
 local LandService = require(script.Services.LandService)
 local MerchantService = require(script.Services.MerchantService)
@@ -40,6 +41,7 @@ EnvironmentService.init()
 ExplorationService.init()
 FishingService.init()
 TravelService.init()
+BoatService.init()
 EconomyService.init()
 AdminService.init()
 OnboardingService.setEconomyService(EconomyService)
@@ -84,6 +86,7 @@ local function emptySnapshot(player: Player): Types.ClientSnapshot
 			SfxVolume = 0.85,
 			GraphicsQuality = "High",
 			ProtectUpgradeMaterials = true,
+			SailCoveIdeaSeen = false,
 		},
 		Guestbook = {},
 		LockedItems = {},

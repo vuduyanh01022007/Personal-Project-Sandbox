@@ -1,6 +1,7 @@
 --!strict
--- Phase 3 fishing state machine. The server owns the session, the bite roll,
--- the minigame parameters, and the reward. The client only reports a timing
+-- Phase 3 / Ocean rework fishing state machine. The server owns the session,
+-- the bite roll, the fishing region (derived from its own water raycast), the
+-- minigame parameters, and the reward. The client only reports a timing
 -- result, which is checked against plausible timing.
 
 local CollectionService = game:GetService("CollectionService")
@@ -14,6 +15,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local FishingConfig = require(Config:WaitForChild("FishingConfig"))
 local ItemsConfig = require(Config:WaitForChild("ItemsConfig"))
+local OceanConfig = require(Config:WaitForChild("OceanConfig"))
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
@@ -31,6 +33,9 @@ type Session = {
 	SweetSpotCenter: number?,
 	SweetSpotSize: number?,
 	MarkerSpeed: number?,
+	Region: Types.OceanRegion?,
+	Target: Vector3?,
+	FromBoat: boolean,
 }
 
 local sessions: { [Player]: Session } = {}
@@ -49,6 +54,9 @@ local function getSession(player: Player): Session
 			SweetSpotCenter = nil,
 			SweetSpotSize = nil,
 			MarkerSpeed = nil,
+			Region = nil,
+			Target = nil,
+			FromBoat = false,
 		}
 		sessions[player] = session
 	end
@@ -62,6 +70,9 @@ local function resetSession(session: Session)
 	session.SweetSpotCenter = nil
 	session.SweetSpotSize = nil
 	session.MarkerSpeed = nil
+	session.Region = nil
+	session.Target = nil
+	session.FromBoat = false
 end
 
 local function closestDistanceToPart(part: BasePart, point: Vector3): number
@@ -95,10 +106,48 @@ local function distanceToFishingZone(player: Player): number?
 	return best
 end
 
+-- Server-authoritative boat lookup: a boat is "the player's" only when the
+-- model in Workspace carries their OwnerUserId and its DriverSeat holds their
+-- current character's Humanoid. Client attributes/positions are never read.
+local function findOwnedBoat(player: Player): (Model?, VehicleSeat?)
+	local folder = Workspace:FindFirstChild("SaltpineBoats")
+	if not folder then
+		return nil, nil
+	end
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	for _, child in folder:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute("OwnerUserId") == player.UserId then
+			local seat = child:FindFirstChild("DriverSeat")
+			if seat and seat:IsA("VehicleSeat") then
+				if humanoid and seat.Occupant == humanoid then
+					return child, seat
+				end
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function boatSpeed(model: Model): number
+	local primary = model.PrimaryPart
+	if primary and primary:IsA("BasePart") then
+		return primary.AssemblyLinearVelocity.Magnitude
+	end
+	local seat = model:FindFirstChild("DriverSeat")
+	if seat and seat:IsA("BasePart") then
+		return seat.AssemblyLinearVelocity.Magnitude
+	end
+	return 0
+end
+
 -- A cast is only valid when the topmost surface at that spot is tagged
--- FishingZone. Checking the downward hit rejects sand, pier decks, and terrain
--- even when they sit close to the water.
-local function isWaterPoint(point: Vector3): boolean
+-- FishingZone inside the playable fishing bounds. Returns the authoritative
+-- region derived from the raycast hit itself.
+local function isWaterPoint(point: Vector3): (boolean, Types.OceanRegion?, Vector3?)
+	if not OceanConfig.isInFishingBounds(point.X, point.Z) then
+		return false, nil, nil
+	end
 	local ignore: { Instance } = {}
 	for _, other in Players:GetPlayers() do
 		local character = other.Character
@@ -106,14 +155,54 @@ local function isWaterPoint(point: Vector3): boolean
 			table.insert(ignore, character)
 		end
 	end
+	-- Boats, collectibles, and hotspot rings never block the water hit.
+	for _, name in { "SaltpineFishingLocal", "SaltpineBoats", "SaltpineOceanCollectibles", "SaltpineOceanHotspots" } do
+		local folder = Workspace:FindFirstChild(name)
+		if folder then
+			table.insert(ignore, folder)
+		end
+	end
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
 	local hit = Workspace:Raycast(point + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0), params)
-	return hit ~= nil
+	if
+		hit
 		and hit.Instance:IsA("BasePart")
 		and CollectionService:HasTag(hit.Instance, "FishingZone")
+		and OceanConfig.isInFishingBounds(hit.Position.X, hit.Position.Z)
+	then
+		local region: Types.OceanRegion = OceanConfig.getRegion(hit.Position.X, hit.Position.Z) :: Types.OceanRegion
+		return true, region, hit.Position
+	end
+	return false, nil, nil
+end
+
+-- Active fish-school hotspots grant a small luck bonus to casts landing
+-- within their advertised radius (server-built models in Workspace).
+local function hotspotLuckAt(target: Vector3): number
+	local folder = Workspace:FindFirstChild("SaltpineOceanHotspots")
+	if not folder then
+		return 1
+	end
+	local best = 1
+	for _, child in folder:GetChildren() do
+		if child:IsA("Model") then
+			local hx = child:GetAttribute("HotspotX")
+			local hz = child:GetAttribute("HotspotZ")
+			local radius = child:GetAttribute("HotspotRadius")
+			if typeof(hx) == "number" and typeof(hz) == "number" and typeof(radius) == "number" then
+				local dx = target.X - hx
+				local dz = target.Z - hz
+				if dx * dx + dz * dz <= radius * radius then
+					best = math.max(best, OceanConfig.HotspotLuckMultiplier)
+				end
+			end
+		end
+	end
+	return best
 end
 
 -- Any tier of rod works. Upgrades remove the tier-1 item, so look the equipped
@@ -209,6 +298,22 @@ local function cancelSession(player: Player, notify: boolean, message: string?)
 	end
 end
 
+-- Returns nil when the session is still valid, otherwise a friendly cancel
+-- message. Shared by the bite delay and the 1 Hz monitor.
+local function boatSessionProblem(player: Player, session: Session): string?
+	if not session.FromBoat then
+		return nil
+	end
+	local model, seat = findOwnedBoat(player)
+	if not model or not seat then
+		return "The boat drifted off - the line went quiet."
+	end
+	if boatSpeed(model) > FishingConfig.BoatCancelSpeed then
+		return "The boat is moving - hold still to fish."
+	end
+	return nil
+end
+
 local function cast(player: Player, target: any)
 	local session = getSession(player)
 	if session.State ~= "Idle" then
@@ -239,6 +344,17 @@ local function cast(player: Player, target: any)
 		return
 	end
 
+	local boatModel, boatSeat = findOwnedBoat(player)
+	local fromBoat = boatModel ~= nil and boatSeat ~= nil
+	if fromBoat and boatModel then
+		if boatSpeed(boatModel) > FishingConfig.BoatCastSpeed then
+			Net.fireClient(player, Net.Events.FishingCancelled, {
+				Message = "Hold still to fish from the boat.",
+			})
+			return
+		end
+	end
+
 	local distance = distanceToFishingZone(player)
 	if not distance or distance > FishingConfig.CastDistance then
 		Net.fireClient(player, Net.Events.FishingCancelled, {
@@ -254,7 +370,9 @@ local function cast(player: Player, target: any)
 		})
 		return
 	end
-	if not isWaterPoint(target) then
+	local waterOk, rawRegion, hitPoint = isWaterPoint(target)
+	local region = rawRegion :: Types.OceanRegion?
+	if not waterOk or not region or not hitPoint then
 		Net.fireClient(player, Net.Events.FishingCancelled, {
 			Message = "The line needs to land on open water.",
 		})
@@ -263,6 +381,9 @@ local function cast(player: Player, target: any)
 
 	session.State = "WaitingForBite"
 	session.Token += 1
+	session.Region = region :: Types.OceanRegion
+	session.Target = hitPoint
+	session.FromBoat = fromBoat
 	local token = session.Token
 	fireFeedback(player, target, "BobberPlop", "Plop!", "#9fd0ff")
 	local biteDelay = FishingConfig.BiteMinSeconds
@@ -282,8 +403,18 @@ local function cast(player: Player, target: any)
 			cancelSession(player, true, "You drifted away from the water.")
 			return
 		end
+		local boatProblem = boatSessionProblem(player, session)
+		if boatProblem then
+			cancelSession(player, true, boatProblem)
+			return
+		end
 
-		local fish = FishingConfig.rollFish(getLuckMultiplier(player))
+		local targetPoint = session.Target
+		local luck = getLuckMultiplier(player)
+		if targetPoint then
+			luck *= hotspotLuckAt(targetPoint)
+		end
+		local fish = FishingConfig.rollFish(luck, session.Region)
 		local rod = ToolService.GetFishingStats(player)
 		local sweetSpotCenter = 0.25 + math.random() * 0.5
 		session.State = "Reeling"
@@ -301,6 +432,7 @@ local function cast(player: Player, target: any)
 			SweetSpotSize = session.SweetSpotSize,
 			MarkerSpeed = session.MarkerSpeed,
 			SweetSpotCenter = sweetSpotCenter,
+			Region = session.Region,
 		})
 	end)
 end
@@ -351,13 +483,18 @@ local function reelResult(player: Player, _success: any)
 	local halfTrip = math.clamp(player:GetNetworkPing() * 0.5, 0, 0.6)
 	local elapsed = math.max(0, os.clock() - session.BiteStartedAt - halfTrip)
 	if elapsed < FishingConfig.MinReelSeconds or elapsed > FishingConfig.MaxReelSeconds then
-		cancelSession(player, true, "The moment passed — the fish slipped away.")
+		cancelSession(player, true, "The moment passed - the fish slipped away.")
 		return
 	end
 
 	local distance = distanceToFishingZone(player)
 	if not distance or distance > FishingConfig.CancelDistance then
 		cancelSession(player, true, "You moved too far from the water.")
+		return
+	end
+	local boatProblem = boatSessionProblem(player, session)
+	if boatProblem then
+		cancelSession(player, true, boatProblem)
 		return
 	end
 
@@ -392,8 +529,11 @@ local function monitorSessions()
 					sessions[player] = nil
 				else
 					local distance = distanceToFishingZone(player)
+					local boatProblem = boatSessionProblem(player, session)
 					if not distance or distance > FishingConfig.CancelDistance then
 						cancelSession(player, true, "You moved too far from the water.")
+					elseif boatProblem then
+						cancelSession(player, true, boatProblem)
 					elseif
 						session.State == "Reeling"
 						and session.BiteStartedAt

@@ -50,7 +50,7 @@ flowchart TD
 
 | Workstream | Owner files | Status | Notes |
 | --- | --- | --- | --- |
-| World terrain, coast, mountains | `TerrainBuilder.luau`, `ExplorationService.luau` | Built, Studio pass pending | Border ring, extra peaks, ocean barriers seeded in code |
+| World terrain, coast, mountains | `TerrainBuilder.luau`, `MountainBuilder.luau`, `OceanBuilder.luau`, `ExplorationService.luau` | Built, Studio pass pending | Border ring, six-peak connected range, ocean rework (walkable beach, boats, 4 fishing regions, 14 fish, lighthouse/reef/islands/hotspots/collectibles/ambient life) |
 | Farming, economy, crafting | `FarmingService.luau`, `EconomyService.luau`, `FurnitureConfig.luau` | Built, Studio pass pending | Atomic craft rollback and Sell All protection |
 | Heartwood Forest & chopping | `ForestService.luau`, `EquipService.luau` | Built, Studio pass pending | Multi-hit progress bar, 6 s reset, axe model refreshed |
 | Cove Bike | `TransportService.luau`, `BikeRideController.luau` | Built, Studio pass pending | Scale 1.35x, hidden ride prompt, pedaling pose, wheel/crank spin |
@@ -59,7 +59,7 @@ flowchart TD
 | Obsidian workflow | `docs/Home.md`, `docs/Workflow.md`, `docs/Workflow.canvas`, `Obsidian/` | Live | MOC, visual canvas, progress checklists, handoff |
 | World map | `docs/world-map-data.js`, `docs/world-map.html`, `docs/world-map.svg` | Live | Interactive viewer + static poster + tracker tab |
 | SFXMint audio | `src/assets/Sounds/`, `SoundConfig.luau` | Staged | Three CC0 WAVs ready; upload to Creator Hub before wiring `rbxassetid://` IDs |
-| Studio verification | `docs/PHASE6_TESTING.md` sections K/L | Pending | Manual visual/perf pass and two-player live-server pass |
+| Studio verification | `docs/PHASE6_TESTING.md` sections K/L, `docs/PHASE6_OCEAN_TESTING.md` | Pending | Manual visual/perf pass, ocean checklist, and two-player live-server pass |
 
 ## Progress tracker
 
@@ -76,7 +76,7 @@ flowchart TD
 - [x] Cloudy/Windy weather, reduced rain chance, natural border-style mountain rebuild
 - [x] Forest lantern + 60s weather warning + lost-in-forest dark screen rescue
 - [x] Figma decal & decoration kit generated
-- [ ] Manual Studio visual/functional pass (map Tracker tab + `PHASE6_TESTING.md` K/L)
+- [ ] Manual Studio visual/functional pass (map Tracker tab + `PHASE6_TESTING.md` K/L + `PHASE6_OCEAN_TESTING.md`)
 - [ ] Upload three WAVs to Creator Hub and wire SoundIds
 - [ ] Two-player live-server pass
 

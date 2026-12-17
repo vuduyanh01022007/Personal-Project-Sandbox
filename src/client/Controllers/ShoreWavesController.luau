@@ -1,13 +1,25 @@
 --!strict
--- Shoreline life: gentle ocean swell plus breakers that run up the sand and
--- fade into the swash line. Purely visual; the server owns the water parts and
--- the FishingZone tags.
+-- Ocean shoreline + ambient renderer. Purely visual; the server owns water
+-- parts, FishingZone/FishingRegion attributes, landmarks, hotspots, and all
+-- gameplay authority. Client work here is cheap offset/tween only:
+--   - coherent swell on the tiled region water
+--   - foam / breakers / sea ripples scaled by weather (storm chop, rain pocks)
+--   - buoys, lighthouse beam, plankton (night), seagulls, dolphins, whale
+--     spout, reef turtles, kelp sway, hotspot ripples.
 
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = Shared:WaitForChild("Config")
+local AtmosphereConfig = require(Config:WaitForChild("AtmosphereConfig"))
+
 local SettingsController = require(script.Parent.SettingsController)
+local AtmosphereController = require(script.Parent.AtmosphereController)
+local SoundController = require(script.Parent.SoundController)
 
 local ShoreWavesController = {}
 
@@ -20,15 +32,123 @@ type WaveState = {
 }
 
 type WaterState = { Part: BasePart, Base: CFrame, Index: number }
+
+type RippleState = { Part: BasePart, Base: CFrame, Phase: number, Speed: number, Travel: number }
+
+type BobState = { Part: BasePart, Base: Vector3, Phase: number, Amp: number, DriftX: number, DriftZ: number }
+
+type BuoyState = { Model: Model, Base: CFrame, Phase: number, Amp: number }
+
+type PlanktonState = { Part: BasePart, Phase: number, BaseX: number, BaseY: number, BaseZ: number }
+
+type OrbitState = {
+	Model: Model,
+	Primary: BasePart,
+	Phase: number,
+	Radius: number,
+	Speed: number,
+	CenterX: number,
+	CenterZ: number,
+	BaseY: number,
+}
+
+type BeamState = { Part: BasePart, PivotX: number, PivotY: number, PivotZ: number, Length: number }
+
+type KelpState = { Part: BasePart, Base: CFrame, Phase: number }
+
+type DolphinState = { Model: Model, Primary: BasePart, Base: Vector3, Phase: number, Forward: Vector3 }
+
+type GullState = { Model: Model, Primary: BasePart, Center: Vector3, Phase: number, Radius: number }
+
+type WhaleState = { Model: Model, Primary: BasePart, Plumes: { BasePart }, Base: Vector3 }
+
+type PockState = { Part: BasePart, Base: Vector3, Phase: number, Life: number }
+
 local waterParts: { WaterState } = {}
 local breakers: { WaveState } = {}
-type RippleState = { Part: BasePart, Base: CFrame, Phase: number, Speed: number, Travel: number }
 local ripples: { RippleState } = {}
 local foam: BasePart? = nil
 local foamBase: CFrame? = nil
 local foamBaseTransparency = 0.55
+
+local bobbing: { BobState } = {}
+local buoyModels: { BuoyState } = {}
+local plankton: { PlanktonState } = {}
+local beams: { BeamState } = {}
+local kelp: { KelpState } = {}
+local dolphins: { DolphinState } = {}
+local gulls: { GullState } = {}
+local turtles: { OrbitState } = {}
+local whale: WhaleState? = nil
+local hotspotRings: { { Part: BasePart, Base: CFrame, Phase: number, Ring: number } } = {}
+local hotspotBubbles: { BobState } = {}
+local reefGlows: { { Part: BasePart, Phase: number } } = {}
+
 local wavesEnabled = true
+local weatherEffectsEnabled = true
+local graphicsQuality: "High" | "Lite" = "High"
 local started = false
+local lastRefresh = 0
+local dolphinSoundAt = 0
+local pocks: { PockState } = {}
+local pockFolder: Folder? = nil
+local pockRng = Random.new(20261201)
+local localFolder: Folder? = nil
+
+local POCK_COUNT = 26
+
+local function localFolderRef(): Folder
+	if localFolder and localFolder.Parent then
+		return localFolder
+	end
+	local existing = Workspace:FindFirstChild("SaltpineOceanLocal")
+	if existing and existing:IsA("Folder") then
+		localFolder = existing
+		return existing
+	end
+	if existing then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "SaltpineOceanLocal"
+	folder.Parent = Workspace
+	localFolder = folder
+	return folder
+end
+
+local function ensurePocks()
+	if pockFolder and pockFolder.Parent then
+		return
+	end
+	pocks = {}
+	local folder = Instance.new("Folder")
+	folder.Name = "RainPocks"
+	folder.Parent = localFolderRef()
+	pockFolder = folder
+	for index = 1, POCK_COUNT do
+		local p = Instance.new("Part")
+		p.Name = `RainPock{index}`
+		p.Size = Vector3.new(0.55, 0.03, 0.4)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = Color3.fromRGB(226, 246, 248)
+		p.Transparency = 1
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = folder
+		local state: PockState = {
+			Part = p,
+			Base = Vector3.new(0, -100, 0),
+			Phase = pockRng:NextNumber(0, 1),
+			Life = 0.4 + pockRng:NextNumber(0, 0.5),
+		}
+		table.insert(pocks, state)
+	end
+end
 
 local function hideDecorative()
 	if foam then
@@ -36,6 +156,10 @@ local function hideDecorative()
 	end
 	for _, wave in breakers do
 		wave.Part.Transparency = 1
+		local baseX = wave.Part:GetAttribute("BaseSizeX")
+		if typeof(baseX) == "number" then
+			wave.Part.Size = Vector3.new(baseX, wave.Part.Size.Y, wave.Part.Size.Z)
+		end
 	end
 	for _, ripple in ripples do
 		ripple.Part.Transparency = 1
@@ -47,30 +171,37 @@ end
 local function settleWater()
 	for _, water in waterParts do
 		water.Part.CFrame = water.Base
-		water.Part.Transparency = 0.3
+		local baseTransparency = water.Part:GetAttribute("BaseTransparency")
+		water.Part.Transparency = if typeof(baseTransparency) == "number" then baseTransparency else 0.3
 	end
 	if foam and foamBase then
 		foam.CFrame = foamBase
 	end
 	hideDecorative()
+	for _, pock in pocks do
+		pock.Part.Transparency = 1
+	end
 end
 
-local function collect()
+local function resetLists()
 	waterParts = {}
 	breakers = {}
 	ripples = {}
-	foam = nil
-	foamBase = nil
+	bobbing = {}
+	buoyModels = {}
+	plankton = {}
+	beams = {}
+	kelp = {}
+	dolphins = {}
+	gulls = {}
+	turtles = {}
+	whale = nil
+	hotspotRings = {}
+	hotspotBubbles = {}
+	reefGlows = {}
+end
 
-	for index, part in CollectionService:GetTagged("FishingZone") do
-		if
-			part:IsA("BasePart")
-			and (part.Name:sub(1, 9) == "SeaWater" or part.Name == "CoastlineWater")
-		then
-			table.insert(waterParts, { Part = part, Base = part.CFrame, Index = index })
-		end
-	end
-
+local function collectFromCoastalShore()
 	local zones = Workspace:FindFirstChild("ExplorationZones")
 	local coast = zones and zones:FindFirstChild("CoastalShore")
 	if not coast then
@@ -113,49 +244,549 @@ local function collect()
 		end
 	end
 
-	-- A late collect() must not resurrect foam or breakers while the player has
-	-- turned ocean waves off.
+	-- Water slabs live in CoastalShore/Water, tagged FishingZone and named
+	-- SeaWater_{col}_{row}.
+	local waterFolder = coast:FindFirstChild("Water")
+	if waterFolder then
+		local index = 0
+		for _, child in waterFolder:GetChildren() do
+			if child:IsA("BasePart") and child.Name:sub(1, 9) == "SeaWater" and child:GetAttribute("FishingRegion") ~= nil then
+				index += 1
+				local baseTransparency = child.Transparency
+				child:SetAttribute("BaseTransparency", baseTransparency)
+				table.insert(waterParts, { Part = child, Base = child.CFrame, Index = index })
+			end
+		end
+	end
+end
+
+local function collectTagged()
+	for _, part in CollectionService:GetTagged("BobbingFloat") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("BobPhase")
+			local baseY = part:GetAttribute("BobBaseY")
+			local amp = part:GetAttribute("BobAmp")
+			local driftX = part:GetAttribute("DriftX")
+			local driftZ = part:GetAttribute("DriftZ")
+			table.insert(bobbing, {
+				Part = part,
+				Base = Vector3.new(part.Position.X, if typeof(baseY) == "number" then baseY else part.Position.Y, part.Position.Z),
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Amp = if typeof(amp) == "number" then amp else 0.09,
+				DriftX = if typeof(driftX) == "number" then driftX else 0,
+				DriftZ = if typeof(driftZ) == "number" then driftZ else 0,
+			})
+		end
+	end
+	for _, model in CollectionService:GetTagged("BobbingBuoy") do
+		if model:IsA("Model") and model.PrimaryPart then
+			local phase = model:GetAttribute("BobPhase")
+			local amp = model:GetAttribute("BobAmp")
+			table.insert(buoyModels, {
+				Model = model,
+				Base = model.PrimaryPart.CFrame,
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Amp = if typeof(amp) == "number" then amp else 0.14,
+			})
+		end
+	end
+
+	for _, part in CollectionService:GetTagged("PlanktonSpeck") do
+		if part:IsA("BasePart") then
+			if part.Name == "CoralGlowTip" then
+				table.insert(reefGlows, { Part = part, Phase = part.Position.X * 0.1 })
+			else
+				local phase = part:GetAttribute("PlanktonPhase")
+				local bx = part:GetAttribute("PlanktonBaseX")
+				local by = part:GetAttribute("PlanktonBaseY")
+				local bz = part:GetAttribute("PlanktonBaseZ")
+				table.insert(plankton, {
+					Part = part,
+					Phase = if typeof(phase) == "number" then phase else 0,
+					BaseX = if typeof(bx) == "number" then bx else part.Position.X,
+					BaseY = if typeof(by) == "number" then by else part.Position.Y,
+					BaseZ = if typeof(bz) == "number" then bz else part.Position.Z,
+				})
+			end
+		end
+	end
+
+	for _, part in CollectionService:GetTagged("RotatingBeam") do
+		if part:IsA("BasePart") then
+			local px = part:GetAttribute("PivotX")
+			local py = part:GetAttribute("PivotY")
+			local pz = part:GetAttribute("PivotZ")
+			local len = part:GetAttribute("BeamLength")
+			table.insert(beams, {
+				Part = part,
+				PivotX = if typeof(px) == "number" then px else part.Position.X,
+				PivotY = if typeof(py) == "number" then py else part.Position.Y,
+				PivotZ = if typeof(pz) == "number" then pz else part.Position.Z,
+				Length = if typeof(len) == "number" then len else part.Size.X,
+			})
+		end
+	end
+
+	for _, part in CollectionService:GetTagged("KelpStrand") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("SwayPhase")
+			table.insert(kelp, {
+				Part = part,
+				Base = part.CFrame,
+				Phase = if typeof(phase) == "number" then phase else part.Position.X * 0.13 + part.Position.Z * 0.09,
+			})
+		end
+	end
+
+	for _, part in CollectionService:GetTagged("HotspotRipple") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("RipplePhase")
+			local ring = part:GetAttribute("RippleRing")
+			table.insert(hotspotRings, {
+				Part = part,
+				Base = part.CFrame,
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Ring = if typeof(ring) == "number" then ring else 0,
+			})
+		end
+	end
+	for _, part in CollectionService:GetTagged("HotspotBubble") do
+		if part:IsA("BasePart") then
+			local phase = part:GetAttribute("BubblePhase")
+			local baseY = part:GetAttribute("BubbleBaseY")
+			table.insert(hotspotBubbles, {
+				Part = part,
+				Base = Vector3.new(part.Position.X, if typeof(baseY) == "number" then baseY else part.Position.Y, part.Position.Z),
+				Phase = if typeof(phase) == "number" then phase else 0,
+				Amp = 0.16,
+				DriftX = 0,
+				DriftZ = 0,
+			})
+		end
+	end
+
+	for _, model in CollectionService:GetTagged("Seagull") do
+		-- The tag sits on the gull body Part, whose parent is the Model.
+		if model:IsA("BasePart") then
+			local parent = model.Parent
+			if parent and parent:IsA("Model") then
+				local phase = model:GetAttribute("GullPhase")
+				local radius = model:GetAttribute("GullRadius")
+				table.insert(gulls, {
+					Model = parent,
+					Primary = model,
+					Center = model.Position,
+					Phase = if typeof(phase) == "number" then phase else 0,
+					Radius = if typeof(radius) == "number" then radius else 16,
+				})
+			end
+		end
+	end
+	for _, model in CollectionService:GetTagged("Dolphin") do
+		if model:IsA("BasePart") then
+			local parent = model.Parent
+			if parent and parent:IsA("Model") then
+				local phase = model:GetAttribute("LeapPhase")
+				table.insert(dolphins, {
+					Model = parent,
+					Primary = model,
+					Base = model.Position,
+					Phase = if typeof(phase) == "number" then phase else 0,
+					Forward = Vector3.new(1, 0, 0.35).Unit,
+				})
+			end
+		end
+	end
+	for _, part in CollectionService:GetTagged("Whale") do
+		if part:IsA("BasePart") then
+			local parent = part.Parent
+			if parent and parent:IsA("Model") then
+				local plumes: { BasePart } = {}
+				for _, child in parent:GetChildren() do
+					if child:IsA("BasePart") and child.Name == "WhalePlume" then
+						table.insert(plumes, child)
+					end
+				end
+				whale = { Model = parent, Primary = part, Plumes = plumes, Base = part.Position }
+			end
+		end
+	end
+	for _, part in CollectionService:GetTagged("SeaTurtle") do
+		if part:IsA("BasePart") then
+			local parent = part.Parent
+			if parent and parent:IsA("Model") then
+				local radius = part:GetAttribute("OrbitRadius")
+				local phase = part:GetAttribute("OrbitPhase")
+				local speed = part:GetAttribute("OrbitSpeed")
+				local cx = part:GetAttribute("OrbitCenterX")
+				local cz = part:GetAttribute("OrbitCenterZ")
+				table.insert(turtles, {
+					Model = parent,
+					Primary = part,
+					Phase = if typeof(phase) == "number" then phase else 0,
+					Radius = if typeof(radius) == "number" then radius else 26,
+					Speed = if typeof(speed) == "number" then speed else 0.14,
+					CenterX = if typeof(cx) == "number" then cx else part.Position.X - 26,
+					CenterZ = if typeof(cz) == "number" then cz else part.Position.Z,
+					BaseY = part.Position.Y,
+				})
+			end
+		end
+	end
+end
+
+local function collect()
+	resetLists()
+	foam = nil
+	foamBase = nil
+	collectFromCoastalShore()
+	collectTagged()
 	if not wavesEnabled then
 		settleWater()
 	end
 end
 
-local function updateWater(clock: number)
+-- Weather snapshot ---------------------------------------------------------
+
+type WeatherInfo = { storm: number, rain: number, wind: number, isNight: boolean, oceanMist: number }
+
+local function weatherInfo(): WeatherInfo
+	local state = AtmosphereController.getState()
+	local isNight = false
+	local kind = "Clear"
+	local intensity = 0
+	if state then
+		kind = state.Weather
+		intensity = state.Intensity
+		local clock = AtmosphereController.getClock()
+		isNight = AtmosphereConfig.isNightAt(clock)
+	end
+	local storm = if kind == "Storm" then math.max(0.65, intensity) else 0
+	local rain = if kind == "Rain" or kind == "Storm" then math.max(0.45, intensity) else 0
+	local wind = if kind == "Windy" then math.max(0.35, intensity) else 0
+	local mist = if kind == "Mist" then 1 else 0
+	return { storm = storm, rain = rain, wind = wind, isNight = isNight, oceanMist = mist }
+end
+
+-- Animation ----------------------------------------------------------------
+
+local function updateWater(clock: number, info: WeatherInfo)
+	local amp = 0.035 + info.storm * 0.08 + info.wind * 0.03
 	for _, water in waterParts do
-		-- A tiny, slightly staggered bob reads as open-water swell without
-		-- opening a seam between the shelf planes.
-		local offset = math.sin(clock * 0.55 + water.Index * 0.7) * 0.055
+		local pos = water.Base.Position
+		local offset = math.sin(clock * (0.55 + info.storm * 0.6) + pos.X * 0.03 + pos.Z * 0.045) * amp
 		water.Part.CFrame = water.Base + Vector3.new(0, offset, 0)
-		water.Part.Transparency = 0.3 + math.sin(clock * 0.4 + water.Index) * 0.012
+		local baseTransparency = water.Part:GetAttribute("BaseTransparency")
+		local bt = if typeof(baseTransparency) == "number" then baseTransparency else 0.3
+		water.Part.Transparency = bt + math.sin(clock * 0.4 + water.Index) * 0.012 - info.storm * 0.04
 	end
 
 	if foam and foamBase then
-		local cycle = (math.sin(clock * 0.72) + 1) * 0.5
-		local advance = cycle * 2.6
+		local cycle = (math.sin(clock * (0.72 + info.storm * 0.3)) + 1) * 0.5
+		local advance = cycle * (2.6 + info.storm * 1.2)
 		foam.CFrame = foamBase + Vector3.new(0, 0.02 * cycle, advance)
 		foam.Transparency = foamBaseTransparency - cycle * 0.16
 	end
 end
 
-local function updateBreakers(clock: number)
+local function updateBreakers(clock: number, info: WeatherInfo)
+	local amp = 1 + info.storm * 1.1 + info.wind * 0.35
 	for _, wave in breakers do
-		local progress = (clock * 0.22 * wave.Speed + wave.Phase) % 1
-		local travel = progress * wave.Travel
-		local rise = math.sin(progress * math.pi) * 0.35
-		wave.Part.CFrame = wave.Base + Vector3.new(0, rise, travel)
-
-		-- Foam brightens as the crest reaches the shallows, then fades out.
+		local progress = (clock * (0.22 + info.storm * 0.1) * wave.Speed + wave.Phase) % 1
+		local travel = progress * wave.Travel * amp
+		local rise = math.sin(progress * math.pi) * (0.35 + info.storm * 0.7)
+		local scale = 1 + info.storm * 0.6
+		wave.Part.CFrame = wave.Base * CFrame.new(0, rise, travel)
+		local size = wave.Part:GetAttribute("BaseSizeX")
+		if typeof(size) ~= "number" then
+			wave.Part:SetAttribute("BaseSizeX", wave.Part.Size.X)
+			size = wave.Part.Size.X
+		end
+		wave.Part.Size = Vector3.new((size :: number) * scale, wave.Part.Size.Y, wave.Part.Size.Z)
 		local fade = if progress < 0.15 then progress / 0.15 else math.clamp(1 - (progress - 0.15) / 0.7, 0, 1)
-		wave.Part.Transparency = 0.74 - fade * 0.38
+		wave.Part.Transparency = (0.74 - fade * 0.38) - info.storm * 0.08
 	end
 end
 
-local function updateRipples(clock: number)
+local function updateRipples(clock: number, info: WeatherInfo)
+	local amp = 1 + info.storm * 0.7 + info.wind * 0.5
 	for _, ripple in ripples do
 		local progress = (clock * 0.09 * ripple.Speed + ripple.Phase) % 1
-		ripple.Part.CFrame = ripple.Base + Vector3.new(0, 0, progress * ripple.Travel)
+		ripple.Part.CFrame = ripple.Base + Vector3.new(0, 0, progress * ripple.Travel * amp)
 		local fade = math.sin(progress * math.pi)
 		ripple.Part.Transparency = 0.88 - fade * 0.16
+	end
+end
+
+local function updateRainPocks(clock: number, dt: number, info: WeatherInfo, camera: Camera?)
+	if not weatherEffectsEnabled or not camera then
+		for _, pock in pocks do
+			pock.Part.Transparency = 1
+		end
+		return
+	end
+	local active = info.rain > 0.05
+	if not active then
+		for _, pock in pocks do
+			pock.Part.Transparency = 1
+		end
+		return
+	end
+	local camPos = camera.CFrame.Position
+	local count = if graphicsQuality == "Lite" then math.floor(POCK_COUNT * 0.5) else POCK_COUNT
+	-- Only pock the water where the camera can actually see ocean.
+	local overOcean = camPos.Z < -140
+	for index, pock in pocks do
+		if index > count or not overOcean then
+			pock.Part.Transparency = 1
+			continue
+		end
+		pock.Life -= dt
+		if pock.Life <= 0 then
+			pock.Life = 0.5 + pockRng:NextNumber(0, 0.5)
+			local x = camPos.X + pockRng:NextNumber(-48, 48)
+			local z = camPos.Z - pockRng:NextNumber(18, 80)
+			local waterY = 0.45
+			local coastWater = Workspace:FindFirstChild("ExplorationZones")
+			if coastWater then
+				local coast = coastWater:FindFirstChild("CoastalShore")
+				if coast then
+					local wf = coast:FindFirstChild("Water")
+					if wf then
+						local tile = wf:FindFirstChild("SeaWater_0_0")
+						if tile and tile:IsA("BasePart") then
+							waterY = tile.Position.Y + 0.24
+						end
+					end
+				end
+			end
+			pock.Base = Vector3.new(x, waterY, z)
+			pock.Phase = pockRng:NextNumber(0, 6.28)
+		end
+		local t = 1 - math.clamp(pock.Life / 0.7, 0, 1)
+		local scale = 0.4 + t * 1.7
+		pock.Part.Size = Vector3.new(0.55 * scale, 0.03, 0.4 * scale)
+		pock.Part.CFrame = CFrame.new(pock.Base + Vector3.new(0, 0, 0)) * CFrame.Angles(0, pock.Phase, 0)
+		pock.Part.Transparency = 0.55 + t * 0.4
+	end
+end
+
+local function updateBobbing(clock: number, info: WeatherInfo)
+	local chop = 1 + info.storm * 1.4 + info.wind * 0.4
+	for _, b in bobbing do
+		if b.Part.Parent then
+			local y = b.Base.Y + math.sin(clock * (1.5 + info.storm * 0.8) + b.Phase) * b.Amp * chop
+			local tilt = math.sin(clock * 1.2 + b.Phase) * (0.05 + info.storm * 0.12)
+			local wanderX = if b.DriftX > 0 then math.sin(clock * 0.28 + b.Phase) * b.DriftX else 0
+			local wanderZ = if b.DriftZ > 0 then math.cos(clock * 0.22 + b.Phase) * b.DriftZ else 0
+			b.Part.CFrame = CFrame.new(b.Base.X + wanderX, y, b.Base.Z + wanderZ)
+				* CFrame.Angles(tilt, clock * 0.05 + b.Phase, tilt * 0.7)
+		end
+	end
+	for _, buoy in buoyModels do
+		if buoy.Model.PrimaryPart then
+			local y = math.sin(clock * (1.4 + info.storm * 0.8) + buoy.Phase) * buoy.Amp * chop
+			local tilt = math.sin(clock * 1.1 + buoy.Phase) * (0.06 + info.storm * 0.12)
+			buoy.Model:PivotTo(buoy.Base * CFrame.new(0, y, 0) * CFrame.Angles(tilt, 0, tilt * 0.7))
+		end
+	end
+end
+
+local function updatePlankton(clock: number, info: WeatherInfo)
+	local visible = info.isNight and graphicsQuality == "High"
+	for _, p in plankton do
+		if p.Part.Parent then
+			if visible then
+				local twinkle = 0.5 + 0.5 * math.sin(clock * 1.6 + p.Phase)
+				p.Part.Transparency = 0.72 - twinkle * 0.35
+				p.Part.CFrame = CFrame.new(
+					p.BaseX + math.sin(clock * 0.25 + p.Phase) * 1.2,
+					p.BaseY + math.sin(clock * 0.9 + p.Phase) * 0.05,
+					p.BaseZ + math.cos(clock * 0.2 + p.Phase) * 1.2
+				)
+			else
+				p.Part.Transparency = 1
+			end
+		end
+	end
+	for _, glow in reefGlows do
+		if glow.Part.Parent then
+			if visible then
+				local pulse = 0.5 + 0.5 * math.sin(clock * 1.3 + glow.Phase)
+				glow.Part.Transparency = 0.36 - pulse * 0.22
+			else
+				glow.Part.Transparency = 0.45
+			end
+		end
+	end
+end
+
+local function updateBeams(clock: number, info: WeatherInfo)
+	local night = info.isNight
+	for _, beam in beams do
+		if beam.Part.Parent then
+			if night then
+				local angle = clock * 0.55
+				local cx = beam.PivotX + math.cos(angle) * beam.Length * 0.5
+				local cz = beam.PivotZ + math.sin(angle) * beam.Length * 0.5
+				beam.Part.CFrame = CFrame.new(cx, beam.PivotY, cz) * CFrame.Angles(0, -angle, 0)
+				beam.Part.Transparency = 0.86 + math.sin(clock * 2) * 0.02
+			else
+				beam.Part.Transparency = 1
+			end
+		end
+	end
+end
+
+local function updateKelp(clock: number, info: WeatherInfo)
+	local sway = 0.035 + info.storm * 0.07 + info.wind * 0.04
+	for _, k in kelp do
+		if k.Part.Parent then
+			local basePos = k.Base.Position
+			local angle = math.sin(clock * 1.05 + k.Phase) * sway
+			k.Part.CFrame = CFrame.new(basePos)
+				* CFrame.Angles(angle, 0, math.cos(clock * 0.8 + k.Phase) * sway * 0.6)
+				* (k.Base - basePos)
+		end
+	end
+end
+
+local function updateGulls(clock: number)
+	for _, gull in gulls do
+		if gull.Model.PrimaryPart then
+			local t = clock * 0.22 + gull.Phase
+			local x = gull.Center.X + math.cos(t) * gull.Radius
+			local z = gull.Center.Z + math.sin(t * 0.7) * gull.Radius * 0.6
+			local y = gull.Center.Y + math.sin(clock * 0.9 + gull.Phase) * 1.8
+			local heading = -t + math.pi * 0.5
+			local bank = math.sin(clock * 1.1 + gull.Phase) * 0.12
+			local bob = math.sin(clock * 4 + gull.Phase) * 0.25
+			gull.Model:PivotTo(CFrame.new(x, y + bob, z) * CFrame.Angles(0, heading, bank))
+		end
+	end
+end
+
+local function updateDolphins(clock: number, info: WeatherInfo, camera: Camera?)
+	local LEAP_CYCLE = 19
+	local LEAP_DURATION = 2.6
+	for index, dolphin in dolphins do
+		if dolphin.Model.PrimaryPart then
+			local cycleT = ((clock + dolphin.Phase * LEAP_CYCLE) % LEAP_CYCLE)
+			if cycleT <= LEAP_DURATION then
+				local t = cycleT / LEAP_DURATION
+				local arc = math.sin(t * math.pi) * 3.4
+				local forward = dolphin.Forward
+				local x = dolphin.Base.X + forward.X * (t - 0.5) * 8
+				local z = dolphin.Base.Z + forward.Z * (t - 0.5) * 8
+				local y = dolphin.Base.Y - 0.8 + arc
+				local pitch = math.rad(48) * (1 - t * 2)
+				local yaw = math.atan2(-forward.X, -forward.Z)
+				dolphin.Model:PivotTo(CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0))
+				if t > 0.42 and t < 0.55 and clock - dolphinSoundAt > 6 and camera then
+					local dist = (camera.CFrame.Position - Vector3.new(x, y, z)).Magnitude
+					if dist < 140 and dist > 8 then
+						dolphinSoundAt = clock
+						SoundController.play("WaterSplash", { VolumeScale = 0.18 * math.clamp(1 - dist / 160, 0.15, 1), Pitch = 1.25 })
+					end
+				end
+			else
+				-- Wait beneath the surface.
+				dolphin.Model:PivotTo(CFrame.new(dolphin.Base.X, dolphin.Base.Y - 9, dolphin.Base.Z))
+			end
+			local _ = index
+		end
+	end
+end
+
+local function updateWhale(clock: number)
+	local w = whale
+	if not w or not w.Primary.Parent then
+		return
+	end
+	local cycle = (clock % 17) / 17
+	local spout = if cycle < 0.22 then math.sin((cycle / 0.22) * math.pi) else 0
+	w.Primary.CFrame = CFrame.new(w.Base + Vector3.new(0, math.sin(clock * 0.6) * 0.12, 0))
+	for index, plume in w.Plumes do
+		if plume.Parent then
+			local puff = math.sin(clock * 1.4 + index) * 0.12
+			plume.Size = Vector3.new(0.8 + index * 0.5 + spout * 0.6, 2.2 + index * 1.4 + spout * 2.6, 0.8 + index * 0.5 + spout * 0.6)
+			plume.Transparency = if spout <= 0.01 then 1 else 0.55 - spout * 0.25
+			plume.CFrame = CFrame.new(plume.Position.X, w.Base.Y + 1.8 + index * 0.9 + spout * 1.6 + puff, plume.Position.Z)
+		end
+	end
+end
+
+local function updateTurtles(clock: number)
+	for _, turtle in turtles do
+		if turtle.Model.PrimaryPart then
+			local angle = clock * turtle.Speed + turtle.Phase
+			local x = turtle.CenterX + math.cos(angle) * turtle.Radius
+			local z = turtle.CenterZ + math.sin(angle) * turtle.Radius
+			local y = turtle.BaseY + math.sin(clock * 1.1 + turtle.Phase) * 0.12
+			turtle.Model:PivotTo(CFrame.new(x, y, z) * CFrame.Angles(0, -angle + math.pi * 0.5, 0))
+		end
+	end
+end
+
+local function updateHotspots(clock: number)
+	for _, ring in hotspotRings do
+		if ring.Part.Parent then
+			local pulse = 0.5 + 0.5 * math.sin(clock * 1.8 + ring.Phase)
+			local scale = if ring.Ring == 0 then 0.92 + pulse * 0.14 else 0.96 + pulse * 0.08
+			ring.Part.Size = Vector3.new(ring.Part.Size.X, 0.06, ring.Part.Size.Z * scale)
+			ring.Part.CFrame = ring.Base + Vector3.new(0, 0.02 * pulse, 0)
+			ring.Part.Transparency = 0.52 - pulse * 0.16
+		end
+	end
+	for _, bubble in hotspotBubbles do
+		if bubble.Part.Parent then
+			local rise = (math.sin(clock * 2.2 + bubble.Phase) + 1) * 0.5
+			bubble.Part.CFrame = CFrame.new(bubble.Base.X, bubble.Base.Y + rise * 0.3, bubble.Base.Z)
+			bubble.Part.Transparency = 0.25 + rise * 0.45
+		end
+	end
+end
+
+local function updateAmbient(clock: number, dt: number, info: WeatherInfo)
+	updateBobbing(clock, info)
+	updatePlankton(clock, info)
+	updateBeams(clock, info)
+	updateKelp(clock, info)
+	updateGulls(clock)
+	updateDolphins(clock, info, Workspace.CurrentCamera)
+	updateWhale(clock)
+	updateTurtles(clock)
+	updateHotspots(clock)
+	local _ = dt
+end
+
+local function refreshIfNeeded(now: number)
+	if now - lastRefresh < 3 then
+		return
+	end
+	lastRefresh = now
+	-- Re-scan tags so dynamically spawned hotspots and new ambient models are
+	-- picked up; static lists are cheap to rebuild every 3 seconds.
+	local beforeWater = #waterParts
+	if beforeWater == 0 then
+		collect()
+	else
+		local previousBeams = #beams
+		local previousHotspots = #hotspotRings
+		-- Collect only dynamic tags if counts look stale.
+		local taggedBeams = #CollectionService:GetTagged("RotatingBeam")
+		local taggedRings = #CollectionService:GetTagged("HotspotRipple")
+		if taggedBeams ~= previousBeams or taggedRings ~= previousHotspots then
+			local savedWater = waterParts
+			local savedBreakers = breakers
+			local savedRipples = ripples
+			collect()
+			if #waterParts == 0 and #savedWater > 0 then
+				waterParts = savedWater
+				breakers = savedBreakers
+				ripples = savedRipples
+			end
+		end
 	end
 end
 
@@ -166,14 +797,23 @@ function ShoreWavesController.start()
 	started = true
 
 	wavesEnabled = SettingsController.get("OceanWavesEnabled")
+	weatherEffectsEnabled = SettingsController.get("WeatherEffectsEnabled")
+	graphicsQuality = if SettingsController.getString("GraphicsQuality") == "Lite" then "Lite" else "High"
+
 	SettingsController.onChanged("OceanWavesEnabled", function(enabled: boolean)
 		wavesEnabled = enabled
 		if not enabled then
 			settleWater()
 		end
-		-- On re-enable the next Heartbeat frame restores positions and
-		-- transparency from the update loop.
 	end)
+	SettingsController.onChanged("WeatherEffectsEnabled", function(enabled: boolean)
+		weatherEffectsEnabled = enabled
+	end)
+	SettingsController.onChanged("GraphicsQuality", function(value: any)
+		graphicsQuality = if value == "Lite" then "Lite" else "High"
+	end)
+
+	ensurePocks()
 
 	task.spawn(function()
 		local zones = Workspace:WaitForChild("ExplorationZones", 30)
@@ -190,10 +830,10 @@ function ShoreWavesController.start()
 		collect()
 
 		-- The coast folder may exist before its children are built. Retry a
-		-- few times so the breaker anchors are picked up even on a cold load.
+		-- few times so anchors are picked up even on a cold load.
 		task.spawn(function()
 			for _ = 1, 10 do
-				if #breakers > 0 then
+				if #breakers > 0 and #waterParts > 0 then
 					break
 				end
 				task.wait(1)
@@ -201,17 +841,18 @@ function ShoreWavesController.start()
 			end
 		end)
 
-		RunService.Heartbeat:Connect(function()
-			if not wavesEnabled then
-				return
-			end
-			if #waterParts == 0 and #breakers == 0 and #ripples == 0 then
-				return
-			end
+		RunService.Heartbeat:Connect(function(dt: number)
 			local clock = os.clock()
-			updateWater(clock)
-			updateBreakers(clock)
-			updateRipples(clock)
+			refreshIfNeeded(clock)
+			local info = weatherInfo()
+			if wavesEnabled then
+				updateWater(clock, info)
+				updateBreakers(clock, info)
+				updateRipples(clock, info)
+			end
+			updateRainPocks(clock, dt, info, Workspace.CurrentCamera)
+			updateAmbient(clock, dt, info)
+			local _ = Lighting
 		end)
 	end)
 end

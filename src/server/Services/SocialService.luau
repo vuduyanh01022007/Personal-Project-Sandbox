@@ -20,6 +20,7 @@ local Text = require(Utils:WaitForChild("Text"))
 local DataService = require(script.Parent.DataService)
 local ShelterService = require(script.Parent.ShelterService)
 local FishingService = require(script.Parent.FishingService)
+local BoatService = require(script.Parent.BoatService)
 local SerenityService = require(script.Parent.SerenityService)
 
 local SocialService = {}
@@ -311,6 +312,7 @@ local function endVisit(guest: Player, message: string?, travelHome: boolean)
 	guest:SetAttribute("GuestbookTargetUserId", nil)
 	if travelHome and guest.Parent then
 		FishingService.cancelForPlayer(guest, "You packed up your line and headed home.")
+		BoatService.clearForPlayer(guest, false)
 		teleport(guest, homeCFrame(guest))
 	end
 	if message then
@@ -358,6 +360,7 @@ local function visit(guest: Player, rawUserId: any)
 	lastVisitAt[guest] = now
 
 	FishingService.cancelForPlayer(guest, "You packed up your line and set off to visit.")
+	BoatService.clearForPlayer(guest, false)
 	teleport(guest, target)
 	visitsByGuest[guest] = host
 	local set = guestsByHost[host.UserId]
@@ -601,6 +604,7 @@ local function onPlayerRemoving(player: Player)
 				table.insert(displacedGuests, guest)
 				toast(guest, "Your host has left. You returned home.", "info")
 				FishingService.cancelForPlayer(guest, "Your host left, so you packed up your line.")
+				BoatService.clearForPlayer(guest, false)
 				teleport(guest, homeCFrame(guest))
 			end
 		end

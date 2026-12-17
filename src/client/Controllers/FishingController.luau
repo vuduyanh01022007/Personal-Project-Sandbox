@@ -267,11 +267,50 @@ local function isRodSelected(): boolean
 	return item ~= nil and item.Category == "Tool" and item.ToolKind == "FishingRod"
 end
 
+local function ownBoatModel(): Model?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return nil
+	end
+	local seat = humanoid.SeatPart
+	if not seat then
+		return nil
+	end
+	local model = seat:FindFirstAncestorOfClass("Model")
+	if model and model.Name == "SaltpineBoat" then
+		return model
+	end
+	return nil
+end
+
+local function boatPlanarSpeed(): number
+	local model = ownBoatModel()
+	if not model then
+		return 0
+	end
+	local primary = model.PrimaryPart
+	if primary and primary:IsA("BasePart") then
+		return primary.AssemblyLinearVelocity.Magnitude
+	end
+	return 0
+end
+
+local function boatSpeedBlocked(): boolean
+	return boatPlanarSpeed() > FishingConfig.BoatCastSpeed
+end
+
 local function canCast(): boolean
 	if active or UIController.isModalOpen() or UIController.isBuildMode() then
 		return false
 	end
 	if not isRodSelected() then
+		return false
+	end
+	if boatSpeedBlocked() then
 		return false
 	end
 	local distance = distanceToFishingZone()
@@ -349,6 +388,18 @@ local function findCastPoint(pointer: Vector2?, isScreenPoint: boolean?): Vector
 	if localFishing then
 		table.insert(ignore, localFishing)
 	end
+	-- Boat and ocean collectible parts never block the cast ray. They also
+	-- have CanQuery = false on both server and client; the exclude list is a
+	-- belt-and-braces guard for any wedge/child geometry.
+	for _, part in CollectionService:GetTagged("BoatPart") do
+		table.insert(ignore, part)
+	end
+	for _, name in { "SaltpineOceanCollectibles", "SaltpineOceanHotspots", "SaltpineBoats" } do
+		local folder = Workspace:FindFirstChild(name)
+		if folder then
+			table.insert(ignore, folder)
+		end
+	end
 
 	local ray: Ray
 	if pointer and isScreenPoint then
@@ -361,6 +412,7 @@ local function findCastPoint(pointer: Vector2?, isScreenPoint: boolean?): Vector
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
 	local hit = Workspace:Raycast(ray.Origin, ray.Direction * 200, params)
 	if not hit or not hit.Instance:IsA("BasePart") then
 		return nil
@@ -725,6 +777,9 @@ function FishingController.start()
 			if not distance or distance > CANCEL_DISTANCE then
 				cancelCast(true)
 			end
+			-- Boat movement cancels server-side (FishingService monitor/bite/reel)
+			-- so the player receives the friendly cancellation message.
+
 		elseif promptButton then
 			local can = canCast()
 			promptButton.Visible = can

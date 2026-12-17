@@ -67,7 +67,7 @@ local Destinations: { Destination } = {
 	{
 		Id = "coast",
 		DisplayName = "Coast & Pier",
-		Subtitle = "Beach, lanterns, and the fishing pier",
+		Subtitle = "Beach, pier, lanterns, and the Boat Dock",
 		Icon = "wave",
 		AccentColor = Color3.fromRGB(64, 140, 160),
 		Position = Vector3.new(0, 0, -160),

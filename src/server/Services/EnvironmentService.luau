@@ -467,9 +467,11 @@ end
 
 local function setNightLights(isOn: boolean)
 	for index, light in nightLights do
-		applyLampLight(light, isOn, lampScale)
+		if light.Parent then
+			applyLampLight(light, isOn, lampScale)
+		end
 		local core = nightCores[index]
-		if core then
+		if core and core.Parent then
 			core.Material = if isOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			core.Color = if isOn then EnvironmentConfig.LampLightColor else EnvironmentConfig.LampOffColor
 		end
@@ -490,6 +492,24 @@ function EnvironmentService.registerLamp(core: BasePart, light: PointLight)
 	applyLampLight(light, lampsActive, lampScale)
 	core.Material = if lampsActive then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	core.Color = if lampsActive then EnvironmentConfig.LampLightColor else EnvironmentConfig.LampOffColor
+end
+
+-- Alias matching the ocean docs' wording; new ocean/boat lamps use this name.
+function EnvironmentService.registerNightLamp(core: BasePart, light: PointLight)
+	EnvironmentService.registerLamp(core, light)
+end
+
+-- Dynamic lamps (boat lanterns) are unregistered when their model is removed
+-- so the night-cycle loop never touches destroyed instances.
+function EnvironmentService.unregisterLamp(core: BasePart)
+	for index = #nightCores, 1, -1 do
+		if nightCores[index] == core then
+			table.remove(nightCores, index)
+			if nightLights[index] then
+				table.remove(nightLights, index)
+			end
+		end
+	end
 end
 
 -- Scenery --------------------------------------------------------------
