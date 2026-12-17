@@ -233,11 +233,17 @@ export type MerchantOffer = {
 	Multiplier: number?,
 	Price: number?,
 	StockLimit: number?,
+	Rarity: RarityTier?,
 }
 
 export type MerchantState = {
 	Docked: boolean,
-	SecondsRemaining: number,
+	DepartAt: number?,
+	DurationSeconds: number?,
+	VisitLabel: string?,
+	VisitRarity: RarityTier?,
+	Visit: number?,
+	SecondsRemaining: number?,
 	VisitNumber: number,
 	Featured: { MerchantOffer },
 	Rare: { MerchantOffer },

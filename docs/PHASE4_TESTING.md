@@ -34,7 +34,10 @@ in Studio before testing persistence.
 
 ## 3. Ferryman
 
-- [ ] On server start the boat waits out the initial delay before arriving.
+- [ ] On server start the boat waits the 60s initial delay, then the away roulette spins once per minute with a 25% arrival chance.
+- [ ] When the roulette hits, one of the three visit tiers is rolled: **Mythic Cargo** (5 min, 20%, 1.8x-2.25x featured, Koi Pond + Moonlit Orchid Seed), **Rare Cargo** (7.5 min, 35%, 1.6x-2.0x, Koi Pond + Wind Chime), or **Uncommon Cargo** (10 min, 45%, 1.4x-1.8x, Moonlit Orchid Seed + Wind Chime).
+- [ ] While docked, the minute roulette is paused for the full 5/7.5/10 minutes; no second arrival or overlap occurs. After departure it resumes on the next loop.
+- [ ] The merchant modal subtitle shows the visit label and live countdown, rare rows show rarity pills and remaining stock, and the docked HUD pill counts down to departure.
 - [ ] Buy a limited stock item (e.g. Koi Pond), leave the server, and rejoin
   during the same visit. The stock limit still counts the first purchase.
 - [ ] Sell a featured item from across the map via the remote: rejected.

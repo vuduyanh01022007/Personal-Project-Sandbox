@@ -351,15 +351,16 @@ Claim a zone at its **Land Deed** signpost. Plots register immediately, persist 
 
 | Setting | Value |
 | --- | --- |
-| First arrival | 60s after server start |
-| Docked | 300s |
-| Away | 120s |
-| Featured goods | 3 items at 1.5×–2.0× |
-| Rare stock | Moonlit Orchid Seed (5), Bamboo Wind Chime (1), Miniature Koi Pond (1) |
+| Arrival roulette | **25% chance each 60s** while away (first spin 60s after server start) |
+| Roulette pause | Paused for the whole docked visit; resumes after departure |
+| Visit tiers (short = rarer) | **5 min Mythic** (20%): 1.8??2.25? featured, Koi Pond + Moonlit Orchid; **7.5 min Rare** (35%): 1.6??2.0?, Koi Pond + Wind Chime; **10 min Uncommon** (45%): 1.4??1.8?, Moonlit Orchid + Wind Chime |
+| Featured goods | 3 items (1 crop, 1 fish, 1 forage/rare find) at the visit tier's multiplier |
 | Dock | `(13, 0.4, -194)`, beside the pier end |
 | Prompt radius | 18 studs (24 for server trade validation) |
 
-Each visit rolls one featured crop, one featured fish, and one featured forage/rare find. Two exclusives rotate from the rare pool. The modal shows a live departure countdown, and while docked an amber HUD pill shows `Ferryman Docked • mm:ss [Go]` that fast-travels to the Ferry Landing.
+While the ferryman is away the server spins a minute roulette: a **25% chance per 60 seconds** (average ~4 minutes between arrivals, ~76% chance within 5 minutes). When it hits, the visit tier is rolled (Uncommon 45%, Rare 35%, Mythic 20%), the boat arrives for 5 / 7.5 / 10 minutes, and the roulette pauses for the entire visit to prevent overlap. Shorter visits carry higher-rarity cargo and stronger featured multipliers. The modal shows the visit label + live departure countdown, and while docked an amber HUD pill shows `Ferryman Docked ? mm:ss [Go]` that fast-travels to the Ferry Landing.
+
+Proposed future Ferryman special stock (seeds, rare finds, furniture, special tools) is written up as a review-only concept list in [`docs/FERRYMAN_SPECIAL_STOCK_CONCEPTS.md`](docs/FERRYMAN_SPECIAL_STOCK_CONCEPTS.md) ? none of those items are implemented yet.
 
 ---
 
@@ -730,7 +731,7 @@ Current state: parse clean, type analysis clean, `rojo build` clean.
 | Build Mode refuses placement | Wrong pad, occupied cell, or cap reached | Travel to **Homestead**, check the grid and capacity badge |
 | A tool upgrade is refused | Not near the bench, missing coins/materials, or max tier | Use `U` near the Workshop Bench and check the reserve |
 | Land deed will not unlock | Missing coins, forage materials, or already owned | Check the deed prompt and the Land tab |
-| Ferryman is away | Normal 120s away cycle | Wait for the arrival toast or check the docked HUD pill |
+| Ferryman is away | Roulette missed its 25% minute roll | Wait for the arrival toast or check the docked HUD pill; next spin happens each minute |
 | Sell All keeps items | Item is locked or protected upgrade material | Unlock the row or turn off **Protect Upgrade Materials** |
 | Camera faces the wrong way after travel | Travel camera hint failed | Move the mouse once; report with the destination and yaw |
 

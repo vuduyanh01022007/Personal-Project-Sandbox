@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 local Config = Shared:WaitForChild("Config")
 local MerchantConfig = require(Config:WaitForChild("MerchantConfig"))
@@ -39,11 +40,14 @@ type Rare = {
 	Price: number,
 	StockLimit: number,
 	Remaining: number,
+	Rarity: Types.RarityTier?,
 }
 
 local docked = false
 local visit = 0
 local departAt = 0
+local dockEndsAtClock = 0
+local currentTier: MerchantConfig.FerrymanVisitTier? = nil
 local featured: { Featured } = {}
 local rare: { Rare } = {}
 -- Per-visit purchase counts. Kept across a rejoin so leaving and coming back
@@ -198,7 +202,7 @@ local function destroyBoat()
 	end
 end
 
-local function pickFeatured(categoryPool: { any }): Featured?
+local function pickFeatured(categoryPool: { any }, tier: MerchantConfig.FerrymanVisitTier): Featured?
 	if #categoryPool == 0 then
 		return nil
 	end
@@ -207,7 +211,9 @@ local function pickFeatured(categoryPool: { any }): Featured?
 	if basePrice <= 0 then
 		return nil
 	end
-	local multiplier = rng:NextNumber(MerchantConfig.FeaturedMultiplierMin, MerchantConfig.FeaturedMultiplierMax)
+	local minMultiplier = tier.FeaturedMultiplierMin or MerchantConfig.FeaturedMultiplierMin
+	local maxMultiplier = tier.FeaturedMultiplierMax or MerchantConfig.FeaturedMultiplierMax
+	local multiplier = rng:NextNumber(minMultiplier, maxMultiplier)
 	multiplier = math.round(multiplier * 100) / 100
 	return {
 		ItemId = item.Id,
@@ -230,7 +236,7 @@ local function filtered(category: string): { any }
 	return list
 end
 
-local function rollFeatured()
+local function rollFeatured(tier: MerchantConfig.FerrymanVisitTier)
 	featured = {}
 	local cropPool = filtered("Crop")
 	local fishPool = filtered("Fish")
@@ -238,9 +244,9 @@ local function rollFeatured()
 	for _, item in filtered("RareFind") do
 		table.insert(otherPool, item)
 	end
-	local crop = pickFeatured(cropPool)
-	local fish = pickFeatured(fishPool)
-	local other = pickFeatured(otherPool)
+	local crop = pickFeatured(cropPool, tier)
+	local fish = pickFeatured(fishPool, tier)
+	local other = pickFeatured(otherPool, tier)
 	for _, item in { crop, fish, other } do
 		if item then
 			table.insert(featured, item)
@@ -248,10 +254,9 @@ local function rollFeatured()
 	end
 end
 
-local function rollRare()
+local function rollRare(tier: MerchantConfig.FerrymanVisitTier)
 	rare = {}
-	local rotation = MerchantConfig.RareRotations[((visit - 1) % #MerchantConfig.RareRotations) + 1]
-	for _, itemId in rotation do
+	for _, itemId in tier.RareItems do
 		local def = MerchantConfig.rareDef(itemId)
 		local item = ItemsConfig.get(itemId)
 		if def and item then
@@ -261,9 +266,26 @@ local function rollRare()
 				Price = def.Price,
 				StockLimit = def.StockLimit,
 				Remaining = def.StockLimit,
+				Rarity = def.Rarity or item.Rarity,
 			})
 		end
 	end
+end
+
+local function pickVisitTier(): MerchantConfig.FerrymanVisitTier
+	local totalWeight = 0
+	for _, tier in MerchantConfig.VisitTiers do
+		totalWeight += tier.Weight
+	end
+	local roll = rng:NextNumber(0, math.max(totalWeight, 0.001))
+	local cursor = 0
+	for _, tier in MerchantConfig.VisitTiers do
+		cursor += tier.Weight
+		if roll <= cursor then
+			return tier
+		end
+	end
+	return MerchantConfig.VisitTiers[#MerchantConfig.VisitTiers]
 end
 
 local function purchasesFor(player: Player): { [string]: number }
@@ -288,12 +310,17 @@ local function payloadFor(player: Player)
 			Price = entry.Price,
 			StockLimit = entry.StockLimit,
 			Remaining = math.max(0, entry.StockLimit - bought),
+			Rarity = entry.Rarity,
 		})
 	end
 	return {
 		Docked = docked,
 		DepartAt = departAt,
+		DurationSeconds = if currentTier then currentTier.DurationSeconds else 0,
+		VisitLabel = if currentTier then currentTier.Label else "",
+		VisitRarity = if currentTier then currentTier.Rarity else nil,
 		Visit = visit,
+		VisitNumber = visit,
 		Featured = featured,
 		Rare = rarePayload,
 	}
@@ -315,24 +342,31 @@ local function syncAll()
 	end
 end
 
-local function arrive()
-	docked = true
-	visit += 1
-	departAt = os.time() + MerchantConfig.DockSeconds
-	rollFeatured()
-	rollRare()
-	spawnBoat()
-	if MerchantConfig.ToastOnArrival then
-		toastAll("The Ferryman has docked at the pier!", "success")
+local function depart()
+	if not docked then
+		return
 	end
+	docked = false
+	departAt = 0
+	dockEndsAtClock = 0
+	currentTier = nil
+	destroyBoat()
+	toastAll("The Ferryman has departed. The roulette will spin again each minute.", "info")
 	syncAll()
 end
 
-local function depart()
-	docked = false
-	departAt = 0
-	destroyBoat()
-	toastAll("The Ferryman has departed. He will return soon.", "info")
+local function arrive(tier: MerchantConfig.FerrymanVisitTier)
+	docked = true
+	visit += 1
+	currentTier = tier
+	departAt = os.time() + tier.DurationSeconds
+	dockEndsAtClock = os.clock() + tier.DurationSeconds
+	rollFeatured(tier)
+	rollRare(tier)
+	spawnBoat()
+	if MerchantConfig.ToastOnArrival then
+		toastAll(tier.ArrivalMessage or ("The Ferryman has docked with " .. tier.Label .. "!"), "success")
+	end
 	syncAll()
 end
 
@@ -517,13 +551,26 @@ local function buyRare(player: Player, itemId: any)
 	Net.fireClient(player, Net.Events.Toast, `Bought {entry.DisplayName}.`, "success")
 end
 
-local function runCycle()
+-- Minute roulette: while away, one roll per RouletteIntervalSeconds. While
+-- docked the roulette is paused until the exact departure time, then it
+-- resumes on the next loop (a fresh roll right after the visit ends).
+local function runRoulette()
 	task.wait(MerchantConfig.InitialDelaySeconds)
 	while true do
-		arrive()
-		task.wait(MerchantConfig.DockSeconds)
-		depart()
-		task.wait(MerchantConfig.AwaySeconds)
+		if docked then
+			local remaining = dockEndsAtClock - os.clock()
+			if remaining > 0 then
+				task.wait(math.min(remaining, 15))
+			else
+				depart()
+			end
+		else
+			if rng:NextNumber() < MerchantConfig.RouletteChancePerMinute then
+				arrive(pickVisitTier())
+			else
+				task.wait(MerchantConfig.RouletteIntervalSeconds)
+			end
+		end
 	end
 end
 
@@ -547,8 +594,15 @@ function MerchantService.init()
 		MerchantService.sync(player)
 	end)
 
-	task.spawn(runCycle)
-	print("[SaltpineCove][Merchant] ferryman cycle ready")
+	task.spawn(runRoulette)
+	local chancePercent = math.round(MerchantConfig.RouletteChancePerMinute * 100)
+	print(
+		"[SaltpineCove][Merchant] ferryman roulette ready: "
+			.. chancePercent
+			.. "% each "
+			.. MerchantConfig.RouletteIntervalSeconds
+			.. "s, dock tiers 5/7.5/10m"
+	)
 end
 
 return MerchantService

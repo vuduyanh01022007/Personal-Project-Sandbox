@@ -3306,7 +3306,12 @@ local function updateMerchantSubtitle()
 	local remaining = if merchantState and merchantState.DepartAt and merchantState.DepartAt > 0
 		then math.max(0, merchantState.DepartAt - os.time())
 		else 0
-	label.Text = if docked then `Departing in {formatGrowth(remaining)} · High demand today` else "The ferry is away. He returns soon."
+	local visitLabel = if merchantState and typeof(merchantState.VisitLabel) == "string" and merchantState.VisitLabel ~= ""
+		then merchantState.VisitLabel
+		else "High demand today"
+	label.Text = if docked
+		then `Departing in {formatGrowth(remaining)} · {visitLabel}`
+		else "The ferry is away. The minute roulette may bring him back."
 	label.TextColor3 = if docked then Palette.SAGE else Palette.MUTED
 end
 
@@ -3353,7 +3358,7 @@ local function refreshMerchant()
 		makeLabel(away, {
 			Size = UDim2.new(1, -32, 0, 40),
 			Position = UDim2.fromOffset(16, 20),
-			Text = "The Ferryman is away. Listen for the toast when he docks.",
+			Text = "The Ferryman is away. A minute roulette may bring him back — listen for the toast.",
 			Font = Enum.Font.Gotham,
 			TextSize = 13,
 			TextColor3 = Palette.MUTED,
@@ -3466,6 +3471,24 @@ local function refreshMerchant()
 				TextWrapped = true,
 				TextYAlignment = Enum.TextYAlignment.Top,
 			})
+			local rarity = offer.Rarity or (item and item.Rarity)
+			if rarity then
+				local rarityPill = makeLabel(row, {
+					Size = UDim2.fromOffset(78, 18),
+					Position = UDim2.new(1, -16, 0, 8),
+					AnchorPoint = Vector2.new(1, 0),
+					Text = string.upper(rarity),
+					Font = Enum.Font.GothamBold,
+					TextSize = 9,
+					TextColor3 = Palette.CREAM,
+					BackgroundColor3 = ExplorationConfig.getRarityColor(rarity),
+					BackgroundTransparency = 0,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					ZIndex = 4,
+				})
+				addCorner(rarityPill, 7)
+			end
 			makeLabel(row, {
 				Size = UDim2.fromOffset(170, 18),
 				Position = UDim2.fromOffset(16, 66),
@@ -4988,7 +5011,7 @@ local function fillGuide(list: ScrollingFrame)
 	addGuideTip(right, "Mutations", "Mutated harvests sell for 2.5× (or more). A violet glow marks them.", 1)
 	addGuideTip(right, "Coin reserve", "Keep 75 coins in reserve; travel and many upgrades check it.", 2)
 	addGuideTip(right, "Serenity", "Rest at your shelter. Comfort raises the tier and the buffs.", 3)
-	addGuideTip(right, "Ferryman", "Docks on a schedule. The amber pill shows his countdown and [Go].", 4)
+	addGuideTip(right, "Ferryman", "A minute roulette may dock him for 5, 7.5, or 10 minutes — shorter visits carry rarer cargo.", 4)
 	addGuideTip(right, "Brass can", "Tier 3 waters a 13-stud radius around the aimed plot.", 5)
 	addGuideTip(right, "Quality", "Lite halves rain, mist, and world motion. Settings has the switch.", 6)
 	addGuideTip(right, "Forest", "Fast travel to Heartwood Forest. Chop trees with the Axe and open Wild Material Caches.", 7)
@@ -5498,12 +5521,12 @@ local function buildUi(): UiRefs
 	landPanel.Size = UDim2.fromOffset(560, 510)
 	landList.Size = UDim2.new(1, -40, 0, 400)
 
-	local merchantPanel, merchantList = makePanel(modal, "Traveling Ferryman", "The ferry is away. He returns soon.", 400)
+	local merchantPanel, merchantList = makePanel(modal, "Traveling Ferryman", "The ferry is away. The minute roulette may bring him back.", 400)
 	merchantPanel.Size = UDim2.fromOffset(580, 520)
 	merchantList.Size = UDim2.new(1, -40, 0, 380)
 	local merchantSubtitle = merchantPanel:FindFirstChild("Subtitle")
 	if merchantSubtitle and merchantSubtitle:IsA("TextLabel") then
-		merchantSubtitle.Text = "The ferry is away. He returns soon."
+		merchantSubtitle.Text = "The ferry is away. The minute roulette may bring him back."
 	else
 		merchantSubtitle = nil
 	end

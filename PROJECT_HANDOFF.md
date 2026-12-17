@@ -63,7 +63,7 @@
 
 ### World awareness and interaction previews
 
-- **Ferryman Docked HUD pill:** amber pill under the weather chip showing `Ferryman Docked • mm:ss [Go]`; clicking fires `TeleportRequest "ferry"`. Driven by merchant state (`Docked`, `DepartAt` epoch → countdown).
+- **Ferryman Docked HUD pill:** amber pill under the weather chip showing `Ferryman Docked ? mm:ss [Go]`; clicking fires `TeleportRequest "ferry"`. Driven by merchant state (`Docked`, `DepartAt` epoch ? countdown, `VisitLabel`/`VisitRarity`).
 - **Ready crops:** mature count (`Stage == "Mature"`) shows on the top-right **TRAVEL [T]** HUD pill, the Phone Travel app subtitle, and a ready pill beside Homestead in the Travel modal.
 - **Proximity Plot Inspection Card:** reusable billboard above the nearest occupied FarmPlot within 10 studs (outside Build Mode/modal): crop name, violet `Mutated 2.5×` pill, `Ready to Harvest!` or `Growing • MM:SS`, watered/needs-water state; refreshed while visible and faded out of range.
 - **Artisan Brass Can AoE ring:** while a Tier 3 WateringCan is selected near plots (outside Build Mode/modal), a flat translucent sage-blue cylinder (radius 13 from `ToolsConfig`) previews the watering area on the nearest plot.
@@ -442,7 +442,7 @@ The server always validates item ownership, coins, capacity, bounds, overlap, ro
 
 - Three tool lines × three tiers (`ToolsConfig`): Watering Can 1.5×/2.0×/2.5× with Tier 3 radius 13 AoE; Fishing Rod 1.0×/1.35×/1.8× luck + sweet-spot bonuses; Forage Basket 1.0×/1.3×/1.75× luck with 20%/40% double drops.
 - Land zones: Cliffside Terrace (+6 plots, 300c + 4 Driftwood, `(52, 6.1, -78)`), Coastal Orchard (+8 plots, 650c + 3 Moon Shell, 1.15× growth, `(-56, 1.8, -86)`), deed signposts, fences hidden on claim, dynamic persistent plots.
-- Ferryman: first arrival 60s, docked 300s, away 120s, 3 featured goods at 1.5×–2.0×, rare stock Moonlit Orchid Seed/Chime/Koi Pond, dock `(13, 0.4, -194)`, prompt radius 18 (24 trade), live countdown modal, docked HUD pill (Phase 6).
+- Ferryman: **minute roulette** ? every 60s while away a 25% roll summons him (first spin 60s after start); while docked the roulette pauses until departure (5/7.5/10 min). Visit tiers: Mythic 5 min (20%, 1.8??2.25?, Koi Pond + Moonlit Orchid), Rare 7.5 min (35%, 1.6??2.0?, Koi Pond + Wind Chime), Uncommon 10 min (45%, 1.4??1.8?, Moonlit Orchid + Wind Chime). 3 featured goods per visit, rare stock with rarity pills, dock `(13, 0.4, -194)`, prompt radius 18 (24 trade), live countdown modal, docked HUD pill (Phase 6). Special stock concepts (not implemented) live in `docs/FERRYMAN_SPECIAL_STOCK_CONCEPTS.md`.
 - Schema v5 for Tools/UnlockedZones.
 - Schema v7 added LockedItems + Onboarding; schema v8 (ocean rework) adds `Boat.Tier` and `Settings.SailCoveIdeaSeen`.
 
