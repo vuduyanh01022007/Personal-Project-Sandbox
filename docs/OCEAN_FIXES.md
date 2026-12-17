@@ -110,3 +110,14 @@ Studio* are interactive follow-ups.
 - `rojo build default.project.json -o SaltpineCove.rbxlx` succeeds.
 - Every `Net.Events.*` / `Net.Functions.*` reference resolves to a registered
   entry in `src/shared/Net.luau`.
+
+## UI overlap remediation (prompt/modal/HUD audit)
+
+- Prompts now hide **synchronously** on modal open via `UIController.onModalChanged`, hide every frame while any modal / `OceanPanelOpen` is active, and the refresh loop is wrapped in `pcall` so an error can never freeze medallions on screen. Prompt inputs ignore E/taps while a modal or boat panel is open.
+- Modals moved to their own `SaltpineModalUI` ScreenGui at `DisplayOrder = 76` (above prompts 75, boat panel 30, forest/boat HUD 19) so world prompts, toasts, discovery banners, and HUD cards cannot paint over an open panel. `UIController.isModalOpen()` also stays true while the modal layer is still visible during close animations.
+- `LockedTreeNotice` is parented inside `PromptLayer`, width clamps to the viewport, and its hide tween is idempotent (previously re-calling `hideLockNotice` every 0.1s cancelled its own delayed `Visible = false`). Suppression also clears the shown map so guidance returns after closing a modal.
+- Boat HUD widgets split from the Boat Deck panel: HUD uses DisplayOrder 19 with safe-area inset and hides its button during modals; the panel has its own DisplayOrder 30 ScreenGui, a full-screen backdrop, click-outside close, and responsive `UIScale` fitting the safe viewport. The HUD Boat button sits clear of the satchel and shrinks on narrow screens; ocean toast moves clear of the shallows hint.
+- Forest lantern card uses safe-area inset and DisplayOrder 19 (no longer overlaps the Ferryman pill or open modals).
+- Toasts are positioned above the active bottom stack (above the fishing timing panel when visible, above Build bar in Build Mode, otherwise above the cast prompt); fishing timing panel moved clear of the shallows hint/pills, cast prompt raised clear of the satchel, and fishing casts are blocked while the Boat panel is open.
+- Now-playing chip hides when the centered satchel/build bar leaves no room and responds immediately to hotbar/build-mode changes.
+- Responsive panel scaling accounts for the top-bar GUI inset.

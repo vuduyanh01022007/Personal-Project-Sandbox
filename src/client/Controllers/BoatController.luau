@@ -7,6 +7,7 @@
 -- server's validated BoatRequest responses.
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -72,6 +73,8 @@ type UiRefs = {
 	statusLabel: TextLabel,
 	actionButton: TextButton,
 	boatButton: TextButton,
+	backdrop: TextButton,
+	panelScale: UIScale,
 }
 
 local state: Types.BoatState = {
@@ -182,13 +185,24 @@ end
 -- GUI build -----------------------------------------------------------------
 
 local function buildGui(): UiRefs
+	-- HUD layer sits below the main UIController layer (DisplayOrder 20), so
+	-- open modals dim/cover the boat hints instead of stacking over them.
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SaltpineOceanUI"
 	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 30
+	screenGui.IgnoreGuiInset = false
+	screenGui.DisplayOrder = 19
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
+
+	-- The Boat Deck panel keeps its own layer above the main HUD/modals.
+	local panelGui = Instance.new("ScreenGui")
+	panelGui.Name = "SaltpineOceanPanelUI"
+	panelGui.ResetOnSpawn = false
+	panelGui.IgnoreGuiInset = false
+	panelGui.DisplayOrder = 30
+	panelGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	panelGui.Parent = playerGui
 
 	-- Soft blue pushback vignette (four edge strips, total edge opacity 0.15).
 	local function edgeStrip(name: string, size: UDim2, position: UDim2, anchor: Vector2): Frame
@@ -431,6 +445,19 @@ local function buildGui(): UiRefs
 	addCorner(boatButton, 10)
 	addStroke(boatButton, Color3.fromRGB(230, 242, 246), 1)
 
+	-- Full-screen backdrop blocks HUD clicks while the boat panel is open.
+	local backdrop = Instance.new("TextButton")
+	backdrop.Name = "BoatPanelBackdrop"
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(25, 27, 24)
+	backdrop.BackgroundTransparency = 0.45
+	backdrop.BorderSizePixel = 0
+	backdrop.AutoButtonColor = false
+	backdrop.Text = ""
+	backdrop.Visible = false
+	backdrop.ZIndex = 1
+	backdrop.Parent = panelGui
+
 	-- Boat Deck / Sea Chart modal panel.
 	local panel = Instance.new("Frame")
 	panel.Name = "BoatDeckPanel"
@@ -441,9 +468,13 @@ local function buildGui(): UiRefs
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.ZIndex = 60
+	panel.Parent = panelGui
 	addCorner(panel, 18)
 	addStroke(panel, SAGE, 2)
-	panel.Parent = screenGui
+	local panelScale = Instance.new("UIScale")
+	panelScale.Name = "ResponsiveScale"
+	panelScale.Scale = 1
+	panelScale.Parent = panel
 
 	local panelTitle = makeLabel(panel, {
 		Name = "Title",
@@ -597,6 +628,8 @@ local function buildGui(): UiRefs
 		statusLabel = statusLabel,
 		actionButton = actionButton,
 		boatButton = boatButton,
+		backdrop = backdrop,
+		panelScale = panelScale,
 	}
 end
 
@@ -848,11 +881,16 @@ local function openPanel(tab: "Boat" | "Chart"?)
 	if not ui then
 		return
 	end
+	if not panelOpen and UIController.isModalOpen() then
+		return
+	end
 	if tab then
 		panelTab = tab
 	end
 	panelOpen = true
 	player:SetAttribute("OceanPanelOpen", true)
+	ui.backdrop.Visible = true
+	ui.backdrop.Active = true
 	ui.panel.Visible = true
 	refreshPanelStatus()
 	sendRequest({ Action = "Sync" })
@@ -865,6 +903,8 @@ local function closePanel()
 	end
 	panelOpen = false
 	player:SetAttribute("OceanPanelOpen", nil)
+	ui.backdrop.Visible = false
+	ui.backdrop.Active = false
 	ui.panel.Visible = false
 end
 
@@ -1274,6 +1314,9 @@ local function wireInput(ui: UiRefs)
 	ui.closeButton.Activated:Connect(function()
 		closePanel()
 	end)
+	ui.backdrop.Activated:Connect(function()
+		closePanel()
+	end)
 	local function dismissTutorial()
 		tutorialDismissed = true
 		ui.tutorialCard.Visible = false
@@ -1370,6 +1413,24 @@ function BoatController.start()
 	UIController.setBoatPanelHandler(function()
 		openPanel("Boat")
 	end)
+	-- Close the boat panel whenever another main modal opens so the two never
+	-- stack on top of each other.
+	UIController.onModalChanged(function(open: boolean)
+		if open then
+			if panelOpen then
+				closePanel()
+			end
+			-- This ScreenGui stacks above the main modal layer so the boat panel
+			-- can sit above the HUD, which means its HUD widgets must be hidden
+			-- while a UIController modal is open.
+			if refs then
+				refs.boatButton.Visible = false
+			end
+		elseif refs then
+			refs.boatButton.Visible = true
+		end
+	end)
+	player:SetAttribute("OceanPanelOpen", nil)
 
 	Net.on(Net.Events.BoatStateSync, onBoatState)
 	Net.on(Net.Events.JournalSync, function(payload: any)
@@ -1413,10 +1474,27 @@ function BoatController.start()
 			return
 		end
 		local camera = Workspace.CurrentCamera
-		local width = if camera then camera.ViewportSize.X else 1280
-		local narrow = width < 1040
-		ui.boatButton.Position = if narrow then UDim2.new(0, 16, 1, -188) else UDim2.new(0, 16, 1, -18)
+		local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+		local width = viewport.X
+		local inset = GuiService:GetGuiInset()
+		-- Always sit just above the bottom satchel/build bar so a wide hotbar
+		-- can never be covered by the boat pill.
+		if width < 560 then
+			ui.boatButton.Size = UDim2.fromOffset(82, 30)
+			ui.boatButton.Position = UDim2.new(0, 4, 1, -194)
+		else
+			ui.boatButton.Size = UDim2.fromOffset(96, 32)
+			ui.boatButton.Position = UDim2.new(0, 16, 1, -194)
+		end
 		ui.hintPill.Position = if width < 900 then UDim2.new(0.5, 0, 1, -250) else UDim2.new(0.5, 0, 1, -232)
+		ui.toastFrame.Position = if width < 900 then UDim2.new(0.5, 0, 1, -320) else UDim2.new(0.5, 0, 1, -304)
+		-- Keep the tutorial card (168 tall, starting at y=190) from colliding
+		-- with the right HUD column on narrow screens.
+		local tutorialWidth = math.clamp(width - 22 - 210, 190, 280)
+		ui.tutorialCard.Size = UDim2.fromOffset(tutorialWidth, 168)
+		-- Fit the boat panel inside the safe viewport.
+		local panelScaleValue = math.min(1, (viewport.X - 24) / 584, (viewport.Y - inset.Y - 24) / 584)
+		ui.panelScale.Scale = math.clamp(panelScaleValue, 0.45, 1)
 	end
 	fitHud()
 	local camera = Workspace.CurrentCamera

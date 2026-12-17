@@ -1,6 +1,7 @@
 --!strict
 -- Cozy minimalist interface, built entirely from Luau (no rbxm required).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -291,9 +292,20 @@ local modalToken = 0
 local instantActionGuardUntil = 0
 local phoneAppRefs: { [string]: PhoneAppRef } = {}
 local refreshPhoneAppsHook: (() -> ())? = nil
+local resizeNowPlayingHook: (() -> ())? = nil
+local syncToastPosition: () -> () = function() end
 -- BoatController registers an opener for the Boat & Sea Chart panel. It lives
 -- outside this file so the phone UI stays decoupled from boat gameplay.
 local boatPanelHandler: (() -> ())? = nil
+-- Listeners notified whenever the main modal layer opens or closes. Prompt
+-- and boat layers subscribe so they hide/close immediately instead of waiting
+-- for their next polling tick (and never draw over an open modal).
+local modalChangeListeners: { (boolean) -> () } = {}
+local function notifyModalChanged(open: boolean)
+	for _, listener in modalChangeListeners do
+		pcall(listener, open)
+	end
+end
 local toolsState: any = nil
 local zonesState: any = nil
 local merchantState: any = nil
@@ -1204,9 +1216,11 @@ local function updateResponsiveScale()
 		return
 	end
 	local viewport = camera.ViewportSize
-	-- Design box: widest panel (620) and tallest panel (560) plus margins.
-	-- Scale is capped at 1, so desktop (>=684x624) looks exactly as before.
-	local scale = math.min(1, (viewport.X - 24) / 660, (viewport.Y - 24) / 600)
+	local inset = GuiService:GetGuiInset()
+	-- Design box: widest panel (620) and tallest panel (600) plus margins.
+	-- Subtract the top bar inset because the main ScreenGui ignores it
+	-- (IgnoreGuiInset=false), so panels fit the visible safe area.
+	local scale = math.min(1, (viewport.X - 24) / 660, (viewport.Y - inset.Y - 24) / 600)
 	scale = math.clamp(scale, 0.5, 1)
 	responsiveScaleFactor = scale
 	for _, responsiveScale in responsiveScales do
@@ -1380,6 +1394,7 @@ end
 
 local function showToast(message: string, tone: Types.ToastTone?)
 	local ui = getRefs()
+	syncToastPosition()
 
 	local colors: { [Types.ToastTone]: Color3 } = {
 		info = Palette.CHARCOAL,
@@ -1887,6 +1902,10 @@ local function refreshHotbar()
 
 	updateBarWidths()
 	refreshSatchelFilterStyles()
+	local resizeNow = resizeNowPlayingHook
+	if resizeNow then
+		task.defer(resizeNow)
+	end
 
 	-- Keep the user's scroll place across rebuilds, but reveal the newly
 	-- selected slot when selection changes (e.g. number keys past the edge).
@@ -4702,11 +4721,22 @@ end
 -- instead of covering the last hotbar slot; the text rows restart their ticker
 -- at the new width so nothing is clipped mid-glyph.
 local function resizeNowPlaying(ui: UiRefs, viewportWidth: number)
-	local satchelRight = 0
+	local activeBar: Frame? = nil
 	if ui.satchelPanel.Visible then
-		satchelRight = ui.satchelPanel.AbsolutePosition.X + ui.satchelPanel.AbsoluteSize.X
+		activeBar = ui.satchelPanel
+	elseif ui.buildBar.Visible then
+		activeBar = ui.buildBar
 	end
-	local available = viewportWidth - satchelRight - 42
+	local barRight = 0
+	if activeBar then
+		barRight = activeBar.AbsolutePosition.X + activeBar.AbsoluteSize.X
+	end
+	local available = viewportWidth - barRight - 42
+	if available < 150 then
+		ui.nowPlaying.Visible = false
+		return
+	end
+	ui.nowPlaying.Visible = true
 	local width = math.clamp(math.floor(available), 150, 236)
 	if math.abs(width - ui.nowPlaying.AbsoluteSize.X) < 2 then
 		return
@@ -4743,6 +4773,32 @@ local function buildToastContainer(screenGui: ScreenGui): Frame
 	layout.Parent = container
 
 	return container
+end
+
+-- Toasts sit above the active bottom stack: above the fishing timing panel
+-- when it is open, above the Build bar in Build Mode, otherwise above the
+-- cast prompt.
+syncToastPosition = function()
+	local ui = refs
+	if not ui then
+		return
+	end
+	local timingVisible = Players.LocalPlayer:GetAttribute("FishingTimingVisible") == true
+	if timingVisible then
+		ui.toasts.Position = UDim2.new(0.5, 0, 1, -504)
+	elseif buildMode then
+		ui.toasts.Position = UDim2.new(0.5, 0, 1, -202)
+	else
+		ui.toasts.Position = UDim2.new(0.5, 0, 1, -238)
+	end
+end
+
+resizeNowPlayingHook = function()
+	local ui = refs
+	local camera = workspace.CurrentCamera
+	if ui and camera then
+		resizeNowPlaying(ui, camera.ViewportSize.X)
+	end
 end
 
 -- Settings panel state is updated in place so an open panel keeps its scroll
@@ -5294,14 +5350,26 @@ local function buildUi(): UiRefs
 	local toastContainer = buildToastContainer(screenGui)
 	local nowPlaying, musicDisc, musicTitle, musicArtist = buildNowPlaying(screenGui)
 
+	-- Modals live on their own ScreenGui above every gameplay HUD/prompt layer
+	-- so world prompts, toasts, boat hints, or the forest card can never stack
+	-- on top of an open panel. Full-screen fades (TravelTransition 120, Lost
+	-- 110) intentionally stay above.
+	local modalGui = Instance.new("ScreenGui")
+	modalGui.Name = "SaltpineModalUI"
+	modalGui.ResetOnSpawn = false
+	modalGui.IgnoreGuiInset = false
+	modalGui.DisplayOrder = 76
+	modalGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	modalGui.Parent = playerGui
+
 	local modal = Instance.new("Frame")
 	modal.Name = "ModalLayer"
 	modal.Size = UDim2.fromScale(1, 1)
 	modal.BackgroundTransparency = 1
 	modal.BorderSizePixel = 0
 	modal.Visible = false
-	modal.ZIndex = 40
-	modal.Parent = screenGui
+	modal.ZIndex = 1
+	modal.Parent = modalGui
 
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = "Backdrop"
@@ -6223,6 +6291,12 @@ function UIController.start()
 			local ui = refs
 			if ui then
 				resizeNowPlaying(ui, camera.ViewportSize.X)
+				-- Let the satchel/build bar finish its layout pass first.
+				task.defer(function()
+					if refs then
+						resizeNowPlaying(refs :: UiRefs, (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X) or 1280)
+					end
+				end)
 			end
 		end)
 	end
@@ -6284,6 +6358,7 @@ function UIController.start()
 
 	local resizeElapsed = 0
 	RunService.Heartbeat:Connect(function(dt: number)
+		syncToastPosition()
 		resizeElapsed += dt
 		if resizeElapsed < 0.4 then
 			return
@@ -7253,6 +7328,7 @@ function UIController.openPanel(kind: PanelKind)
 	local token = modalToken
 	modalOpen = true
 	currentPanel = kind
+	notifyModalChanged(true)
 	ui.modal.Visible = true
 	ui.backdrop.Active = true
 	ui.backdrop.Interactable = true
@@ -7358,6 +7434,7 @@ function UIController.closePanel()
 		return
 	end
 	modalOpen = false
+	notifyModalChanged(false)
 	modalToken += 1
 	local token = modalToken
 	local kind = currentPanel
@@ -7404,7 +7481,15 @@ function UIController.closePanel()
 end
 
 function UIController.isModalOpen(): boolean
-	return modalOpen or os.clock() < instantActionGuardUntil
+	-- Include the modal layer's Visibility so prompts/inputs stay suppressed
+	-- through the whole open and close animation, not only while modalOpen.
+	return modalOpen
+		or (refs ~= nil and refs.modal.Visible)
+		or os.clock() < instantActionGuardUntil
+end
+
+function UIController.onModalChanged(listener: (boolean) -> ())
+	table.insert(modalChangeListeners, listener)
 end
 
 function UIController.setBoatPanelHandler(handler: () -> ())
@@ -7465,7 +7550,11 @@ function UIController.setBuildMode(active: boolean)
 	ui.buildBar.Visible = active
 	-- Build bar top edge is 190 from the bottom; toasts sit just above it.
 	-- Outside build mode they sit above the fishing cast prompt (top 218).
-	ui.toasts.Position = if active then UDim2.new(0.5, 0, 1, -202) else UDim2.new(0.5, 0, 1, -238)
+	syncToastPosition()
+	local resizeNow = resizeNowPlayingHook
+	if resizeNow then
+		task.defer(resizeNow)
+	end
 	refreshBuildActionButtons()
 
 	if active then

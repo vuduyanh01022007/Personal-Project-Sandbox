@@ -96,8 +96,11 @@ local function buildHud()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SaltpineForestHud"
 	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 46
+	-- Safe-area layout: y=132 sits 8px below the Ferryman pill (safe y 90..124).
+	screenGui.IgnoreGuiInset = false
+	-- HUD card sits below the main modal layer (DisplayOrder 20) so open
+	-- Phone/Shop/Ferryman modals cover it instead of overlapping.
+	screenGui.DisplayOrder = 19
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
@@ -106,7 +109,7 @@ local function buildHud()
 	local card = Instance.new("TextButton")
 	card.Name = "ForestLanternCard"
 	card.Position = UDim2.fromOffset(22, 132)
-	card.Size = UDim2.fromOffset(270, 58)
+	card.Size = UDim2.fromOffset(248, 58)
 	card.BackgroundColor3 = CREAM
 	card.BackgroundTransparency = 0.02
 	card.BorderSizePixel = 0
@@ -197,6 +200,11 @@ local function refreshHud()
 	if not frame then
 		return
 	end
+	-- Keep the card clear of the right HUD column on narrow viewports.
+	local camera = workspace.CurrentCamera
+	local viewportWidth = if camera then camera.ViewportSize.X else 1280
+	local cardWidth = math.clamp(viewportWidth - 22 - 210, 190, 270)
+	frame.Size = UDim2.fromOffset(cardWidth, 58)
 	frame.Visible = inside
 	if not inside then
 		return

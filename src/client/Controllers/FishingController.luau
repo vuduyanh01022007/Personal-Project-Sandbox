@@ -107,7 +107,7 @@ local function buildGui()
 	local prompt = Instance.new("TextButton")
 	prompt.Name = "CastPrompt"
 	prompt.AnchorPoint = Vector2.new(0.5, 1)
-	prompt.Position = UDim2.new(0.5, 0, 1, -176)
+	prompt.Position = UDim2.new(0.5, 0, 1, -188)
 	prompt.Size = UDim2.fromOffset(270, 42)
 	prompt.BackgroundColor3 = CREAM
 	prompt.BackgroundTransparency = 0.04
@@ -126,7 +126,7 @@ local function buildGui()
 	local panel = Instance.new("Frame")
 	panel.Name = "TimingPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 1, -250)
+	panel.Position = UDim2.new(0.5, 0, 1, -368)
 	panel.Size = UDim2.fromOffset(410, 116)
 	panel.BackgroundColor3 = PANEL
 	panel.BorderSizePixel = 0
@@ -303,8 +303,12 @@ local function boatSpeedBlocked(): boolean
 	return boatPlanarSpeed() > FishingConfig.BoatCastSpeed
 end
 
+local function oceanPanelOpen(): boolean
+	return player:GetAttribute("OceanPanelOpen") == true
+end
+
 local function canCast(): boolean
-	if active or UIController.isModalOpen() or UIController.isBuildMode() then
+	if active or UIController.isModalOpen() or UIController.isBuildMode() or oceanPanelOpen() then
 		return false
 	end
 	if not isRodSelected() then
@@ -555,6 +559,7 @@ local function stopMinigame()
 	if panel then
 		panel.Visible = false
 	end
+	player:SetAttribute("FishingTimingVisible", nil)
 	biting = false
 end
 
@@ -651,6 +656,7 @@ local function showMinigame(params: { [string]: any })
 	if minigamePanel then
 		minigamePanel.Visible = true
 	end
+	player:SetAttribute("FishingTimingVisible", true)
 
 	ContextActionService:BindAction("SaltpineReel", function(_name: string, inputState: Enum.UserInputState)
 		if inputState == Enum.UserInputState.Begin then
@@ -742,7 +748,7 @@ function FishingController.start()
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed or UIController.isModalOpen() or UIController.isBuildMode() then
+		if gameProcessed or UIController.isModalOpen() or UIController.isBuildMode() or oceanPanelOpen() then
 			return
 		end
 		if UserInputService:GetFocusedTextBox() then
@@ -769,7 +775,7 @@ function FishingController.start()
 
 	RunService.RenderStepped:Connect(function()
 		if active then
-			if not isRodSelected() or UIController.isModalOpen() or UIController.isBuildMode() then
+			if not isRodSelected() or UIController.isModalOpen() or UIController.isBuildMode() or oceanPanelOpen() then
 				cancelCast(true)
 				return
 			end

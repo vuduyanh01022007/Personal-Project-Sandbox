@@ -42,6 +42,7 @@ local activeEntries: { PromptEntry } = {}
 local activeSignature = ""
 local lockNoticeToken = 0
 local lockNoticeNeededTier = 0
+local lockNoticeHiding = false
 local lockNoticeFrame: CanvasGroup? = nil
 local lockNoticeTitle: TextLabel? = nil
 local lockNoticeSub: TextLabel? = nil
@@ -413,6 +414,9 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 		if not prompt.Parent or not prompt.Enabled then
 			return
 		end
+		if UIController.isModalOpen() or player:GetAttribute("OceanPanelOpen") == true then
+			return
+		end
 		pcall(function()
 			prompt:InputHoldBegin()
 		end)
@@ -441,7 +445,7 @@ local function ensureLockNotice(): (CanvasGroup, TextLabel, TextLabel)
 	if existing then
 		return existing, lockNoticeTitle :: TextLabel, lockNoticeSub :: TextLabel
 	end
-	local parent = panel and panel.Parent or playerGui
+	local parent: Instance = if panel then panel else playerGui
 	-- CanvasGroup fades the panel, icon badge, and labels together so hiding
 	-- the notice never leaves a stray padlock floating over the scene.
 	local frame = Instance.new("CanvasGroup")
@@ -527,6 +531,7 @@ end
 
 local function showLockNotice(neededTier: number)
 	lockNoticeToken += 1
+	lockNoticeHiding = false
 	local frame, title, sub = ensureLockNotice()
 	lockNoticeNeededTier = neededTier
 	title.Text = `Upgrade your axe — this tree needs Axe Tier {neededTier}`
@@ -536,10 +541,23 @@ local function showLockNotice(neededTier: number)
 	TweenService:Create(frame, TweenInfo.new(0.18), { GroupTransparency = 0 }):Play()
 end
 
-local function hideLockNotice()
+local function hideLockNotice(immediate: boolean?)
 	if not lockNoticeFrame or not lockNoticeFrame.Visible then
+		lockNoticeHiding = false
 		return
 	end
+	if immediate then
+		lockNoticeToken += 1
+		local frame = lockNoticeFrame :: CanvasGroup
+		frame.GroupTransparency = 1
+		frame.Visible = false
+		lockNoticeHiding = false
+		return
+	end
+	if lockNoticeHiding then
+		return
+	end
+	lockNoticeHiding = true
 	lockNoticeToken += 1
 	local token = lockNoticeToken
 	local frame = lockNoticeFrame :: CanvasGroup
@@ -547,21 +565,33 @@ local function hideLockNotice()
 	task.delay(0.22, function()
 		if token == lockNoticeToken and frame then
 			frame.Visible = false
+			lockNoticeHiding = false
 		end
 	end)
+end
+
+local function promptsSuppressed(): boolean
+	return UIController.isModalOpen() or player:GetAttribute("OceanPanelOpen") == true
+end
+
+-- Immediate hide used by modal-change notifications and every frame, so an
+-- open modal can never have a medallion or lock notice floating on top of it.
+local function hidePromptLayer()
+	if #activeEntries > 0 then
+		clearEntries()
+	end
+	if panel then
+		panel.Visible = false
+	end
+	table.clear(lockNoticeShownFor)
+	hideLockNotice(true)
 end
 
 local function refreshPromptUi()
 	local root = characterRoot()
 	local camera = Workspace.CurrentCamera
-	if not root or not panel or not camera or UIController.isModalOpen() or player:GetAttribute("OceanPanelOpen") == true then
-		if #activeEntries > 0 then
-			clearEntries()
-		end
-		if panel then
-			panel.Visible = false
-		end
-		hideLockNotice()
+	if not root or not panel or not camera or promptsSuppressed() then
+		hidePromptLayer()
 		return
 	end
 
@@ -670,6 +700,9 @@ local function refreshPromptUi()
 			break
 		end
 	end
+	if lockNoticeFrame then
+		lockNoticeFrame.Size = UDim2.fromOffset(math.clamp(camera.ViewportSize.X - 24, 280, 416), 68)
+	end
 	if lockedPrompt then
 		if
 			lockNoticeShownFor[lockedPrompt] == nil
@@ -690,6 +723,12 @@ end
 -- ease the medallion toward it so walking, turning, and camera bustle feel
 -- like one continuous gliding icon instead of 10 Hz position snaps.
 local function updatePromptPositions(dt: number)
+	if promptsSuppressed() then
+		if #activeEntries > 0 or (panel and panel.Visible) or (lockNoticeFrame and lockNoticeFrame.Visible) then
+			hidePromptLayer()
+		end
+		return
+	end
 	if #activeEntries == 0 then
 		return
 	end
@@ -794,9 +833,21 @@ function PromptUiController.start()
 		end
 	end)
 
+	-- Hide instantly whenever any main modal opens, and re-poll when it closes.
+	UIController.onModalChanged(function(open: boolean)
+		if open then
+			hidePromptLayer()
+		end
+	end)
+	player:GetAttributeChangedSignal("OceanPanelOpen"):Connect(function()
+		if player:GetAttribute("OceanPanelOpen") == true then
+			hidePromptLayer()
+		end
+	end)
+
 	-- E / gamepad X triggers the nearest prompt represented by our custom UI.
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or promptsSuppressed() then
 			return
 		end
 		if player:GetAttribute("RidingBike") == true then
@@ -835,11 +886,14 @@ function PromptUiController.start()
 
 	task.spawn(function()
 		while started do
-			refreshPromptUi()
+			local ok = pcall(refreshPromptUi)
+			if not ok then
+				hidePromptLayer()
+			end
 			task.wait(0.1)
 		end
 	end)
-	refreshPromptUi()
+	pcall(refreshPromptUi)
 end
 
 function PromptUiController.promptForButton(): ProximityPrompt?
