@@ -20,10 +20,12 @@ local CREAM = Color3.fromRGB(247, 241, 228)
 local CHARCOAL = Color3.fromRGB(58, 56, 50)
 local SAGE_DARK = Color3.fromRGB(82, 107, 76)
 local SAND = Color3.fromRGB(232, 220, 199)
+local GOLD = Color3.fromRGB(232, 190, 96)
 local CORAL = Color3.fromRGB(205, 92, 78)
 
 type PromptEntry = {
 	Prompt: ProximityPrompt,
+	Root: Frame,
 	Button: TextButton,
 	Icon: Frame,
 	Label: TextLabel,
@@ -249,34 +251,90 @@ end
 local function makeEntry(prompt: ProximityPrompt): PromptEntry
 	local root = Instance.new("Frame")
 	root.Name = "PromptItem"
-	root.Size = UDim2.fromOffset(104, 88)
+	root.Size = UDim2.fromOffset(160, 132)
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
+	root.Visible = false
 	root.Parent = panel
+
+	-- Soft halo behind the medallion so the icon reads clearly against bright
+	-- sky, cream HUD cards, and dark tree trunks alike.
+	local halo = Instance.new("Frame")
+	halo.Name = "Halo"
+	halo.Size = UDim2.fromOffset(88, 88)
+	halo.Position = UDim2.new(0.5, 0, 0, 42)
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.BackgroundColor3 = GOLD
+	halo.BackgroundTransparency = 0.72
+	halo.BorderSizePixel = 0
+	halo.Parent = root
+	local haloCorner = Instance.new("UICorner")
+	haloCorner.CornerRadius = UDim.new(0.5, 0)
+	haloCorner.Parent = halo
+	task.spawn(function()
+		local grow = TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		while halo.Parent do
+			local outTween = TweenService:Create(halo, grow, {
+				Size = UDim2.fromOffset(98, 98),
+				BackgroundTransparency = 0.86,
+			})
+			outTween:Play()
+			outTween.Completed:Wait()
+			if not halo.Parent then
+				break
+			end
+			local inTween = TweenService:Create(halo, grow, {
+				Size = UDim2.fromOffset(88, 88),
+				BackgroundTransparency = 0.68,
+			})
+			inTween:Play()
+			inTween.Completed:Wait()
+		end
+	end)
+
+	local shadow = Instance.new("Frame")
+	shadow.Name = "Shadow"
+	shadow.Size = UDim2.fromOffset(68, 68)
+	shadow.Position = UDim2.new(0.5, 2, 0, 46)
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.BackgroundColor3 = CHARCOAL
+	shadow.BackgroundTransparency = 0.45
+	shadow.BorderSizePixel = 0
+	shadow.Parent = root
+	local shadowCorner = Instance.new("UICorner")
+	shadowCorner.CornerRadius = UDim.new(0.5, 0)
+	shadowCorner.Parent = shadow
 
 	local button = Instance.new("TextButton")
 	button.Name = "PromptButton"
-	button.Size = UDim2.fromOffset(56, 56)
-	button.Position = UDim2.new(0.5, 0, 0, 0)
-	button.AnchorPoint = Vector2.new(0.5, 0)
+	button.Size = UDim2.fromOffset(66, 66)
+	button.Position = UDim2.new(0.5, 0, 0, 42)
+	button.AnchorPoint = Vector2.new(0.5, 0.5)
 	button.BackgroundColor3 = CREAM
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Text = ""
 	button.Parent = root
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 18)
+	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = button
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "Ring"
 	stroke.Color = SAGE_DARK
-	stroke.Thickness = 2.5
+	stroke.Thickness = 4
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = button
+	local innerRing = Instance.new("UIStroke")
+	innerRing.Name = "InnerRing"
+	innerRing.Color = CREAM
+	innerRing.Thickness = 1.5
+	innerRing.Transparency = 0.45
+	innerRing.Parent = button
 
 	local icon = Instance.new("Frame")
 	icon.Name = "Icon"
-	icon.Size = UDim2.fromOffset(30, 30)
+	icon.Size = UDim2.fromOffset(38, 38)
 	icon.Position = UDim2.fromScale(0.5, 0.5)
 	icon.AnchorPoint = Vector2.new(0.5, 0.5)
 	icon.BackgroundTransparency = 1
@@ -286,40 +344,50 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 
 	local key = Instance.new("TextLabel")
 	key.Name = "KeyBadge"
-	key.Size = UDim2.fromOffset(22, 22)
-	key.Position = UDim2.new(1, 2, 1, 2)
+	key.Size = UDim2.fromOffset(26, 26)
+	key.Position = UDim2.new(1, 4, 1, 4)
 	key.AnchorPoint = Vector2.new(1, 1)
 	key.BackgroundColor3 = SAGE_DARK
 	key.BorderSizePixel = 0
 	key.Text = if prompt.KeyboardKeyCode == Enum.KeyCode.E then "E" else string.upper(prompt.KeyboardKeyCode.Name)
 	key.TextColor3 = CREAM
 	key.Font = Enum.Font.GothamBold
-	key.TextSize = 12
+	key.TextSize = 14
 	key.Parent = button
 	local keyCorner = Instance.new("UICorner")
-	keyCorner.CornerRadius = UDim.new(0, 8)
+	keyCorner.CornerRadius = UDim.new(0.5, 0)
 	keyCorner.Parent = key
+	local keyStroke = Instance.new("UIStroke")
+	keyStroke.Color = CREAM
+	keyStroke.Thickness = 2
+	keyStroke.Parent = key
 
 	local label = Instance.new("TextLabel")
 	label.Name = "ActionLabel"
-	label.Size = UDim2.new(1, 4, 0, 18)
-	label.Position = UDim2.new(0.5, 0, 0, 62)
+	label.Size = UDim2.new(0, 148, 0, 26)
+	label.Position = UDim2.new(0.5, 0, 0, 80)
 	label.AnchorPoint = Vector2.new(0.5, 0)
-	label.BackgroundTransparency = 1
+	label.BackgroundColor3 = CHARCOAL
+	label.BackgroundTransparency = 0.08
 	label.BorderSizePixel = 0
 	label.Font = Enum.Font.GothamBold
-	label.TextSize = 12
+	label.TextSize = 13
 	label.TextColor3 = CREAM
-	label.TextStrokeColor3 = CHARCOAL
-	label.TextStrokeTransparency = 0.25
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Text = actionLabel(prompt, 0)
 	label.Parent = root
+	local labelCorner = Instance.new("UICorner")
+	labelCorner.CornerRadius = UDim.new(0, 10)
+	labelCorner.Parent = label
+	local labelPad = Instance.new("UIPadding")
+	labelPad.PaddingLeft = UDim.new(0, 8)
+	labelPad.PaddingRight = UDim.new(0, 8)
+	labelPad.Parent = label
 
 	local lockBadge = Instance.new("Frame")
 	lockBadge.Name = "LockBadge"
-	lockBadge.Size = UDim2.fromOffset(20, 20)
-	lockBadge.Position = UDim2.new(0, 3, 0, -3)
+	lockBadge.Size = UDim2.fromOffset(24, 24)
+	lockBadge.Position = UDim2.new(0, 4, 0, 4)
 	lockBadge.AnchorPoint = Vector2.new(0.5, 0.5)
 	lockBadge.BackgroundColor3 = CORAL
 	lockBadge.BorderSizePixel = 0
@@ -334,11 +402,12 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 	lockGlyph.Font = Enum.Font.GothamBold
 	lockGlyph.Text = "!"
 	lockGlyph.TextColor3 = CREAM
-	lockGlyph.TextSize = 13
+	lockGlyph.TextSize = 14
 	lockGlyph.Parent = lockBadge
 
 	local entry: PromptEntry = {
 		Prompt = prompt,
+		Root = root,
 		Button = button,
 		Icon = icon,
 		Label = label,
@@ -367,10 +436,7 @@ end
 
 local function clearEntries()
 	for _, entry in activeEntries do
-		local root = entry.Button.Parent
-		if root then
-			root:Destroy()
-		end
+		entry.Root:Destroy()
 	end
 	table.clear(activeEntries)
 	activeSignature = ""
@@ -512,14 +578,19 @@ end
 
 local function refreshPromptUi()
 	local root = characterRoot()
-	if not root or not panel then
+	local camera = Workspace.CurrentCamera
+	if not root or not panel or not camera then
 		if #activeEntries > 0 then
 			clearEntries()
+		end
+		if panel then
+			panel.Visible = false
 		end
 		return
 	end
 
-	local nearby: { { Prompt: ProximityPrompt, Distance: number } } = {}
+	local viewport = camera.ViewportSize
+	local nearby: { { Prompt: ProximityPrompt, Distance: number, Screen: Vector2 } } = {}
 	for prompt in registered do
 		if not prompt.Parent or not prompt.Enabled then
 			continue
@@ -529,9 +600,25 @@ local function refreshPromptUi()
 			continue
 		end
 		local distance = (root.Position - position).Magnitude
-		if distance <= prompt.MaxActivationDistance + 0.75 then
-			table.insert(nearby, { Prompt = prompt, Distance = distance })
+		-- Match the default ProximityPrompt radius: only appear while standing
+		-- close enough to actually interact.
+		if distance > prompt.MaxActivationDistance then
+			continue
 		end
+		local screenPos = camera:WorldToViewportPoint(position)
+		if screenPos.Z <= 0 then
+			continue
+		end
+		-- Keep a small margin so prompts half-visible at the screen edge still
+		-- read like the default floating prompt instead of popping out early.
+		if screenPos.X < -110 or screenPos.X > viewport.X + 110 or screenPos.Y < -110 or screenPos.Y > viewport.Y + 110 then
+			continue
+		end
+		table.insert(nearby, {
+			Prompt = prompt,
+			Distance = distance,
+			Screen = Vector2.new(screenPos.X, screenPos.Y),
+		})
 	end
 	table.sort(nearby, function(a, b)
 		return a.Distance < b.Distance
@@ -546,18 +633,42 @@ local function refreshPromptUi()
 		clearEntries()
 		activeSignature = signature
 		for index = 1, limit do
-			local prompt = nearby[index].Prompt
-			local entry = makeEntry(prompt)
-			panel.Size = UDim2.fromOffset(104 * limit + 16, 88)
+			local entry = makeEntry(nearby[index].Prompt)
+			entry.Root.ZIndex = 16 - index
 			table.insert(activeEntries, entry)
+			local scale = Instance.new("UIScale")
+			scale.Scale = 0.7
+			scale.Parent = entry.Root
+			TweenService:Create(
+				scale,
+				TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			):Play()
 		end
 		panel.Visible = limit > 0
 	end
 
-	for _, entry in activeEntries do
+	-- Pin each medallion to the projected world position of its prompt, just
+	-- like Roblox's default prompt, instead of a fixed HUD dock.
+	for index, entry in activeEntries do
+		local info = nearby[index]
+		if not info then
+			entry.Root.Visible = false
+			continue
+		end
+		local offset = entry.Prompt.UIOffset
+		local px = math.clamp(info.Screen.X + offset.X, 24, viewport.X - 24)
+		local py = math.clamp(info.Screen.Y + offset.Y - 6, 24, viewport.Y - 24)
+		entry.Root.Position = UDim2.fromOffset(px, py)
+		entry.Root.Visible = true
+
 		local needed = lockedTier(entry.Prompt)
 		entry.LockBadge.Visible = needed > 0
 		entry.Label.Text = actionLabel(entry.Prompt, needed)
+		local halo = entry.Root:FindFirstChild("Halo")
+		if halo and halo:IsA("Frame") then
+			halo.BackgroundColor3 = if needed > 0 then CORAL else GOLD
+		end
 		if needed > 0 then
 			entry.Button.BackgroundColor3 = Color3.fromRGB(236, 220, 205)
 			entry.Button.BackgroundTransparency = 0.18
@@ -604,23 +715,15 @@ function PromptUiController.start()
 	screenGui.Parent = playerGui
 
 	local container = Instance.new("Frame")
-	container.Name = "PromptDock"
-	container.Size = UDim2.fromOffset(336, 88)
-	container.Position = UDim2.new(0.5, 0, 1, -132)
-	container.AnchorPoint = Vector2.new(0.5, 1)
+	container.Name = "PromptLayer"
+	container.Size = UDim2.fromScale(1, 1)
+	container.Position = UDim2.fromScale(0, 0)
+	container.AnchorPoint = Vector2.new(0, 0)
 	container.BackgroundTransparency = 1
 	container.BorderSizePixel = 0
 	container.Visible = false
 	container.Parent = screenGui
 	panel = container
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 4)
-	layout.Parent = container
 
 	for _, descendant in Workspace:GetDescendants() do
 		registerPrompt(descendant)
