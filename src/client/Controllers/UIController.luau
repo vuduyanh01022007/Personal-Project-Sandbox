@@ -6888,7 +6888,9 @@ function PhoneFx.build(parent: Frame): MenuFxRefs
 	curtain.BackgroundTransparency = 0
 	curtain.BorderSizePixel = 0
 	curtain.Visible = false
-	curtain.ZIndex = 1
+	-- Above the icon so the opaque black cover hides it completely; the old
+	-- z-order left the icon's rounded stroke ghosting on top of the black frame.
+	curtain.ZIndex = 3
 	curtain.Parent = root
 
 	-- CanvasGroup lets the whole icon (tile, stroke, bars) fade with one tween.
@@ -7049,65 +7051,76 @@ function PhoneFx.open(ui: UiRefs, panel: Frame, token: number)
 	fx.Icon.Visible = true
 	fx.Icon.Position = UDim2.fromScale(0.5, 0.5)
 	fx.Icon.GroupTransparency = 0
-	fx.IconScale.Scale = 0.78
+	fx.IconScale.Scale = 0.55
 	PhoneFx.tween(
 		"IconScale",
 		fx.IconScale,
-		TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 		{ Scale = 1 }
 	)
 
-	-- Beat 2: the icon fades away as the phone slides down from above the viewport.
-	task.delay(0.26, function()
+	-- Beat 2: the icon fades away completely first, then the Phone slides down
+	-- from above the top edge. Keeping the two beats sequential stops the icon
+	-- ghosting over the centered Phone.
+	task.delay(0.32, function()
 		if modalToken ~= token or not modalOpen or currentPanel ~= "Phone" then
 			return
 		end
-
 		PhoneFx.tween(
 			"IconFade",
 			fx.Icon,
-			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 			{ GroupTransparency = 1 }
 		)
+		PhoneFx.tween(
+			"IconScale",
+			fx.IconScale,
+			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Scale = 1.16 }
+		)
 		task.delay(0.18, function()
-			if modalToken ~= token then
+			if modalToken ~= token or not modalOpen or currentPanel ~= "Phone" then
 				return
 			end
 			fx.Icon.Visible = false
 			fx.Root.Visible = false
-		end)
 
-		panel.Position = UDim2.fromScale(0.5, -0.5)
-		panel.Visible = true
-		panel.Active = true
-		panel.Interactable = true
-		local scale = findUiScale(panel)
-		if scale then
-			scale.Scale = responsiveScaleFactor * 0.94
-		end
-		PhoneFx.tweenPanelScale(
-			panel,
-			1,
-			0.38,
-			Enum.EasingStyle.Back,
-			Enum.EasingDirection.Out,
-			true
-		)
-		tweenPanelPosition(
-			panel,
-			UDim2.fromScale(0.5, 0.5),
-			0.44,
-			Enum.EasingStyle.Quint,
-			Enum.EasingDirection.Out
-		)
+			-- Beat 3: the Phone enters from above the viewport and settles with a
+			-- smooth decelerating slide plus a subtle scale-up.
+			panel.Position = UDim2.fromScale(0.5, -0.72)
+			panel.Visible = true
+			panel.Active = true
+			panel.Interactable = true
+			local scale = findUiScale(panel)
+			if scale then
+				scale.Scale = responsiveScaleFactor * 0.92
+			end
+			PhoneFx.tweenPanelScale(
+				panel,
+				1,
+				0.46,
+				Enum.EasingStyle.Quint,
+				Enum.EasingDirection.Out,
+				true
+			)
+			tweenPanelPosition(
+				panel,
+				UDim2.fromScale(0.5, 0.5),
+				0.48,
+				Enum.EasingStyle.Quint,
+				Enum.EasingDirection.Out
+			)
+		end)
 	end)
 end
 
 function PhoneFx.close(ui: UiRefs, panel: Frame, token: number)
 	local fx = ui.menuFx
 	local panelWasVisible = panel.Visible
+	local collapseSeconds = if panelWasVisible then 0.28 else 0.2
 
-	-- Beat 1: the phone (or the not-yet-shown intro) collapses back to the icon.
+	-- Beat 1: the Phone collapses back into the centered icon. The icon grows
+	-- out of the shrinking Phone rather than snapping on at full size.
 	fx.Root.Visible = true
 	fx.Curtain.Visible = false
 	fx.Curtain.Position = UDim2.fromScale(0.5, 0.5)
@@ -7115,38 +7128,44 @@ function PhoneFx.close(ui: UiRefs, panel: Frame, token: number)
 	fx.Icon.Visible = true
 	fx.Icon.Position = UDim2.fromScale(0.5, 0.5)
 	fx.Icon.GroupTransparency = if panelWasVisible then 1 else 0
-	fx.IconScale.Scale = if panelWasVisible then 0.76 else 0.84
-	PhoneFx.fadeBackdrop(ui, 0.28, 0.22, Enum.EasingDirection.Out)
+	fx.IconScale.Scale = if panelWasVisible then 0.28 else 0.86
+	PhoneFx.fadeBackdrop(ui, 0.45, 0.24, Enum.EasingDirection.Out)
 	PhoneFx.tween(
 		"IconScale",
 		fx.IconScale,
-		TweenInfo.new(if panelWasVisible then 0.24 else 0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		TweenInfo.new(collapseSeconds + 0.04, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 		{ Scale = 1 }
 	)
 	if panelWasVisible then
-		tweenPanelPosition(
-			panel,
-			UDim2.fromScale(0.5, 0.5),
-			0.2,
-			Enum.EasingStyle.Quad,
-			Enum.EasingDirection.Out
-		)
-		PhoneFx.tweenPanelScale(panel, 0.1, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In, false)
+		-- Grow the icon out over the shrinking Phone while staying centered.
 		PhoneFx.tween(
 			"IconFade",
 			fx.Icon,
-			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 			{ GroupTransparency = 0 }
+		)
+		PhoneFx.tweenPanelScale(
+			panel,
+			0.14,
+			collapseSeconds,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.InOut,
+			false
 		)
 	end
 
-	task.delay(0.24, function()
+	task.delay(collapseSeconds + 0.02, function()
 		if modalToken ~= token then
 			return
 		end
 		PhoneFx.resetPanelPose(panel)
-		-- Beat 2: the settled icon and screen fade to black.
-		task.delay(0.04, function()
+		fx.Icon.Visible = true
+		fx.Icon.GroupTransparency = 0
+		fx.IconScale.Scale = 1
+
+		-- Beat 2: hold the settled icon for a beat, then flood the screen black
+		-- above it (Curtain ZIndex > Icon ZIndex, so no outline can show through).
+		task.delay(0.08, function()
 			if modalToken ~= token then
 				return
 			end
@@ -7156,24 +7175,20 @@ function PhoneFx.close(ui: UiRefs, panel: Frame, token: number)
 			local blackTween = PhoneFx.tween(
 				"CurtainFade",
 				fx.Curtain,
-				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 				{ BackgroundTransparency = 0 }
 			)
-			PhoneFx.tween(
-				"IconFade",
-				fx.Icon,
-				TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ GroupTransparency = 1 }
-			)
-			-- Beat 3: the black cover slides down off the bottom of the screen.
 			blackTween.Completed:Once(function()
 				if modalToken ~= token then
 					return
 				end
+				fx.Icon.Visible = false
+
+				-- Beat 3: the black cover slides down off the bottom edge.
 				local slide = PhoneFx.tween(
 					"CurtainSlide",
 					fx.Curtain,
-					TweenInfo.new(0.36, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+					TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
 					{ Position = UDim2.fromScale(0.5, 1.5) }
 				)
 				slide.Completed:Once(function()
