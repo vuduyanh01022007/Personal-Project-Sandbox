@@ -85,8 +85,10 @@ function WorldLayout.getExclusions(): { Rect }
 		-- Phase 3 expansion farms.
 		{ MinX = 28, MaxX = 76, MinZ = -100, MaxZ = -56 },
 		{ MinX = -84, MaxX = -28, MinZ = -108, MaxZ = -64 },
-		-- Mountain range.
-		{ MinX = -262, MaxX = -30, MinZ = -164, MaxZ = 166 },
+		-- Mountain range: blocky connected peaks, trailhead, and expanded west
+		-- foothills. Stays clear of Coastal Orchard (x -84..-28) and the coast
+		-- exclusions; TerrainBuilder keeps this flat for the hand-built range.
+		{ MinX = -430, MaxX = -90, MinZ = -180, MaxZ = 195 },
 		-- Coast, beach, pier, and the open sea.
 		{ MinX = -600, MaxX = 600, MinZ = -650, MaxZ = -95 },
 	}

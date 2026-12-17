@@ -24,15 +24,7 @@ Press **Play (F5)**. The Output should include:
 
 ## 2. Check the new biomes
 
-- West of the farm, find the **MOUNTAIN CLIFF** signpost and the expanded
-  **terraced stone landmark** modelled after the reference: six stacked rock
-  ledges on a 124×96-stud base, Cobblestone faces with pale rims, deep grass
-  tops, mossy bands, oversized round broadleaf trees, palms, pines, and a stepped
-  waterfall into a round pond. The summit rises 81 studs above the meadow. Four
-  smaller peaks ring the basin, and gravel paths link the entrance, main stairs,
-  and every satellite. Climb the stone staircase on the east face of each tier.
-  Walk all eight mountain forage nodes on the exposed grass rings and check they
-  are reachable.
+- West of the farm, follow the **MOUNTAIN CLIFF** signpost into the blocky **Mountain Cliff** trailhead at `(-70, 20)`. Six connected chunk peaks range from the 27-stud Foothills Gateway to the 130-stud Saltpine Summit, linked by switchback trails, ridge saddles, a stone arch, and timber bridges (no jumping required). The Waterfall Shelf feeds a three-drop blocky waterfall and pool; 8 mountain forage nodes sit on trail landings and the Quartz Spire summit shelf.
 - South of the farm, find the **COAST & PIER** signpost, smooth sand beach,
   smooth `SeaWater`, and wooden pier.
 - Both signs letter their physical timber boards (cream panel + dark text); there

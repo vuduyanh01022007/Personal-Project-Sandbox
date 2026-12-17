@@ -143,7 +143,7 @@ Satchel: 3× Coastal Turnip Seeds, Tin Watering Can, Bamboo Rod, Woven Reed Bask
 Farm:    6 raised soil plots
 Shelter: Canvas Camp Tent · 16×16 build grid · 12 furniture slots
 Market:  Seed Shop, Selling Stand, Carpentry & Shelter, Workshop Bench
-Travel:  Farm, Homestead, Market Plaza, Mountain Cliff, Coast & Pier, Ferry Landing
+Travel:  Farm, Homestead, Market Plaza, Mountain Cliff, Coast & Pier, Ferry Landing, Heartwood Forest
 ```
 
 ### How farming works
@@ -266,9 +266,9 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 ### Two hand-built biomes
 
-**Mountain Cliff** ? a blocky chunk range rebuilt as stacked, overlapping cubic rock chunks of varied sizes: grassy chunks at the base, gray stone mid-slopes, and jagged boulder summits. The central mountain rises roughly **52 studs**, with ten smaller chunk peaks scattered around the basin.
+**Mountain Cliff** ? a large connected blocky range rebuilt in `MountainBuilder.luau` from overlapping **Block / WedgePart / CornerWedgePart** chunks (no spheres or cylinders): varied 3?60 stud masses, buttresses, chimneys, scree skirts, grass caps, and moss strips across **six peaks**. Layout: **Foothills Gateway** `(-128, 38)` 27 studs, **Waterfall Shelf** `(-188, 120)` 65 studs, **Saltpine Summit** `(-250, 30)` 130 studs, **Mist Ridge** `(-345, 140)` 95 studs, **Saddle Knoll** `(-366, 14)` 75 studs, and **Quartz Spire** `(-330, -106)` 104 studs (flat shelf at 82 plus quartz spires). The range spans roughly **x -390 to -94, z -140 to 170** inside the updated exclusion rect `-430?-90, -180?195`.
 
-A **low-elevation hiking trail** wraps around the main mountain from its east entrance to its west flank. Each horizontal dirt step overlaps its neighbours, has only slight chunk tilt, and rises gently to a ~4.5-stud crest before easing back down, with low stone shoulder blocks, flat approach/connector paths, and a stepped waterfall pouring down the east face into a small pool beside the trail.
+A **hiking trail network** connects every peak without jumping: switchback spirals climb Foothills Gateway and Saltpine Summit, a stone arch bridge and wooden plank bridge span the gaps, ridgeline saddles link Saltpine ? Mist ? Saddle, and a descending loop rejoins Saddle from Saltpine; another timber bridge leads to the Quartz Summit shelf. Trails use 6?8-stud horizontal dirt/cobble steps (?1.5-stud rise, ?2.5-stud landing depth), ?10-stud flat landings, curbs, rope rails, cairns, benches, and night-lit lamp posts. Every summit has a carved name board and flag marker. The **Waterfall Shelf** carries a three-drop smooth-plastic waterfall into a blocky pool ringed with angular chunks.
 
 **Coastal Shore & Pier** — an expanded **460-stud** smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade (18 promenade lamps, 24 palms, scrub, shells, driftwood, boulders, mats, parasols, and lanterns). The west end steps seaward in a notch so it does not bury the South Crag stairs/pass trail. The sea continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
 
@@ -408,7 +408,7 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 - **Farm & spawn:** centre `(0, 0, 0)` with six planters, farmyard dressing, and the **SALT PINE FARM** sign.
 - **Market:** raised plaza at `(0, 0, 180)`, 96×46, stalls at `x = -28 / 0 / 28`, workshop at `z = 208`.
 - **Shelter district:** 3 columns × 4 rows, base `x = 250`, start `z = -142`, spacing 142, flat paved lanes and framing groves.
-- **Mountain:** central blocky chunk peak (~130 base, ~52 studs tall) plus ten smaller chunk peaks; a low-elevation horizontal hiking trail wraps the main mountain's east-to-west flank from the entrance, with a three-step waterfall and pool on the east face.
+- **Mountain:** six connected blocky peaks (Saltpine Summit 130 studs, Mist Ridge 95, Quartz Spire 104, Saddle Knoll 75, Waterfall Shelf 65, Foothills Gateway 27) spanning x -390 to -94, z -140 to 170; 8 mountain forage nodes on trail landings/shelves; exclusion rect updated to `{ MinX = -430, MaxX = -90, MinZ = -180, MaxZ = 195 }`.
 - **Coast:** 460-stud sand beach along `z ≈ -163..-95` with a seaward west notch around South Crag, pier and Ferryman dock, promenade lamps/palms, and open layered ocean.
 - **Shared anchors:** `src/shared/Config/WorldLayout.luau` is the single source of truth for flat areas, exclusion rectangles, and shelter lane positions.
 
@@ -428,7 +428,7 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 | System | Implementation |
 | --- | --- |
 | **Border mountain ring** | `TerrainBuilder` adds 27 broad border massifs on the west, south, and east land sides (~95-130 stud tops, raw 104-142), with foothill aprons and zero heights on the coast/ocean side (`z < -95`). |
-| **Denser interior peaks** | `ExplorationService` adds six climbable 18-24-stud mountains in open basin pockets (south-west, north-east, east basin, north-west, beach-side crag, central basin); Main Cliff stays 81 studs. |
+| **Denser interior peaks** | `MountainBuilder` builds six connected blocky peaks (27-130 studs) with ridges, saddle trails, a stone arch, two timber bridges, summit markers, benches/lamps, and a three-drop waterfall; `ExplorationService` places 8 mountain forage nodes on trail landings/shelves. |
 | **Heartwood Forest** | `ForestService` spawns ~410 mixed-species trees (all non-bush trees choppable), 60 wild material caches, and the Heartwood Grove near `(70, 545)`; new travel destination **Heartwood Forest** lands in the Heartwood Grove clearing at `(57, 537)`, order 7, yaw 238, icon key `pine` (the old `(0, 500)` trailhead remains the forest rescue return point). |
 | **Woodcutter's Axe & chopping** | Standalone `tool_axe` (`ToolKind = "Axe"`, granted/sanitized, not a tool tier). Equip it near a choppable tree; each swing (species/size-scaled required hits) advances a floating progress bar, idle swings reset after 6 s, and the final hit grants Cedar Timber plus chance rolls of Heartwood Plank, Forest Fiber, Pine Resin, or River Stone; trees respawn (28-50 s). |
 | **Wild Material Caches** | Distinct world props gathered by proximity with cooldown/respawn and weighted material yields (x10 for admins). |

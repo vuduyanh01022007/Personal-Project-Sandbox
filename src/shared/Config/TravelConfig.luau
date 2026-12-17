@@ -57,7 +57,7 @@ local Destinations: { Destination } = {
 	{
 		Id = "mountain",
 		DisplayName = "Mountain Cliff",
-		Subtitle = "Terraced peaks, gravel trails, and mountain forage",
+		Subtitle = "Blocky peaks, ridge trails, and mountain forage",
 		Icon = "mountain",
 		AccentColor = Color3.fromRGB(104, 128, 88),
 		Position = Vector3.new(-70, 0, 20),
