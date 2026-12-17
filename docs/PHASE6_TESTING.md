@@ -93,6 +93,7 @@ the items below are the interactive Studio and live-server pass.
       Back.Out scale pop-in and up to ~24–30 nearby crops/wildflowers sway
       gently. Switching to Lite stops pop-ins/sway and restores any in-progress
       scale.
+- [ ] Prompt icons glide smoothly while moving the camera/turning, remain world-anchored at the default prompt position, and only appear within activation range.
 - [ ] Modal open/close motion (scale + slight vertical settle, backdrop fade)
       does not double-scale or fight responsive resize; rapid open/close/app
       switches do not strand a panel or leave input blocked; buttons have
@@ -151,7 +152,7 @@ the items below are the interactive Studio and live-server pass.
 - [ ] Collisions: tree trunks block movement; all leaves/canopy, bushes, and flowers can be walked through.
 - [ ] Weather: Cloudy and Windy occur commonly, rain/storm are noticeably rarer, and Cloudy/Windy have visible local effects over mountain/forest/coast.
 - [ ] Fast travel to Heartwood Forest lands in the Heartwood Grove clearing at `(57, 537)` facing the Heartwood, not at the old entrance `(0, 500)`; no trees, stones, or shrine parts clip the arrival; rescue still returns to the trailhead.
-- [ ] Mountain: old temple-like tiers/stairs/waterfall are gone; peaks read as piles of random overlapping cubic rock chunks with grassy bases and jagged stone tops; low-elevation stepped trail wraps the main mountain's north side from the entrance to a west connector, each step is walkable (no jump needed) and no blocks bury the trail; signposts visible and no floating props.
+- [ ] Mountain: old temple-like tiers/stairs are gone; peaks read as short overlapping cubic rock chunk piles (~52-stud main peak, 13-32-stud satellites) with only slight chunk tilt; horizontal hiking trail wraps the main peak with gentle ~4.5-stud rise, low shoulders, and no tilted rails; stepped waterfall flows down the east face into a small pool just inside the trail ring without burying the path; signposts visible and no floating props.
 - [ ] Forest lantern: clear day is normal; night/mist/rain inside forest shows countdown (60s if weather turns while inside); entering hazard conditions unlit shows warning; going deep unlit at zero countdown triggers dark-gray "Lost in Heartwood Forest" rescue and teleport to trailhead; `L`/LIGHT button turns lantern on and prevents rescue with visible local glow.
 - [ ] Rapid weather transitions, respawn while lantern was on, and leaving forest mid-countdown clear HUD, rescue overlay, and attributes properly.
 

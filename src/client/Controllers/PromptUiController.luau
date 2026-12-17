@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -31,6 +32,9 @@ type PromptEntry = {
 	Label: TextLabel,
 	LockBadge: Frame,
 	LockText: TextLabel,
+	ScreenX: number,
+	ScreenY: number,
+	Tracking: boolean,
 }
 
 local registered: { [ProximityPrompt]: boolean } = {}
@@ -413,6 +417,9 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 		Label = label,
 		LockBadge = lockBadge,
 		LockText = key,
+		ScreenX = 0,
+		ScreenY = 0,
+		Tracking = false,
 	}
 
 	button.Activated:Connect(function()
@@ -650,19 +657,15 @@ local function refreshPromptUi()
 		panel.Visible = limit > 0
 	end
 
-	-- Pin each medallion to the projected world position of its prompt, just
-	-- like Roblox's default prompt, instead of a fixed HUD dock.
+	-- Positions are projected and eased every frame in RenderStepped below so
+	-- icons glide smoothly with the camera instead of stepping at 10 Hz.
 	for index, entry in activeEntries do
 		local info = nearby[index]
 		if not info then
 			entry.Root.Visible = false
+			entry.Tracking = false
 			continue
 		end
-		local offset = entry.Prompt.UIOffset
-		local px = math.clamp(info.Screen.X + offset.X, 24, viewport.X - 24)
-		local py = math.clamp(info.Screen.Y + offset.Y - 6, 24, viewport.Y - 24)
-		entry.Root.Position = UDim2.fromOffset(px, py)
-		entry.Root.Visible = true
 
 		local needed = lockedTier(entry.Prompt)
 		entry.LockBadge.Visible = needed > 0
@@ -708,6 +711,65 @@ local function refreshPromptUi()
 	else
 		table.clear(lockNoticeShownFor)
 		hideLockNotice()
+	end
+end
+
+-- Per-frame anchor + smoothing: project the 3D prompt into screen space and
+-- ease the medallion toward it so walking, turning, and camera bustle feel
+-- like one continuous gliding icon instead of 10 Hz position snaps.
+local function updatePromptPositions(dt: number)
+	if #activeEntries == 0 then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local root = characterRoot()
+	if not camera or not root then
+		for _, entry in activeEntries do
+			entry.Root.Visible = false
+			entry.Tracking = false
+		end
+		return
+	end
+	local viewport = camera.ViewportSize
+	local alpha = 1 - math.exp(-24 * dt)
+	for _, entry in activeEntries do
+		local prompt = entry.Prompt
+		local position = prompt.Parent and promptPosition(prompt)
+		if not position or not prompt.Enabled then
+			entry.Root.Visible = false
+			entry.Tracking = false
+			continue
+		end
+		local distance = (root.Position - position).Magnitude
+		if distance > prompt.MaxActivationDistance then
+			entry.Root.Visible = false
+			entry.Tracking = false
+			continue
+		end
+		local screenPos = camera:WorldToViewportPoint(position)
+		if screenPos.Z <= 0
+			or screenPos.X < -110
+			or screenPos.X > viewport.X + 110
+			or screenPos.Y < -110
+			or screenPos.Y > viewport.Y + 110
+		then
+			entry.Root.Visible = false
+			entry.Tracking = false
+			continue
+		end
+		local offset = prompt.UIOffset
+		local tx = math.clamp(screenPos.X + offset.X, 24, viewport.X - 24)
+		local ty = math.clamp(screenPos.Y + offset.Y - 6, 24, viewport.Y - 24)
+		if entry.Tracking then
+			entry.ScreenX += (tx - entry.ScreenX) * alpha
+			entry.ScreenY += (ty - entry.ScreenY) * alpha
+		else
+			entry.ScreenX = tx
+			entry.ScreenY = ty
+			entry.Tracking = true
+		end
+		entry.Root.Position = UDim2.fromOffset(entry.ScreenX, entry.ScreenY)
+		entry.Root.Visible = true
 	end
 end
 
@@ -783,6 +845,12 @@ function PromptUiController.start()
 				end)
 			end
 		end)
+	end)
+
+	RunService.RenderStepped:Connect(function(dt: number)
+		if started then
+			updatePromptPositions(dt)
+		end
 	end)
 
 	task.spawn(function()
