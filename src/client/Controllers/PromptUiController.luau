@@ -44,9 +44,12 @@ local lockNoticeToken = 0
 local lockNoticeNeededTier = 0
 local lockNoticeHiding = false
 local lockNoticeFrame: CanvasGroup? = nil
+local lockNoticeStroke: UIStroke? = nil
 local lockNoticeTitle: TextLabel? = nil
 local lockNoticeSub: TextLabel? = nil
 local lockNoticeShownFor: { [ProximityPrompt]: number } = {}
+local LOCK_NOTICE_FADE_IN = 0.18
+local LOCK_NOTICE_FADE_OUT = 0.16
 local panel: Frame? = nil
 local started = false
 
@@ -467,6 +470,7 @@ local function ensureLockNotice(): (CanvasGroup, TextLabel, TextLabel)
 	stroke.Color = CORAL
 	stroke.Thickness = 2
 	stroke.Parent = frame
+	lockNoticeStroke = stroke
 
 	local badge = Instance.new("Frame")
 	badge.Size = UDim2.fromOffset(44, 44)
@@ -529,6 +533,56 @@ local function ensureLockNotice(): (CanvasGroup, TextLabel, TextLabel)
 	return frame, title, sub
 end
 
+-- CanvasGroup transparency does not reliably fade a UIStroke attached to the
+-- group itself, which left a bare red outline on screen after the panel
+-- contents had faded. Drive the stroke alongside the group.
+local function setLockNoticeFade(value: number)
+	local transparency = math.clamp(value, 0, 1)
+	local frame = lockNoticeFrame
+	if frame then
+		frame.GroupTransparency = transparency
+	end
+	local stroke = lockNoticeStroke
+	if stroke then
+		stroke.Transparency = transparency
+	end
+end
+
+local function fadeLockNoticeTo(target: number, duration: number, token: number, hideWhenDone: boolean)
+	local frame = lockNoticeFrame
+	if not frame then
+		return
+	end
+	local startValue = frame.GroupTransparency
+	local startedAt = os.clock()
+	task.spawn(function()
+		while token == lockNoticeToken do
+			local activeFrame = lockNoticeFrame
+			if not activeFrame then
+				return
+			end
+			local alpha = if duration <= 0 then 1 else math.clamp((os.clock() - startedAt) / duration, 0, 1)
+			setLockNoticeFade(startValue + (target - startValue) * alpha)
+			if alpha >= 1 then
+				break
+			end
+			task.wait()
+		end
+		if token ~= lockNoticeToken then
+			return
+		end
+		local activeFrame = lockNoticeFrame
+		if not activeFrame then
+			return
+		end
+		setLockNoticeFade(target)
+		if hideWhenDone then
+			activeFrame.Visible = false
+			lockNoticeHiding = false
+		end
+	end)
+end
+
 local function showLockNotice(neededTier: number)
 	lockNoticeToken += 1
 	lockNoticeHiding = false
@@ -536,20 +590,23 @@ local function showLockNotice(neededTier: number)
 	lockNoticeNeededTier = neededTier
 	title.Text = `Upgrade your axe — this tree needs Axe Tier {neededTier}`
 	sub.Text = "Open MENU > Workshop and reforge a stronger axe at the bench."
-	frame.Visible = true
-	frame.GroupTransparency = 1
-	TweenService:Create(frame, TweenInfo.new(0.18), { GroupTransparency = 0 }):Play()
+	if not frame.Visible then
+		frame.Visible = true
+		setLockNoticeFade(1)
+	end
+	local token = lockNoticeToken
+	fadeLockNoticeTo(0, LOCK_NOTICE_FADE_IN, token, false)
 end
 
 local function hideLockNotice(immediate: boolean?)
-	if not lockNoticeFrame or not lockNoticeFrame.Visible then
+	local frame = lockNoticeFrame
+	if not frame or not frame.Visible then
 		lockNoticeHiding = false
 		return
 	end
 	if immediate then
 		lockNoticeToken += 1
-		local frame = lockNoticeFrame :: CanvasGroup
-		frame.GroupTransparency = 1
+		setLockNoticeFade(1)
 		frame.Visible = false
 		lockNoticeHiding = false
 		return
@@ -560,14 +617,7 @@ local function hideLockNotice(immediate: boolean?)
 	lockNoticeHiding = true
 	lockNoticeToken += 1
 	local token = lockNoticeToken
-	local frame = lockNoticeFrame :: CanvasGroup
-	TweenService:Create(frame, TweenInfo.new(0.2), { GroupTransparency = 1 }):Play()
-	task.delay(0.22, function()
-		if token == lockNoticeToken and frame then
-			frame.Visible = false
-			lockNoticeHiding = false
-		end
-	end)
+	fadeLockNoticeTo(1, LOCK_NOTICE_FADE_OUT, token, true)
 end
 
 local function promptsSuppressed(): boolean
@@ -705,9 +755,9 @@ local function refreshPromptUi()
 	end
 	if lockedPrompt then
 		if
-			lockNoticeShownFor[lockedPrompt] == nil
-			or not lockNoticeFrame
+			not lockNoticeFrame
 			or not lockNoticeFrame.Visible
+			or lockNoticeHiding
 			or lockNoticeNeededTier ~= lockedNeeded
 		then
 			lockNoticeShownFor[lockedPrompt] = os.clock()
