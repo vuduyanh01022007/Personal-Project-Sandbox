@@ -130,3 +130,9 @@ Studio* are interactive follow-ups.
 ## Mountain foot cleanup
 
 - Shrunk Quartz Spire's south radius (`Rz` 70 ? 58) and added a sea guard in `MountainBuilder.addBlock`: any mountain block whose footprint would reach south of z ? -152 at x < -200 is tucked away below ground, so foothill skirts/outcrops can no longer poke through the ocean surface off the western shore.
+
+## Tide / floating dock follow-up
+
+- **Floating dock pushback:** The lowered `BoatSlipFinger` (top about `waterY + 0.195`) and the low end of `BoatSlipGangway` failed the old `isOnWalkableDeck` height gate (`hit.Y > waterY + 0.4`) and the client `nearShoreLimit` gate (`hit.Y > 0.8`), so walking onto the slip finger triggered "The tide pulls hard past here" and server pushback. Both raycasts now Include-filter `OceanWalkable` parts only, extend 30 studs downward so jumping on a deck still counts, and accept any tagged deck above the water line. Standing on the finger, gangway, pier, island pads, or lighthouse pad is always exempt.
+- **Tide decals no longer float or submerge:** Moving water tiles used one surface height while breakers/ripples/foam used fixed Y bases; at low tide the strips hovered above the sea and at high tide they were buried. `ShoreWavesController` now drives water tiles, horizon sheets, breakers, ripples, and foam from one shared `seaOffsetAt` height function.
+- **Shore foam clipping:** Foam and foam inset now blend their height from the animated water surface to the wet-sand top as they wash ashore, stay slightly above the surface, wash within the waterline, and no longer clip under `WetSand` or hover 0.2 studs over water. Water transparency variation is spatially continuous instead of per-tile index flicker, and breakers stop at the waterline and fade instead of hopping onto the beach.

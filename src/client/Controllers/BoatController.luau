@@ -1227,21 +1227,23 @@ local function nearShoreLimit(root: BasePart): boolean
 		return false
 	end
 	if OceanConfig.isWalkableRect(root.Position.X, root.Position.Z) then
-		-- On the pier / dock / island footprint: only nag when actually in the
-		-- water beside it, not when standing on the raised deck.
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		local character = player.Character
-		params.FilterDescendantsInstances = if character then { character } else {}
-		params.IgnoreWater = true
-		local hit = Workspace:Raycast(root.Position + Vector3.new(0, 1, 0), Vector3.new(0, -9, 0), params)
-		if
-			hit
-			and hit.Instance:IsA("BasePart")
-			and CollectionService:HasTag(hit.Instance, "OceanWalkable")
-			and hit.Position.Y > 0.8
-		then
-			return false
+		-- On the pier / dock / finger footprint: only nag when actually in the
+		-- water beside it, not when standing on a solid or floating deck.
+		local walkables: { Instance } = {}
+		for _, part in CollectionService:GetTagged("OceanWalkable") do
+			if part:IsA("BasePart") then
+				table.insert(walkables, part)
+			end
+		end
+		if #walkables > 0 then
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Include
+			params.FilterDescendantsInstances = walkables
+			params.IgnoreWater = true
+			local hit = Workspace:Raycast(root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -30, 0), params)
+			if hit and hit.Instance:IsA("BasePart") and CollectionService:HasTag(hit.Instance, "OceanWalkable") then
+				return false
+			end
 		end
 	end
 	local limitZ = OceanConfig.ShoreWalkLimitZ

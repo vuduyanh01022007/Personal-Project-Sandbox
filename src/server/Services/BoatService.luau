@@ -729,12 +729,12 @@ local function isOnWalkableDeck(root: BasePart): boolean
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = walkables
 	params.IgnoreWater = true
-	local hit = Workspace:Raycast(root.Position + Vector3.new(0, 1, 0), Vector3.new(0, -9, 0), params)
+	local hit = Workspace:Raycast(root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -30, 0), params)
 	if
 		hit
 		and hit.Instance:IsA("BasePart")
 		and CollectionService:HasTag(hit.Instance, "OceanWalkable")
-		and hit.Position.Y > waterY + 0.4
+		and hit.Position.Y > waterY - 0.1
 	then
 		return true
 	end
