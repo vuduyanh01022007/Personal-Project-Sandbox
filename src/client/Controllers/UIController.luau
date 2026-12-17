@@ -73,6 +73,13 @@ type PhoneAppRef = {
 	Dot: Frame,
 }
 
+type MenuFxRefs = {
+	Root: Frame,
+	Curtain: Frame,
+	Icon: CanvasGroup,
+	IconScale: UIScale,
+}
+
 type UiRefs = {
 	screenGui: ScreenGui,
 	coinsValue: TextLabel,
@@ -91,6 +98,7 @@ type UiRefs = {
 	comfortPreviewLabel: TextLabel,
 	modal: Frame,
 	backdrop: TextButton,
+	menuFx: MenuFxRefs,
 	shopPanel: Frame,
 	sellPanel: Frame,
 	shelterPanel: Frame,
@@ -144,6 +152,24 @@ type UiRefs = {
 	musicTitle: Marquee,
 	musicArtist: Marquee,
 }
+
+type PhoneFxKit = {
+	Tweens: { [string]: Tween },
+	build: (Frame) -> MenuFxRefs,
+	reset: (UiRefs) -> (),
+	cancelTweens: () -> (),
+	tween: (string, Instance, TweenInfo, { [string]: any }) -> Tween,
+	fadeBackdrop: (UiRefs, number, number, Enum.EasingDirection) -> (),
+	tweenPanelScale: (GuiObject, number, number, Enum.EasingStyle, Enum.EasingDirection, boolean) -> (),
+	resetPanelPose: (GuiObject) -> (),
+	open: (UiRefs, Frame, number) -> (),
+	close: (UiRefs, Frame, number) -> (),
+}
+
+-- The Phone hand-off (icon -> slide-in panel -> collapse -> black curtain drop)
+-- shares one helper table so the top-level chunk stays below Luau's 200-local
+-- register limit.
+local PhoneFx: PhoneFxKit = { Tweens = {} } :: any
 
 local HOTBAR_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.One] = 1,
@@ -4351,8 +4377,7 @@ local function buildHud(screenGui: ScreenGui): (
 	menuBadge.Parent = menuButton
 
 	menuButton.Activated:Connect(function()
-		local ui = getRefs()
-		if modalOpen and ui.phonePanel.Visible then
+		if modalOpen and currentPanel == "Phone" then
 			UIController.closePanel()
 		else
 			UIController.openPanel("Phone")
@@ -4899,8 +4924,7 @@ type PhoneAppSpec = {
 }
 
 local function closePhonePanel()
-	local ui = refs
-	if ui and modalOpen and ui.phonePanel.Visible then
+	if modalOpen and currentPanel == "Phone" then
 		UIController.closePanel()
 	end
 end
@@ -5241,6 +5265,8 @@ local function buildUi(): UiRefs
 	backdrop.Activated:Connect(function()
 		UIController.closePanel()
 	end)
+
+	local menuFx = PhoneFx.build(modal)
 
 	local phonePanel, phoneScroll = buildPhonePanel(modal)
 	refreshPhoneAppsHook = refreshPhoneApps
@@ -5879,6 +5905,7 @@ local function buildUi(): UiRefs
 		comfortPreviewLabel = comfortPreviewLabel,
 		modal = modal,
 		backdrop = backdrop,
+		menuFx = menuFx,
 		shopPanel = shopPanel,
 		sellPanel = sellPanel,
 		shelterPanel = shelterPanel,
@@ -6814,6 +6841,336 @@ local function animatePanelOut(panel: GuiObject, token: number)
 	end)
 end
 
+-- Phone transition FX ---------------------------------------------------------
+-- MENU is more than another panel: opening briefly pops a centered hamburger
+-- icon, then fades the icon out as the phone slides in from above. Closing does
+-- the reverse: the phone collapses back into the icon, the screen turns black,
+-- and that black cover slides off the bottom edge to reveal the HUD again.
+
+function PhoneFx.build(parent: Frame): MenuFxRefs
+	local root = Instance.new("Frame")
+	root.Name = "PhoneTransitionLayer"
+	root.Size = UDim2.fromScale(1, 1)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.Visible = false
+	root.ZIndex = 90
+	root.Parent = parent
+
+	local curtain = Instance.new("Frame")
+	curtain.Name = "CloseCurtain"
+	curtain.AnchorPoint = Vector2.new(0.5, 0.5)
+	curtain.Position = UDim2.fromScale(0.5, 0.5)
+	curtain.Size = UDim2.fromScale(1, 1)
+	curtain.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	curtain.BackgroundTransparency = 0
+	curtain.BorderSizePixel = 0
+	curtain.Visible = false
+	curtain.ZIndex = 1
+	curtain.Parent = root
+
+	-- CanvasGroup lets the whole icon (tile, stroke, bars) fade with one tween.
+	local icon = Instance.new("CanvasGroup")
+	icon.Name = "MenuIntroIcon"
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.Size = UDim2.fromOffset(108, 108)
+	icon.BackgroundColor3 = Palette.SAGE
+	icon.BackgroundTransparency = 0
+	icon.BorderSizePixel = 0
+	icon.GroupTransparency = 0
+	icon.ZIndex = 2
+	icon.Parent = root
+	addCorner(icon, 30)
+	addStroke(icon, Palette.SAGE_DARK, 2)
+
+	local iconScale = Instance.new("UIScale")
+	iconScale.Name = "IconScale"
+	iconScale.Scale = 1
+	iconScale.Parent = icon
+
+	for index, barY in { 0.3, 0.5, 0.7 } do
+		local bar = Instance.new("Frame")
+		bar.Name = `MenuBar{index}`
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Position = UDim2.fromScale(0.5, barY)
+		bar.Size = UDim2.fromScale(0.46, 0.075)
+		bar.BackgroundColor3 = Palette.CREAM
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 3
+		bar.Parent = icon
+		addCorner(bar, 0.5)
+	end
+
+	return {
+		Root = root,
+		Curtain = curtain,
+		Icon = icon,
+		IconScale = iconScale,
+	}
+end
+
+function PhoneFx.cancelTweens()
+	for _, key in { "Backdrop", "IconFade", "IconScale", "CurtainFade", "CurtainSlide" } do
+		local tween = PhoneFx.Tweens[key]
+		if tween then
+			PhoneFx.Tweens[key] = nil
+			tween:Cancel()
+		end
+	end
+end
+
+function PhoneFx.reset(ui: UiRefs)
+	PhoneFx.cancelTweens()
+	local fx = ui.menuFx
+	fx.Root.Visible = false
+	fx.Curtain.Visible = false
+	fx.Curtain.Position = UDim2.fromScale(0.5, 0.5)
+	fx.Curtain.BackgroundTransparency = 0
+	fx.Icon.Visible = false
+	fx.Icon.Position = UDim2.fromScale(0.5, 0.5)
+	fx.Icon.GroupTransparency = 0
+	fx.IconScale.Scale = 1
+end
+
+function PhoneFx.tween(key: string, instance: Instance, info: TweenInfo, properties: { [string]: any }): Tween
+	local previous = PhoneFx.Tweens[key]
+	if previous then
+		previous:Cancel()
+	end
+	local tween = TweenService:Create(instance, info, properties)
+	PhoneFx.Tweens[key] = tween
+	tween.Completed:Once(function()
+		if PhoneFx.Tweens[key] == tween then
+			PhoneFx.Tweens[key] = nil
+		end
+	end)
+	tween:Play()
+	return tween
+end
+
+function PhoneFx.fadeBackdrop(ui: UiRefs, transparency: number, duration: number, direction: Enum.EasingDirection)
+	PhoneFx.tween(
+		"Backdrop",
+		ui.backdrop,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, direction),
+		{ BackgroundTransparency = transparency }
+	)
+end
+
+function PhoneFx.tweenPanelScale(
+	panel: GuiObject,
+	targetRelative: number,
+	duration: number,
+	easingStyle: Enum.EasingStyle,
+	easingDirection: Enum.EasingDirection,
+	restoreOnComplete: boolean
+)
+	local scale = findUiScale(panel)
+	if not scale then
+		return
+	end
+	local target = responsiveScaleFactor * targetRelative
+	local scaleToken = nextScaleToken(scale)
+	animatingScales[scale] = true
+	local previous = scaleTweens[scale]
+	if previous then
+		previous:Cancel()
+	end
+	local tween = TweenService:Create(
+		scale,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{ Scale = target }
+	)
+	scaleTweens[scale] = tween
+	tween:Play()
+	tween.Completed:Once(function()
+		if scaleTweens[scale] == tween then
+			scaleTweens[scale] = nil
+		end
+		if scaleTokens[scale] ~= scaleToken then
+			return
+		end
+		animatingScales[scale] = nil
+		scale.Scale = if restoreOnComplete then responsiveScaleFactor else target
+	end)
+end
+
+function PhoneFx.resetPanelPose(panel: GuiObject)
+	local positionTween = panelPositionTweens[panel]
+	if positionTween then
+		panelPositionTweens[panel] = nil
+		positionTween:Cancel()
+	end
+	local scale = findUiScale(panel)
+	if scale then
+		local scaleTween = scaleTweens[scale]
+		scaleTweens[scale] = nil
+		scaleTokens[scale] = nextScaleToken(scale)
+		if scaleTween then
+			scaleTween:Cancel()
+		end
+		animatingScales[scale] = nil
+		scale.Scale = responsiveScaleFactor
+	end
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Visible = false
+end
+
+function PhoneFx.open(ui: UiRefs, panel: Frame, token: number)
+	local fx = ui.menuFx
+	PhoneFx.resetPanelPose(panel)
+
+	-- Beat 1: a brief centered MENU icon pops in while the backdrop dims.
+	fx.Root.Visible = true
+	fx.Curtain.Visible = false
+	fx.Icon.Visible = true
+	fx.Icon.Position = UDim2.fromScale(0.5, 0.5)
+	fx.Icon.GroupTransparency = 0
+	fx.IconScale.Scale = 0.78
+	PhoneFx.tween(
+		"IconScale",
+		fx.IconScale,
+		TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1 }
+	)
+
+	-- Beat 2: the icon fades away as the phone slides down from above the viewport.
+	task.delay(0.26, function()
+		if modalToken ~= token or not modalOpen or currentPanel ~= "Phone" then
+			return
+		end
+
+		PhoneFx.tween(
+			"IconFade",
+			fx.Icon,
+			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ GroupTransparency = 1 }
+		)
+		task.delay(0.18, function()
+			if modalToken ~= token then
+				return
+			end
+			fx.Icon.Visible = false
+			fx.Root.Visible = false
+		end)
+
+		panel.Position = UDim2.fromScale(0.5, -0.5)
+		panel.Visible = true
+		panel.Active = true
+		panel.Interactable = true
+		local scale = findUiScale(panel)
+		if scale then
+			scale.Scale = responsiveScaleFactor * 0.94
+		end
+		PhoneFx.tweenPanelScale(
+			panel,
+			1,
+			0.38,
+			Enum.EasingStyle.Back,
+			Enum.EasingDirection.Out,
+			true
+		)
+		tweenPanelPosition(
+			panel,
+			UDim2.fromScale(0.5, 0.5),
+			0.44,
+			Enum.EasingStyle.Quint,
+			Enum.EasingDirection.Out
+		)
+	end)
+end
+
+function PhoneFx.close(ui: UiRefs, panel: Frame, token: number)
+	local fx = ui.menuFx
+	local panelWasVisible = panel.Visible
+
+	-- Beat 1: the phone (or the not-yet-shown intro) collapses back to the icon.
+	fx.Root.Visible = true
+	fx.Curtain.Visible = false
+	fx.Curtain.Position = UDim2.fromScale(0.5, 0.5)
+	fx.Curtain.BackgroundTransparency = 0
+	fx.Icon.Visible = true
+	fx.Icon.Position = UDim2.fromScale(0.5, 0.5)
+	fx.Icon.GroupTransparency = if panelWasVisible then 1 else 0
+	fx.IconScale.Scale = if panelWasVisible then 0.76 else 0.84
+	PhoneFx.fadeBackdrop(ui, 0.28, 0.22, Enum.EasingDirection.Out)
+	PhoneFx.tween(
+		"IconScale",
+		fx.IconScale,
+		TweenInfo.new(if panelWasVisible then 0.24 else 0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1 }
+	)
+	if panelWasVisible then
+		tweenPanelPosition(
+			panel,
+			UDim2.fromScale(0.5, 0.5),
+			0.2,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		)
+		PhoneFx.tweenPanelScale(panel, 0.1, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In, false)
+		PhoneFx.tween(
+			"IconFade",
+			fx.Icon,
+			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ GroupTransparency = 0 }
+		)
+	end
+
+	task.delay(0.24, function()
+		if modalToken ~= token then
+			return
+		end
+		PhoneFx.resetPanelPose(panel)
+		-- Beat 2: the settled icon and screen fade to black.
+		task.delay(0.04, function()
+			if modalToken ~= token then
+				return
+			end
+			fx.Curtain.Visible = true
+			fx.Curtain.Position = UDim2.fromScale(0.5, 0.5)
+			fx.Curtain.BackgroundTransparency = 1
+			local blackTween = PhoneFx.tween(
+				"CurtainFade",
+				fx.Curtain,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ BackgroundTransparency = 0 }
+			)
+			PhoneFx.tween(
+				"IconFade",
+				fx.Icon,
+				TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ GroupTransparency = 1 }
+			)
+			-- Beat 3: the black cover slides down off the bottom of the screen.
+			blackTween.Completed:Once(function()
+				if modalToken ~= token then
+					return
+				end
+				local slide = PhoneFx.tween(
+					"CurtainSlide",
+					fx.Curtain,
+					TweenInfo.new(0.36, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+					{ Position = UDim2.fromScale(0.5, 1.5) }
+				)
+				slide.Completed:Once(function()
+					if modalToken ~= token then
+						return
+					end
+					fx.Root.Visible = false
+					fx.Curtain.Visible = false
+					fx.Icon.Visible = false
+					panel.Visible = false
+					ui.modal.Visible = false
+					ui.backdrop.Active = true
+					ui.backdrop.Interactable = true
+				end)
+			end)
+		end)
+	end)
+end
+
 function UIController.openPanel(kind: PanelKind)
 	local ui = getRefs()
 	if hideHudMenu then
@@ -6831,6 +7188,9 @@ function UIController.openPanel(kind: PanelKind)
 	modalOpen = true
 	currentPanel = kind
 	ui.modal.Visible = true
+	ui.backdrop.Active = true
+	ui.backdrop.Interactable = true
+	PhoneFx.reset(ui)
 
 	for _, panel in allPanels(ui) do
 		panel.Active = false
@@ -6840,22 +7200,34 @@ function UIController.openPanel(kind: PanelKind)
 		end
 	end
 	local target = panelForKind(ui, kind)
-	if target then
-		target.Visible = true
-		target.Active = true
-		target.Interactable = true
-		animatePanelIn(target, kind == "Phone")
-	end
-	if previousPanel and previousPanel ~= target and previousPanel.Visible then
-		animatePanelOut(previousPanel, token)
-	end
-	if not wasOpen then
-		ui.backdrop.BackgroundTransparency = 1
-		TweenService:Create(
-			ui.backdrop,
-			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundTransparency = 0.45 }
-		):Play()
+	if kind == "Phone" then
+		if not wasOpen then
+			ui.backdrop.BackgroundTransparency = 1
+		end
+		if target then
+			target.Visible = false
+			target.Active = false
+			target.Interactable = false
+			PhoneFx.open(ui, target, token)
+		end
+		if previousPanel and previousPanel ~= target and previousPanel.Visible then
+			animatePanelOut(previousPanel, token)
+		end
+		PhoneFx.fadeBackdrop(ui, 0.45, 0.26, Enum.EasingDirection.Out)
+	else
+		if target then
+			target.Visible = true
+			target.Active = true
+			target.Interactable = true
+			animatePanelIn(target, false)
+		end
+		if previousPanel and previousPanel ~= target and previousPanel.Visible then
+			animatePanelOut(previousPanel, token)
+		end
+		if not wasOpen then
+			ui.backdrop.BackgroundTransparency = 1
+		end
+		PhoneFx.fadeBackdrop(ui, 0.45, if wasOpen then 0.12 else 0.22, Enum.EasingDirection.Out)
 	end
 	SoundController.play("UiOpen")
 
@@ -6925,6 +7297,9 @@ function UIController.closePanel()
 	local kind = currentPanel
 	currentPanel = nil
 	local target = if kind then panelForKind(ui, kind :: PanelKind) else nil
+	ui.backdrop.Active = false
+	ui.backdrop.Interactable = false
+	PhoneFx.reset(ui)
 	if target then
 		target.Active = false
 		target.Interactable = false
@@ -6936,21 +7311,28 @@ function UIController.closePanel()
 			panel.Interactable = false
 		end
 	end
-	TweenService:Create(
-		ui.backdrop,
-		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ BackgroundTransparency = 1 }
-	):Play()
 	SoundController.play("UiClose")
-	if target and target.Visible then
-		animatePanelOut(target, token)
-		task.delay(0.2, function()
-			if modalToken == token then
-				ui.modal.Visible = false
-			end
-		end)
+	if kind == "Phone" and target then
+		-- Closing MENU uses the icon -> black curtain -> slide-down hand-off.
+		-- Backdrop input stays off while it plays so HUD actions (Build/Camera)
+		-- are usable immediately and a quick MENU tap can reopen cleanly.
+		PhoneFx.close(ui, target, token)
 	else
-		ui.modal.Visible = false
+		PhoneFx.fadeBackdrop(ui, 1, 0.18, Enum.EasingDirection.In)
+		if target and target.Visible then
+			animatePanelOut(target, token)
+			task.delay(0.2, function()
+				if modalToken == token then
+					ui.modal.Visible = false
+					ui.backdrop.Active = true
+					ui.backdrop.Interactable = true
+				end
+			end)
+		else
+			ui.modal.Visible = false
+			ui.backdrop.Active = true
+			ui.backdrop.Interactable = true
+		end
 	end
 	updateMenuButton()
 end

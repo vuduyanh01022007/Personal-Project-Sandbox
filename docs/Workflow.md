@@ -43,6 +43,7 @@ flowchart TD
 | 2026-12-16 | Chopping felled trees in one press | `handleChop` immediately consumed the tree and granted rewards | Server tracks `RequiredHits` (species/size scaled) and `Hits`; floating `ChopProgress` BillboardGui; 6 s inactivity resets progress | Multi-swing chopping with visible/decaying bar |
 | 2026-12-16 | Satchel icons overlapped filter text; items still used letters | Filter pills used text button + overlapping glyph; item bubbles rendered `item.Icon` letters | Dedicated icon + label children per filter pill; procedural `IconKit` item pictograms dispatched by item id/category with shared fallback | Readable filters, visual item icons across satchel/shop/selling/crafting/journal |
 | 2026-12-16 | Need world visual detail beyond map poster | Figma reference only had the world poster | Generated decal & decoration kit via `scripts/build-figma-decals.mjs` (crest, awning, bunting, wayfinding boards, stamps, motifs) ready to import as Figma frames or Roblox decals | Editable vector source in `Figma/` plus rendered kit preview |
+| 2026-12-17 | Menu open/close felt like a plain popup instead of a phone | Phone reused the generic scale/settle tween and close just shrank away | Added `PhoneFx`: centered hamburger icon beat -> fade -> panel slides down from top; close collapses to icon -> black curtain fade -> curtain slides off bottom. Added `PhoneTransitionLayer` in modal, token-guarded `task.delay` beats, and backdrop pass-through during close for instant apps | Distinct phone hand-off motion with safe rapid-toggle cancellation |
 
 ## Workstreams
 
@@ -52,7 +53,7 @@ flowchart TD
 | Farming, economy, crafting | `FarmingService.luau`, `EconomyService.luau`, `FurnitureConfig.luau` | Built, Studio pass pending | Atomic craft rollback and Sell All protection |
 | Heartwood Forest & chopping | `ForestService.luau`, `EquipService.luau` | Built, Studio pass pending | Multi-hit progress bar, 6 s reset, axe model refreshed |
 | Cove Bike | `TransportService.luau`, `BikeRideController.luau` | Built, Studio pass pending | Scale 1.35x, hidden ride prompt, pedaling pose, wheel/crank spin |
-| UI & item icons | `UIController.luau` | Built, Studio pass pending | 193 top-level locals; pictograms for app/travel/satchel/journal and all items |
+| UI & item icons | `UIController.luau` | Built, Studio pass pending | Below the 200-local limit; pictograms for app/travel/satchel/journal and all items; Phone `PhoneFx` open/close hand-off |
 | Figma decals & decorations | `scripts/build-figma-decals.mjs`, `Figma/` | Kit generated, Figma import pending | 9 standalone decals plus 1800x1200 presentation sheet |
 | Obsidian workflow | `docs/Home.md`, `docs/Workflow.md`, `docs/Workflow.canvas`, `Obsidian/` | Live | MOC, visual canvas, progress checklists, handoff |
 | World map | `docs/world-map-data.js`, `docs/world-map.html`, `docs/world-map.svg` | Live | Interactive viewer + static poster + tracker tab |
@@ -67,6 +68,7 @@ flowchart TD
 - [x] Axe model, multi-hit chopping progress bar, and reset behavior
 - [x] Cove Bike hidden ride prompt, scale-up, riding pose, wheel/crank spin
 - [x] Satchel filter layout and procedural item icons
+- [x] Phone open/close hand-off animation (icon -> top slide, icon -> black -> bottom slide)
 - [x] Figma decal & decoration kit generated
 - [ ] Manual Studio visual/functional pass (map Tracker tab + `PHASE6_TESTING.md` K/L)
 - [ ] Upload three WAVs to Creator Hub and wire SoundIds

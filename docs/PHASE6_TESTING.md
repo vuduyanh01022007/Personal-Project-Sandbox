@@ -93,11 +93,24 @@ the items below are the interactive Studio and live-server pass.
       Back.Out scale pop-in and up to ~24–30 nearby crops/wildflowers sway
       gently. Switching to Lite stops pop-ins/sway and restores any in-progress
       scale.
-- [ ] Modal open/close motion (scale + slight vertical settle, backdrop fade,
-      Phone stronger 0.88/+22px Back Out open and 0.18s Quint In close) does
-      not double-scale or fight responsive resize; rapid open/close/app switches
-      do not strand a panel or leave input blocked; buttons have hover/press
-      scale and click cues.
+- [ ] Modal open/close motion (scale + slight vertical settle, backdrop fade)
+      does not double-scale or fight responsive resize; rapid open/close/app
+      switches do not strand a panel or leave input blocked; buttons have
+      hover/press scale and click cues.
+- [ ] **Phone open motion:** pressing MENU shows a brief centered hamburger icon
+      (sage tile, cream bars) that pops in, fades out over ~0.16s, and hands off
+      to the Phone sliding down from above the top edge into center with a
+      Back Out settle; backdrop dims during the icon beat. The icon is centered
+      on every screen size and never leaves a stray icon or layer behind.
+- [ ] **Phone close motion:** closing via MENU, X, Esc, or the backdrop first
+      collapses the Phone back into the centered hamburger icon, holds briefly,
+      fades the icon/screen to black, then slides the black cover off the bottom
+      of the screen (about 0.8s total) to reveal the HUD. Build/Camera handoffs
+      and a quick MENU re-tap during the close sequence still work cleanly.
+- [ ] **Phone close cancellation:** closing during the icon intro, during the
+      slide-in, during the black fade, or during the bottom slide never strands
+      the modal, backdrop, icon, or curtain; resizing mid-open/close restores
+      responsive panel scale.
 
 ## F. Controls & Guide and onboarding
 
@@ -115,10 +128,12 @@ the items below are the interactive Studio and live-server pass.
 - [ ] **Dismiss starter goals** persists the Dismissed state and changes the
       chip label; the checklist stays viewable only when the Achievements app
       is explicitly opened again, and never covers the HUD.
-- [ ] **Phone menu:** MENU opens a centered portrait scrollable Phone; all ten
-      apps open the right panels/actions; MENU stays labelled `MENU`; Esc/X,
-      backdrop, and the panel X close smoothly; app switches crossfade; rapid
-      tapping does not leave a panel or backdrop stuck.
+- [ ] **Phone menu:** MENU plays the icon → fade → top-slide open hand-off into
+      a centered portrait scrollable Phone; all ten apps open the right
+      panels/actions; MENU stays labelled `MENU`; Esc/X, backdrop, and the panel
+      X close with the collapse-to-icon → black → bottom-slide hand-off; app
+      switches crossfade; rapid tapping does not leave a panel, icon, curtain,
+      or backdrop stuck.
 - [ ] **Phone Build action:** tapping Build closes the Phone completely, enters
       Build Mode once (build bar, DONE [B], satchel hidden), never opens
       Achievements, and does not let the same touch/tap place/exit furniture or
