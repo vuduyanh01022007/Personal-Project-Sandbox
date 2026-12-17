@@ -20,6 +20,7 @@ local CHARCOAL = Color3.fromRGB(58, 56, 50)
 local SAGE_DARK = Color3.fromRGB(82, 107, 76)
 local GOLD = Color3.fromRGB(232, 190, 96)
 local CORAL = Color3.fromRGB(205, 92, 78)
+local SAND = Color3.fromRGB(232, 220, 199)
 
 type ForestPayload = {
 	Inside: boolean?,
@@ -33,16 +34,14 @@ type ForestPayload = {
 
 local started = false
 local inside = false
-local hazard = false
 local lit = false
 local needsLight = false
 local graceRemaining = 0
 local graceDeadline = 0
 
-local hudFrame: Frame? = nil
+local hudFrame: TextButton? = nil
 local statusLabel: TextLabel? = nil
 local detailLabel: TextLabel? = nil
-local actionButton: TextButton? = nil
 local overlay: Frame? = nil
 local overlayToken = 0
 
@@ -102,112 +101,95 @@ local function buildHud()
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
-	local frame = Instance.new("Frame")
-	frame.Name = "ForestLanternHud"
-	frame.Size = UDim2.fromOffset(420, 64)
-	frame.Position = UDim2.new(0.5, 0, 0, 16)
-	frame.AnchorPoint = Vector2.new(0.5, 0)
-	frame.BackgroundColor3 = Color3.fromRGB(46, 42, 36)
-	frame.BackgroundTransparency = 0.1
-	frame.BorderSizePixel = 0
-	frame.Visible = false
-	frame.Parent = screenGui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 18)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Name = "Outline"
-	stroke.Color = SAGE_DARK
-	stroke.Thickness = 2
-	stroke.Parent = frame
+	-- Styled like the top-left clock/weather timer card, tucked directly under
+	-- the Ferryman countdown pill (FerryPill lives at y=90..124).
+	local card = Instance.new("TextButton")
+	card.Name = "ForestLanternCard"
+	card.Position = UDim2.fromOffset(22, 132)
+	card.Size = UDim2.fromOffset(270, 58)
+	card.BackgroundColor3 = CREAM
+	card.BackgroundTransparency = 0.02
+	card.BorderSizePixel = 0
+	card.AutoButtonColor = false
+	card.Text = ""
+	card.Visible = false
+	card.Parent = screenGui
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 18)
+	cardCorner.Parent = card
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Name = "Outline"
+	cardStroke.Color = SAND
+	cardStroke.Thickness = 1
+	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	cardStroke.Parent = card
 
-	-- Small procedural lantern icon: handle ring, glass body, warm flame.
-	local icon = Instance.new("Frame")
-	icon.Size = UDim2.fromOffset(42, 42)
-	icon.Position = UDim2.new(0, 16, 0.5, 0)
-	icon.AnchorPoint = Vector2.new(0, 0.5)
-	icon.BackgroundTransparency = 1
-	icon.Parent = frame
-	local handle = Instance.new("Frame")
-	handle.Size = UDim2.fromOffset(18, 16)
-	handle.Position = UDim2.fromOffset(12, 2)
-	handle.BackgroundTransparency = 1
-	handle.Parent = icon
-	local handleCorner = Instance.new("UICorner")
-	handleCorner.CornerRadius = UDim.new(0.5, 0)
-	handleCorner.Parent = handle
-	local handleStroke = Instance.new("UIStroke")
-	handleStroke.Color = CREAM
-	handleStroke.Thickness = 2.5
-	handleStroke.Parent = handle
-	local glass = Instance.new("Frame")
-	glass.Name = "Glass"
-	glass.Size = UDim2.fromOffset(24, 26)
-	glass.Position = UDim2.fromOffset(9, 13)
-	glass.BackgroundColor3 = Color3.fromRGB(244, 220, 154)
-	glass.BorderSizePixel = 0
-	glass.Parent = icon
-	local glassCorner = Instance.new("UICorner")
-	glassCorner.CornerRadius = UDim.new(0, 7)
-	glassCorner.Parent = glass
-	local flame = Instance.new("Frame")
-	flame.Name = "Flame"
-	flame.Size = UDim2.fromOffset(10, 12)
-	flame.Position = UDim2.new(0.5, 0, 0.5, 0)
-	flame.AnchorPoint = Vector2.new(0.5, 0.5)
-	flame.BackgroundColor3 = Color3.fromRGB(255, 170, 74)
-	flame.BorderSizePixel = 0
-	flame.Parent = glass
-	local flameCorner = Instance.new("UICorner")
-	flameCorner.CornerRadius = UDim.new(0.5, 0)
-	flameCorner.Parent = flame
+	-- Timer-style gold roundel with a lantern L, mirroring the clock's "S".
+	local dot = Instance.new("Frame")
+	dot.Name = "Roundel"
+	dot.Size = UDim2.fromOffset(26, 26)
+	dot.Position = UDim2.fromOffset(10, 16)
+	dot.BackgroundColor3 = GOLD
+	dot.BorderSizePixel = 0
+	dot.Parent = card
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(0.5, 0)
+	dotCorner.Parent = dot
+	local dotLabel = Instance.new("TextLabel")
+	dotLabel.Size = UDim2.fromScale(1, 1)
+	dotLabel.BackgroundTransparency = 1
+	dotLabel.Text = "L"
+	dotLabel.TextColor3 = CREAM
+	dotLabel.Font = Enum.Font.GothamBold
+	dotLabel.TextSize = 13
+	dotLabel.Parent = dot
 
 	local status = Instance.new("TextLabel")
 	status.Name = "Status"
-	status.Size = UDim2.new(1, -160, 0, 22)
-	status.Position = UDim2.fromOffset(72, 10)
+	status.Size = UDim2.new(1, -130, 0, 22)
+	status.Position = UDim2.fromOffset(44, 6)
 	status.BackgroundTransparency = 1
 	status.Font = Enum.Font.GothamBold
-	status.TextSize = 14
-	status.TextColor3 = CREAM
+	status.TextSize = 16
+	status.TextColor3 = CHARCOAL
 	status.TextXAlignment = Enum.TextXAlignment.Left
-	status.TextTruncate = Enum.TextTruncate.AtEnd
-	status.Parent = frame
+	status.Text = "Storm Lantern"
+	status.Parent = card
 
 	local detail = Instance.new("TextLabel")
 	detail.Name = "Detail"
-	detail.Size = UDim2.new(1, -160, 0, 20)
-	detail.Position = UDim2.fromOffset(72, 33)
+	detail.Size = UDim2.new(1, -124, 0, 18)
+	detail.Position = UDim2.fromOffset(44, 29)
 	detail.BackgroundTransparency = 1
-	detail.Font = Enum.Font.Gotham
+	detail.Font = Enum.Font.GothamMedium
 	detail.TextSize = 11
-	detail.TextColor3 = Color3.fromRGB(223, 213, 192)
+	detail.TextColor3 = Color3.fromRGB(132, 124, 110)
 	detail.TextXAlignment = Enum.TextXAlignment.Left
 	detail.TextTruncate = Enum.TextTruncate.AtEnd
-	detail.Parent = frame
+	detail.Text = "Clear daylight ? not needed yet"
+	detail.Parent = card
 
-	local button = Instance.new("TextButton")
-	button.Name = "LanternToggle"
-	button.Size = UDim2.fromOffset(100, 38)
-	button.Position = UDim2.new(1, -14, 0.5, 0)
-	button.AnchorPoint = Vector2.new(1, 0.5)
-	button.BackgroundColor3 = GOLD
-	button.BorderSizePixel = 0
-	button.Text = "LIGHT  [L]"
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 12
-	button.TextColor3 = CHARCOAL
-	button.AutoButtonColor = false
-	button.Parent = frame
-	local buttonCorner = Instance.new("UICorner")
-	buttonCorner.CornerRadius = UDim.new(0, 14)
-	buttonCorner.Parent = button
-	button.Activated:Connect(sendToggle)
+	local pill = Instance.new("TextLabel")
+	pill.Name = "StatePill"
+	pill.Size = UDim2.fromOffset(68, 26)
+	pill.Position = UDim2.new(1, -10, 0.5, 0)
+	pill.AnchorPoint = Vector2.new(1, 0.5)
+	pill.BackgroundColor3 = Color3.fromRGB(104, 96, 84)
+	pill.BorderSizePixel = 0
+	pill.Font = Enum.Font.GothamBold
+	pill.TextSize = 11
+	pill.TextColor3 = CREAM
+	pill.Text = "OFF [L]"
+	pill.Parent = card
+	local pillCorner = Instance.new("UICorner")
+	pillCorner.CornerRadius = UDim.new(0, 13)
+	pillCorner.Parent = pill
 
-	hudFrame = frame
+	card.Activated:Connect(sendToggle)
+
+	hudFrame = card
 	statusLabel = status
 	detailLabel = detail
-	actionButton = button
 end
 
 local function refreshHud()
@@ -221,55 +203,53 @@ local function refreshHud()
 	end
 	local status = statusLabel
 	local detail = detailLabel
-	local button = actionButton
-	if not status or not detail or not button then
+	if not status or not detail then
 		return
 	end
+	local pill = frame:FindFirstChild("StatePill")
 	local stroke = frame:FindFirstChild("Outline")
+	local pillLabel = if pill and pill:IsA("TextLabel") then pill else nil
+	local outline = if stroke and stroke:IsA("UIStroke") then stroke else nil
 	if needsLight then
-		status.Text = "Heartwood Forest is dark"
-		if math.floor(graceRemaining) > 0 then
-			detail.Text = `Turn on your Storm Lantern — {math.ceil(graceRemaining)}s before you risk getting lost`
+		status.Text = "Storm Lantern"
+		if math.ceil(graceRemaining) > 0 then
+			detail.Text = `Dark out ? {math.ceil(graceRemaining)}s to light`
 		else
-			detail.Text = "Turn on your lantern now or you will be lost in the deep forest"
+			detail.Text = "Too dark ? light up now"
 		end
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Color = CORAL
+		if outline then
+			outline.Color = CORAL
+			outline.Thickness = 2
 		end
-		button.BackgroundColor3 = GOLD
-		button.TextColor3 = CHARCOAL
-		button.Text = "LIGHT  [L]"
-		button.Visible = true
+		if pillLabel then
+			pillLabel.Text = "LIGHT [L]"
+			pillLabel.BackgroundColor3 = GOLD
+			pillLabel.TextColor3 = CHARCOAL
+		end
 	elseif lit then
-		status.Text = "Storm Lantern lit"
-		detail.Text = "The deep forest is safe while your glow is on"
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Color = GOLD
+		status.Text = "Storm Lantern"
+		detail.Text = "Lit ? safe in the dark forest"
+		if outline then
+			outline.Color = GOLD
+			outline.Thickness = 2
 		end
-		button.BackgroundColor3 = Color3.fromRGB(104, 96, 84)
-		button.TextColor3 = CREAM
-		button.Text = "SNUFF  [L]"
-		button.Visible = true
-	elseif hazard then
-		status.Text = "Heartwood Forest"
-		detail.Text = "Dark weather ahead — keep your lantern ready"
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Color = SAGE_DARK
+		if pillLabel then
+			pillLabel.Text = "ON [L]"
+			pillLabel.BackgroundColor3 = SAGE_DARK
+			pillLabel.TextColor3 = CREAM
 		end
-		button.BackgroundColor3 = GOLD
-		button.TextColor3 = CHARCOAL
-		button.Text = "LIGHT  [L]"
-		button.Visible = true
 	else
-		status.Text = "Heartwood Forest"
-		detail.Text = "Clear daylight — lantern not needed yet"
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Color = SAGE_DARK
+		status.Text = "Storm Lantern"
+		detail.Text = "Clear daylight ? not needed yet"
+		if outline then
+			outline.Color = SAND
+			outline.Thickness = 1
 		end
-		button.BackgroundColor3 = Color3.fromRGB(104, 96, 84)
-		button.TextColor3 = CREAM
-		button.Text = "OFF  [L]"
-		button.Visible = true
+		if pillLabel then
+			pillLabel.Text = "OFF [L]"
+			pillLabel.BackgroundColor3 = Color3.fromRGB(104, 96, 84)
+			pillLabel.TextColor3 = CREAM
+		end
 	end
 end
 
@@ -393,8 +373,7 @@ function ForestLightingController.start()
 		end
 		local wasInside = inside
 		inside = payload.Inside == true
-		hazard = payload.Hazard == true
-		lit = payload.Lit == true
+			lit = payload.Lit == true
 		needsLight = payload.NeedsLight == true
 		local incoming = if typeof(payload.GraceRemaining) == "number" then payload.GraceRemaining else 0
 		if incoming > 0 then
