@@ -1647,6 +1647,9 @@ local COLORS_FLOCK = {
 	Color3.fromRGB(138, 138, 124),
 }
 
+-- Blocky chunk mountain: overlapping cubes and near-cubes of varied sizes are
+-- stacked in jittered rings up a tapering cone, so the silhouette reads as a
+-- heap of random cubic rock chunks instead of neat terraces.
 local function buildNaturalPeak(
 	parent: Instance,
 	cx: number,
@@ -1656,69 +1659,171 @@ local function buildNaturalPeak(
 	baseY: number,
 	rng: Random
 )
-	local layers = math.max(4, math.round(height / 3.2))
-	local layerHeight = height / layers
-	for layer = 1, layers do
-		local f = (layer - 0.5) / layers
-		local shrink = (1 - f) ^ 0.82
-		local wobbleX = math.noise(cx * 0.07, cz * 0.07, layer * 0.3) * baseRadius * 0.07
-		local wobbleZ = math.noise(cz * 0.05, cx * 0.05, layer * 0.31) * baseRadius * 0.06
-		local width = math.max(8, baseRadius * 2 * shrink)
-		local depth = math.max(8, baseRadius * 2 * shrink * rng:NextNumber(0.84, 0.98))
-		local x = cx + wobbleX * f
-		local z = cz + wobbleZ * f
-		local top = baseY + layer * layerHeight
-		local isGreen = f < 0.3
-		local isDark = f > 0.66
-		local color
+	local levels = math.max(4, math.ceil(height / 4.2))
+	local layerHeight = height / levels
+
+	local function addChunk(x: number, y: number, z: number, size: number, heightFraction: number)
+		local sx = size * rng:NextNumber(0.82, 1.18)
+		local sy = size * rng:NextNumber(0.78, 1.14)
+		local sz = size * rng:NextNumber(0.82, 1.18)
+		local isGreen = heightFraction < 0.26 or (heightFraction < 0.42 and rng:NextNumber() < 0.16)
+		local color: Color3
+		local material: Enum.Material
 		if isGreen then
-			color = COLORS_GRASS[rng:NextInteger(1, #COLORS_GRASS)]
-		elseif isDark then
+			color = COLORS_GRASS[rng:NextInteger(1, #COLORS_GRASS)]:Lerp(COLORS_FLOCK[rng:NextInteger(1, #COLORS_FLOCK)], rng:NextNumber(0, 0.25))
+			material = Enum.Material.Grass
+		elseif heightFraction > 0.62 then
 			color = ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)]
+			material = if rng:NextNumber() < 0.45 then Enum.Material.Rock else Enum.Material.Slate
 		else
-			color = COLORS_FLOCK[rng:NextInteger(1, #COLORS_FLOCK)]
+			color = COLORS_FLOCK[rng:NextInteger(1, #COLORS_FLOCK)]:Lerp(ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)], rng:NextNumber(0.15, 0.6))
+			local roll = rng:NextNumber()
+			material = if roll < 0.35 then Enum.Material.Slate elseif roll < 0.68 then Enum.Material.Concrete else Enum.Material.Rock
 		end
-		local part = buildRockPart(
-			parent,
-			"MountainStrata",
-			Vector3.new(width, layerHeight + 0.5, depth),
-			CFrame.new(x, top - layerHeight * 0.5, z),
-			color,
-			if isGreen then Enum.Material.Grass elseif f < 0.45 then Enum.Material.Slate else Enum.Material.Rock
-		)
+		local cf = CFrame.new(x, y, z)
+			* CFrame.Angles(
+				math.rad(rng:NextNumber(-5, 5)),
+				rng:NextNumber(0, math.pi * 2),
+				math.rad(rng:NextNumber(-5, 5))
+			)
+		local part = buildRockPart(parent, "MountainChunk", Vector3.new(sx, sy, sz), cf, color, material)
 		part.CastShadow = true
 	end
-	-- A few summit crags and ground boulders break up the silhouette.
-	for crag = 1, 3 do
-		local angle = (crag / 3) * math.pi * 2 + rng:NextNumber(-0.4, 0.4)
-		local size = math.max(3.5, baseRadius * 0.1)
-		addSphere(
-			parent,
-			"SummitCrag",
-			Vector3.new(size, size * 1.4, size * 0.9),
-			CFrame.new(
-				cx + math.cos(angle) * baseRadius * 0.18,
-				baseY + height + size * 0.35,
-				cz + math.sin(angle) * baseRadius * 0.18
-			) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
-			ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)],
-			Enum.Material.Rock,
-			true
+
+	for level = 1, levels do
+		local f = (level - 0.5) / levels
+		local radius = baseRadius * math.max(0.07, 1.05 - f) ^ 0.94
+		local bandY = baseY + f * height
+		local block = math.clamp(radius * 0.5, 3.2, 24)
+		local wobbleX = math.noise(cx * 0.06, level * 0.19, 1.3) * baseRadius * 0.085
+		local wobbleZ = math.noise(cz * 0.06, level * 0.17, 4.7) * baseRadius * 0.085
+		local ox = cx + wobbleX
+		local oz = cz + wobbleZ
+
+		-- Core chunk anchors the centre of the heap.
+		addChunk(ox, bandY + rng:NextNumber(-0.35, 0.35) * layerHeight, oz, block * 1.2, f)
+
+		-- Inner ring, outer ring, and a broken rim of smaller cubes.
+		local ringSpecs = {
+			{ Dist = 0.46, Size = 0.95, Spacing = 0.82, Jitter = 0.55 },
+			{ Dist = 0.78, Size = 0.78, Spacing = 0.92, Jitter = 0.6 },
+			{ Dist = 0.98, Size = 0.56, Spacing = 1.15, Jitter = 0.7 },
+		}
+		for ringIndex, spec in ringSpecs do
+			local ringRadius = radius * spec.Dist
+			local chunkSize = block * spec.Size
+			local circumference = math.pi * 2 * math.max(ringRadius, 1)
+			local count = math.max(if ringIndex == 1 then 3 else 5, math.floor(circumference / (chunkSize * spec.Spacing)))
+			local baseAngle = level * 1.37 + ringIndex * 2.1
+			for index = 0, count - 1 do
+				-- Break the outer rim every few chunks so the rim is ragged.
+				if ringIndex == 3 and rng:NextNumber() < 0.18 then
+					continue
+				end
+				local angle = baseAngle + (index / count) * math.pi * 2 + rng:NextNumber(-spec.Jitter, spec.Jitter) * 0.55
+				local dist = ringRadius * rng:NextNumber(0.86, 1.14)
+				local size = chunkSize * rng:NextNumber(0.78, 1.24)
+				local y = bandY + rng:NextNumber(-0.42, 0.42) * layerHeight
+				addChunk(
+					ox + math.cos(angle) * dist,
+					y,
+					oz + math.sin(angle) * dist,
+					size,
+					f + rng:NextNumber(-0.05, 0.05)
+				)
+			end
+		end
+	end
+
+	-- A couple of loose top blocks for an uneven block-pile summit.
+	for index = 1, 2 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(0, baseRadius * 0.08)
+		addChunk(
+			cx + math.cos(angle) * dist,
+			baseY + height + (index - 1) * (baseRadius * 0.07),
+			cz + math.sin(angle) * dist,
+			math.clamp(baseRadius * (0.18 - index * 0.03), 3, 8),
+			0.9
 		)
 	end
-	for rock = 1, math.max(4, math.floor(baseRadius / 6)) do
+
+	-- Ground-hugging boulders scatter around the base.
+	for _ = 1, math.max(4, math.floor(baseRadius / 9)) do
 		local angle = rng:NextNumber(0, math.pi * 2)
-		local dist = baseRadius * rng:NextNumber(0.82, 1.08)
-		local size = rng:NextNumber(2.4, 5.2)
-		addSphere(
-			parent,
-			"MountainBaseBoulder",
-			Vector3.new(size, size * 0.7, size * 0.9),
-			CFrame.new(cx + math.cos(angle) * dist, baseY + size * 0.28, cz + math.sin(angle) * dist) * CFrame.Angles(0, angle, 0),
-			ROCK_COLORS[rng:NextInteger(1, #ROCK_COLORS)],
-			Enum.Material.Slate,
-			true
+		local dist = baseRadius * rng:NextNumber(0.95, 1.15)
+		local size = rng:NextNumber(2.4, 4.8)
+		addChunk(
+			cx + math.cos(angle) * dist,
+			baseY + size * 0.3,
+			cz + math.sin(angle) * dist,
+			size,
+			0.12
 		)
+	end
+end
+
+-- Low-elevation stepped trail wrapping around a peak. Each step is a low flat
+-- stone block overlapping its neighbours, rising gently to a small hillside
+-- crest mid-way and easing back down, so it stays comfortably walkable.
+local function buildWrappedMountainTrail(
+	parent: Instance,
+	cx: number,
+	cz: number,
+	radiusX: number,
+	radiusZ: number,
+	baseY: number,
+	width: number,
+	maxLift: number,
+	steps: number,
+	startAngle: number,
+	endAngle: number
+)
+	local function pointAt(angle: number): Vector2
+		return Vector2.new(
+			cx + math.cos(angle) * radiusX * (1 + math.sin(angle * 3 + 0.6) * 0.025),
+			cz + math.sin(angle) * radiusZ * (1 + math.cos(angle * 2 + 0.3) * 0.03)
+		)
+	end
+	for index = 0, steps - 1 do
+		local t = index / (steps - 1)
+		local angle = startAngle + (endAngle - startAngle) * t
+		local nextAngle = startAngle + (endAngle - startAngle) * math.min(1, t + 0.5 / steps)
+		local pos = pointAt(angle)
+		local ahead = pointAt(nextAngle)
+		local direction = ahead - pos
+		if direction.Magnitude < 0.05 then
+			direction = Vector2.new(-math.sin(angle), math.cos(angle))
+		end
+		local stepLength = (math.pi * math.abs(radiusX + radiusZ) * 0.5 + 1) * math.abs(endAngle - startAngle) / (steps - 1)
+		local lift = maxLift * math.sin(t * math.pi) ^ 1.35
+		local topY = baseY + lift + 0.08
+		local blockHeight = math.max(0.9, lift + 1.15)
+		local lookTarget = Vector3.new(pos.X + direction.X, topY - blockHeight * 0.5, pos.Y + direction.Y)
+		local cframe = CFrame.lookAt(Vector3.new(pos.X, topY - blockHeight * 0.5, pos.Y), lookTarget)
+		local shade = 0.94 + 0.06 * math.sin(index * 1.7)
+		local stepColor = MOUNTAIN_PATH:Lerp(Color3.new(255, 255, 255), 0.08 * (0.5 + 0.5 * math.sin(index * 2.3)))
+		local part = buildRockPart(
+			parent,
+			"MountainTrailStep",
+			Vector3.new(width * (0.97 + 0.03 * shade), blockHeight, stepLength * 1.34),
+			cframe,
+			stepColor,
+			Enum.Material.Sand
+		)
+		part.CastShadow = false
+		-- Low edge curbs make each step readable from a distance.
+		for _, side in { -1, 1 } do
+			local edge = buildRockPart(
+				parent,
+				"MountainTrailEdge",
+				Vector3.new(0.42, 0.2, stepLength * 1.34),
+				cframe * CFrame.new(side * (width * 0.5 - 0.12), blockHeight * 0.5 + 0.07, 0),
+				MOUNTAIN_PATH_EDGE,
+				Enum.Material.Slate
+			)
+			edge.CastShadow = false
+		end
 	end
 end
 
@@ -1728,9 +1833,9 @@ local function buildReferenceCliff(folder: Folder)
 
 	buildNaturalPeak(folder, -171, 18, 64, 78, baseY, rng)
 	buildNaturalPeak(folder, -190, 118, 44, 46, baseY, rng)
-	buildNaturalPeak(folder, -205, -102, 38, 38, baseY, rng)
+	buildNaturalPeak(folder, -222, -116, 38, 38, baseY, rng)
 	buildNaturalPeak(folder, -73, 100, 30, 28, baseY, rng)
-	buildNaturalPeak(folder, -112, -62, 24, 20, baseY, rng)
+	buildNaturalPeak(folder, -86, -78, 24, 22, baseY, rng)
 	buildNaturalPeak(folder, -238, -142, 23, 26, baseY, rng)
 	buildNaturalPeak(folder, -135, 140, 21, 24, baseY, rng)
 	buildNaturalPeak(folder, -58, 142, 22, 24, baseY, rng)
@@ -1738,76 +1843,71 @@ local function buildReferenceCliff(folder: Folder)
 	buildNaturalPeak(folder, -80, -128, 16, 18, baseY, rng)
 	buildNaturalPeak(folder, -122, 118, 18, 22, baseY, rng)
 
-	-- The trails remain, now skirting the natural cones rather than climbing
-	-- old ceremonial stairs.
-	local entrance = {
+	-- Flat approach from the mountain entrance to the stepped ring trail.
+	buildMountainPath(folder, {
 		Vector2.new(-34, 15),
-		Vector2.new(-52, 12),
-		Vector2.new(-72, 5),
-		Vector2.new(-86, -4),
-		Vector2.new(-96, -15),
-	}
-	buildMountainPath(folder, entrance, baseY, 6)
+		Vector2.new(-52, 16),
+		Vector2.new(-72, 16),
+		Vector2.new(-85, 18),
+	}, baseY, 6)
 
-	local basinLoop = {
-		Vector2.new(-96, -15),
-		Vector2.new(-110, -38),
-		Vector2.new(-140, -40),
-		Vector2.new(-140, -52),
-		Vector2.new(-180, -50),
-		Vector2.new(-225, -48),
-		Vector2.new(-250, -20),
-		Vector2.new(-252, 20),
-		Vector2.new(-250, 62),
-		Vector2.new(-228, 82),
-		Vector2.new(-205, 84),
-		Vector2.new(-160, 84),
-		Vector2.new(-144, 84),
-		Vector2.new(-137, 99),
-	}
-	buildMountainPath(folder, basinLoop, baseY, 6)
+	-- Wrapping stepped trail: east flank -> north flank -> west flank, rising to
+	-- roughly 7 studs of elevation mid-way and returning smoothly to ground.
+	buildWrappedMountainTrail(
+		folder,
+		-171,
+		18,
+		86,
+		82,
+		baseY,
+		6.4,
+		7,
+		68,
+		0,
+		-math.pi
+	)
 
+	-- Sparse connector trails that stay outside the block piles.
 	buildMountainPath(folder, {
-		Vector2.new(-180, -50),
-		Vector2.new(-160, -55),
-		Vector2.new(-158, -70),
-		Vector2.new(-158, -98),
-		Vector2.new(-158, -119),
+		Vector2.new(-257, 18),
+		Vector2.new(-262, 34),
+		Vector2.new(-264, 52),
 	}, baseY, 5)
 
-	buildMountainPath(folder, {
-		Vector2.new(-58, 10),
-		Vector2.new(-52, 38),
-		Vector2.new(-45, 64),
-		Vector2.new(-36, 86),
-	}, baseY, 5)
+	buildSignpost(folder, -82, 26, "MOUNTAIN PASS", 150)
+	buildSignpost(folder, -263, 26, "WEST CRAG", 165)
 
-	buildMountainPath(folder, {
-		Vector2.new(-110, -38),
-		Vector2.new(-85, -38),
-		Vector2.new(-79, -74),
-	}, baseY, 5)
-
-	buildSignpost(folder, -108, -34, "MOUNTAIN PASS", -135)
-	buildSignpost(folder, -158, -66, "SOUTH CRAG", 180)
-
-	-- Reuse the old decoration call shape with an empty list so only ground
-	-- scatter remains while natural peak strata carry the silhouette.
 	buildBaseScatter(folder, baseY, rng)
 
-	-- Light pine dressing around the main cone's grassy skirt.
-	for index = 1, 14 do
-		local angle = (index / 14) * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
-		local dist = rng:NextNumber(74, 98)
+	-- Light pine dressing on the clear outer skirts away from the trail ring.
+	local otherPeaks = {
+		{ -190, 118, 44 }, { -222, -116, 38 }, { -73, 100, 30 }, { -86, -78, 24 },
+		{ -238, -142, 23 }, { -135, 140, 21 }, { -58, 142, 22 }, { -240, 150, 19 },
+		{ -80, -128, 16 }, { -122, 118, 18 },
+	}
+	for index = 1, 22 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(100, 122)
 		local x = -171 + math.cos(angle) * dist
 		local z = 18 + math.sin(angle) * dist
-		local y = groundYAt(x, z, false)
-		if y then
-			TreeModels.spawnScaled(folder, Vector3.new(x, y, z), rng, if index % 3 == 0 then "broadleaf" else "pine", rng:NextNumber(0.9, 1.35))
+		local clear = true
+		for _, peak in otherPeaks do
+			local dx = x - peak[1]
+			local dz = z - peak[2]
+			if math.sqrt(dx * dx + dz * dz) < peak[3] + 10 then
+				clear = false
+				break
+			end
+		end
+		if clear then
+			local y = groundYAt(x, z, false)
+			if y then
+				TreeModels.spawnScaled(folder, Vector3.new(x, y, z), rng, if index % 3 == 0 then "broadleaf" else "pine", rng:NextNumber(0.9, 1.3))
+			end
 		end
 	end
 
-	print("[SaltpineCove][Exploration] natural mountain range ready with 11 smaller border-style peaks")
+	print("[SaltpineCove][Exploration] blocky mountain range with wrapped stepped trail ready (11 peaks)")
 end
 
 local function buildMountain(folder: Folder)

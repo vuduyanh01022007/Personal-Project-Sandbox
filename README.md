@@ -266,9 +266,9 @@ Comfort is the sum of every placed piece's comfort score. It feeds the HUD badge
 
 ### Two hand-built biomes
 
-**Mountain Cliff** — a terraced stone range rather than one isolated landmark. The central cliff keeps its six stacked ledges, cobblestone faces, pale rims, grass tops, moss bands, broadleaf trees, palms, pines, stepped waterfall, and round pond. Its base spans **124×96 studs** and the summit rises **81 studs**, while the east face stays at the familiar approach.
+**Mountain Cliff** ? a blocky chunk range rebuilt as stacked, overlapping cubic rock chunks of varied sizes: grassy chunks at the base, gray stone mid-slopes, and jagged boulder summits. The central mountain rises roughly **78 studs**, with ten smaller chunk peaks scattered around the basin.
 
-Four climbable satellite peaks ring the basin: **North Peak** (four tiers), **South Peak**, **East Peak**, and **Southeast Peak**. Every tier on every peak has stone stairs. Connecting **gravel paths** run from the entrance and farm sign to the main stairs, loop the basin, and branch to each satellite. Eight mountain forage nodes sit on the exposed grass rings.
+A **low-elevation stepped trail** wraps around the main mountain's east, north, and west flanks. Each stone step overlaps its neighbours and rises gently to a ~7-stud crest before easing back down, with flat approach/connector paths from the entrance and a few mountain forage nodes on the skirts.
 
 **Coastal Shore & Pier** — an expanded **460-stud** smooth sand beach, a wooden pier with paired lanterns and rails, five coastal forage nodes, and a lantern promenade (18 promenade lamps, 24 palms, scrub, shells, driftwood, boulders, mats, parasols, and lanterns). The west end steps seaward in a notch so it does not bury the South Crag stairs/pass trail. The sea continues past the map edge as a layered ocean shelf, shoulder, and deep-water plane out to the horizon. **Shore waves** break toward the sand: moving whitecaps, a rolling swash foam line, and distant ripples, all client-side and purely visual. The water is tagged `FishingZone`.
 
@@ -407,7 +407,7 @@ Phase 6 adds a server-authoritative settings store and a batch of client polish:
 - **Farm & spawn:** centre `(0, 0, 0)` with six planters, farmyard dressing, and the **SALT PINE FARM** sign.
 - **Market:** raised plaza at `(0, 0, 180)`, 96×46, stalls at `x = -28 / 0 / 28`, workshop at `z = 208`.
 - **Shelter district:** 3 columns × 4 rows, base `x = 250`, start `z = -142`, spacing 142, flat paved lanes and framing groves.
-- **Mountain:** central cliff `124×96×81` plus four satellite peaks and connecting gravel paths on the west side.
+- **Mountain:** central blocky chunk peak (~130 base, 78 studs tall) plus ten smaller chunk peaks; a low-elevation stepped trail wraps the main mountain's north flank from the entrance to the west side.
 - **Coast:** 460-stud sand beach along `z ≈ -163..-95` with a seaward west notch around South Crag, pier and Ferryman dock, promenade lamps/palms, and open layered ocean.
 - **Shared anchors:** `src/shared/Config/WorldLayout.luau` is the single source of truth for flat areas, exclusion rectangles, and shelter lane positions.
 
