@@ -276,6 +276,16 @@ local function heightAt(x: number, z: number, exclusions: { Rect }): number
 	-- through the surface in the south-west / south-east corners.
 	local oceanFade = 1 - smoothstep((-95 - z) / 80)
 	normal *= oceanFade
+	-- Soften the meadow rim around the hand-built Saltpine range so terrain
+	-- tiles ramp down toward the mountain's foothill skirts instead of meeting
+	-- them with a tall step at the exclusion border.
+	local mountainDistance = distanceOutside(
+		{ MinX = -432, MaxX = -80, MinZ = -182, MaxZ = 198 },
+		x,
+		z
+	)
+	local mountainBlend = smoothstep(mountainDistance / 70)
+	normal *= 0.35 + 0.65 * mountainBlend
 	-- The border range overrides the meadow (and its rim sink) on the land
 	-- sides, so the peaks read as a continuous wall just inside the extent.
 	return math.max(normal, borderHeightAt(x, z))

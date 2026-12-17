@@ -24,7 +24,7 @@ Press **Play (F5)**. The Output should include:
 
 ## 2. Check the new biomes
 
-- West of the farm, follow the **MOUNTAIN CLIFF** signpost into the blocky **Mountain Cliff** trailhead at `(-70, 20)`. Six connected chunk peaks range from the 27-stud Foothills Gateway to the 130-stud Saltpine Summit, linked by switchback trails, ridge saddles, a stone arch, and timber bridges (no jumping required). The Waterfall Shelf feeds a three-drop blocky waterfall and pool; 8 mountain forage nodes sit on trail landings and the Quartz Spire summit shelf.
+- West of the farm, follow the **MOUNTAIN CLIFF** signpost into the blocky **Mountain Cliff** trailhead at `(-70, 20)`. Six connected grassy peaks range from the 18-stud Foothills Gateway through 40-46-stud secondaries to the 72-stud Saltpine Summit, linked by spiral trails, grass-padded base ridges, and two short low plank bridges (longest 9 studs; no jumping required). Every peak has grass terraces, a rounded summit crown, wide foothill skirts, and a small stepped cliff accent with grass lip/scree. The Waterfall Shelf east shoulder carries a five-ledge cascade into a shallow pond with grass banks, stepping stones, and a short low footbridge; 8 mountain forage nodes sit on trail spots and the Quartz Spire summit shelf.
 - South of the farm, find the **COAST & PIER** signpost, smooth sand beach,
   smooth `SeaWater`, and wooden pier.
 - Both signs letter their physical timber boards (cream panel + dark text); there

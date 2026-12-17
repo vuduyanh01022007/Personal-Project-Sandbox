@@ -88,7 +88,7 @@ function WorldLayout.getExclusions(): { Rect }
 		-- Mountain range: blocky connected peaks, trailhead, and expanded west
 		-- foothills. Stays clear of Coastal Orchard (x -84..-28) and the coast
 		-- exclusions; TerrainBuilder keeps this flat for the hand-built range.
-		{ MinX = -430, MaxX = -90, MinZ = -180, MaxZ = 195 },
+		{ MinX = -432, MaxX = -80, MinZ = -182, MaxZ = 198 },
 		-- Coast, beach, pier, sea features, and the open ocean rework. Covers
 		-- the full sea footprint plus the scatter margin out to TerrainExtent
 		-- so meadow trees and terrain tiles never spawn in the water.
