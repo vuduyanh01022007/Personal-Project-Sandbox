@@ -443,7 +443,7 @@ local function buildWater(parent: Folder)
 		waterFolder,
 		"SeaHorizon",
 		Vector3.new(3200, 0.2, 1400),
-		CFrame.new(0, baseY + 0.35, -1361),
+		CFrame.new(0, baseY + 0.35, -2061),
 		horizonColor,
 		Enum.Material.SmoothPlastic,
 		{ Transparency = 0.32, CanQuery = false, CastShadow = false }
@@ -473,7 +473,20 @@ local function buildSeabed(parent: Folder)
 	-- the darker trench shelf starts at z = -520 and continues under the horizon.
 	addPart(seabed, "DeepShelf", Vector3.new(1420, 0.12, 112), CFrame.new(0, baseY + 0.07, -484), Color3.fromRGB(22, 58, 82), Enum.Material.SmoothPlastic, {})
 	addPart(seabed, "TrenchShelf", Vector3.new(1420, 0.12, 190), CFrame.new(0, baseY + 0.03, -625), Color3.fromRGB(14, 38, 58), Enum.Material.SmoothPlastic, {})
-	addPart(seabed, "HorizonSeabed", Vector3.new(3200, 0.1, 2000), CFrame.new(0, baseY + 0.015, -1090), Color3.fromRGB(16, 44, 68), Enum.Material.SmoothPlastic, {})
+	addPart(seabed, "HorizonSeabed", Vector3.new(3200, 0.1, 1400), CFrame.new(0, baseY + 0.015, -2061), Color3.fromRGB(16, 44, 68), Enum.Material.SmoothPlastic, {})
+	-- Keep the side horizon sheets bedded, but never extend the seabed inland
+	-- over the meadow or beneath the dry beach (the old slab reached z = -90).
+	for _, side in { -1, 1 } do
+		addPart(
+			seabed,
+			"HorizonSeabedSide",
+			Vector3.new(1000, 0.1, 498),
+			CFrame.new(side * 1100, baseY + 0.015, -412),
+			Color3.fromRGB(16, 44, 68),
+			Enum.Material.SmoothPlastic,
+			{}
+		)
+	end
 	for _, island in OceanConfig.Islands do
 		addPart(
 			seabed,
@@ -701,11 +714,11 @@ local function buildShoreline(parent: Folder)
 			local breaker = addPart(
 				parent,
 				"ShoreWave",
-				Vector3.new(11.5, 0.22, 0.9),
-				CFrame.new(x + waveRng:NextNumber(-1.2, 1.2), waterY + 0.12, OceanConfig.WaterlineZ - 8 - row * 8 - waveRng:NextNumber(0, 4)),
+				Vector3.new(8.5, 0.08, 0.55),
+				CFrame.new(x + waveRng:NextNumber(-1.2, 1.2), waterY - 0.01, OceanConfig.WaterlineZ - 8 - row * 8 - waveRng:NextNumber(0, 4)),
 				Color3.fromRGB(224, 242, 246),
 				Enum.Material.SmoothPlastic,
-				{ Transparency = 0.76 }
+				{ Transparency = 0.84 }
 			)
 			breaker:SetAttribute("WavePhase", (waveIndex % 7) / 7 + row * 0.11)
 			breaker:SetAttribute("WaveSpeed", waveRng:NextNumber(0.85, 1.2))
@@ -715,20 +728,21 @@ local function buildShoreline(parent: Folder)
 
 	local rippleIndex = 0
 	for pass = 1, 4 do
-		for x = -216, 216, 24 do
+		for x = -210, 210, 30 do
 			rippleIndex += 1
 			local ripple = addPart(
 				parent,
 				"SeaRipple",
-				Vector3.new(13.5, 0.04, 0.55),
-				CFrame.new(x + waveRng:NextNumber(-4, 4), waterY + 0.02, OceanConfig.WaterlineZ - 25 - pass * 26 - waveRng:NextNumber(0, 8)),
+				Vector3.new(5.5, 0.015, 0.22),
+				CFrame.new(x + waveRng:NextNumber(-5, 5), waterY - 0.015, OceanConfig.WaterlineZ - 28 - pass * 25 - waveRng:NextNumber(0, 8))
+					* CFrame.Angles(0, waveRng:NextNumber(-0.18, 0.18), 0),
 				Color3.fromRGB(198, 229, 234),
 				Enum.Material.SmoothPlastic,
-				{ Transparency = 0.82 }
+				{ Transparency = 0.9 }
 			)
 			ripple:SetAttribute("RipplePhase", (rippleIndex % 11) / 11)
 			ripple:SetAttribute("RippleSpeed", waveRng:NextNumber(0.7, 1.15))
-			ripple:SetAttribute("RippleTravel", waveRng:NextNumber(10, 20))
+			ripple:SetAttribute("RippleTravel", waveRng:NextNumber(8, 16))
 		end
 	end
 

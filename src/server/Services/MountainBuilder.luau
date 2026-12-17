@@ -199,7 +199,7 @@ local PEAKS: { PeakSpec } = {
 		X = -328,
 		Z = -86,
 		Rx = 72,
-		Rz = 64,
+		Rz = 58,
 		BodyHeight = 46,
 		Height = 46,
 		Yaw = math.rad(-8),
@@ -256,6 +256,15 @@ local function trackTerrain(name: string, size: Vector3, meta: TerrainMeta?)
 	})
 end
 
+-- Keep mountain geometry north of the shoreline (z = -163). Only Quartz's
+-- southern skirt reaches this far; hide any block whose footprint would cross
+-- the sea so it can never poke up through the ocean tiles.
+local function willEnterSea(cframe: CFrame, size: Vector3): boolean
+	local pos = cframe.Position
+	local half = math.max(size.X, size.Z) * 0.72
+	return pos.X < -200 and pos.Z - half < -152
+end
+
 local function addBlock(
 	parent: Instance,
 	name: string,
@@ -269,7 +278,15 @@ local function addBlock(
 	tag: string?,
 	meta: TerrainMeta?
 ): Part
+	local hiddenAtSea = tag ~= nil and string.sub(tag, 1, 8) == "Mountain" and willEnterSea(cframe, size)
 	local part = Instance.new("Part")
+	if hiddenAtSea then
+		size = Vector3.new(0.05, 0.05, 0.05)
+		cframe = CFrame.new(cframe.Position.X, -12, cframe.Position.Z)
+		canCollide = false
+		canQuery = false
+		castShadow = false
+	end
 	part.Name = name
 	part.Size = size
 	part.CFrame = cframe
@@ -283,11 +300,13 @@ local function addBlock(
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.CastShadow = castShadow
 	part.Parent = parent
-	if tag then
+	if hiddenAtSea then
+		CollectionService:AddTag(part, tag :: string)
+	elseif tag then
 		CollectionService:AddTag(part, tag)
 	end
 	partCount += 1
-	if meta then
+	if meta and not hiddenAtSea then
 		trackTerrain(name, size, meta)
 	end
 	return part

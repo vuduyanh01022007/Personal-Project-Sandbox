@@ -121,3 +121,12 @@ Studio* are interactive follow-ups.
 - Toasts are positioned above the active bottom stack (above the fishing timing panel when visible, above Build bar in Build Mode, otherwise above the cast prompt); fishing timing panel moved clear of the shallows hint/pills, cast prompt raised clear of the satchel, and fishing casts are blocked while the Boat panel is open.
 - Now-playing chip hides when the centered satchel/build bar leaves no room and responds immediately to hotbar/build-mode changes.
 - Responsive panel scaling accounts for the top-bar GUI inset.
+
+## Horizon/seabed and wave-strip fix
+
+- `HorizonSeabed` previously covered x ?1600, z -2090..-590 at `baseY + 0.015`; the inland portion (z > -163) formed a dark navy “sea” strip across the meadow and under the dry beach. It now sits only behind the far horizon (z -2061..-661), with dedicated `HorizonSeabedSide` slabs matching the side horizon sheets (x ?600..1600, z -661..-163) and nothing inland of `WaterlineZ`.
+- `SeaRipple` strips were long (13.5?0.55) pale bars hovering above the water and reading as floating planks in fog; they are now short, thin, low (5.5?0.22, y just below the surface, transparency 0.9) and slightly angled. `ShoreWave` breakers were thinned/lowered/softened (8.5?0.55, y at the waterline, transparency 0.84).
+
+## Mountain foot cleanup
+
+- Shrunk Quartz Spire's south radius (`Rz` 70 ? 58) and added a sea guard in `MountainBuilder.addBlock`: any mountain block whose footprint would reach south of z ? -152 at x < -200 is tucked away below ground, so foothill skirts/outcrops can no longer poke through the ocean surface off the western shore.
