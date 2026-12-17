@@ -87,11 +87,14 @@ local Destinations: { Destination } = {
 	{
 		Id = "forest",
 		DisplayName = "Heartwood Forest",
-		Subtitle = "Forest trails, chop-able timber, and a hidden grove",
+		Subtitle = "Heartwood Grove at the heart of the forest",
 		Icon = "pine",
 		AccentColor = Color3.fromRGB(84, 116, 86),
-		Position = Vector3.new(0, 0, 500),
-		Yaw = 180,
+		-- Deep-forest arrival: the Heartwood Grove clearing, not the forest
+		-- trailhead at (0, 500). Sits 15 studs out from the shrine toward the
+		-- old arrival path, clear of the standing stones, facing the Heartwood.
+		Position = Vector3.new(57, 0, 537),
+		Yaw = 238,
 		Order = 7,
 	},
 }
