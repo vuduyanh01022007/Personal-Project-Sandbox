@@ -758,8 +758,12 @@ local function updatePromptPositions(dt: number)
 			continue
 		end
 		local offset = prompt.UIOffset
-		local tx = math.clamp(screenPos.X + offset.X, 24, viewport.X - 24)
-		local ty = math.clamp(screenPos.Y + offset.Y - 6, 24, viewport.Y - 24)
+		-- Keep the medallion and its action pill inside the playfield: clear of
+		-- the top-right HUD, the satchel/hotbar along the bottom, and the
+		-- screen edges, so prompts near the camera never sit on top of HUD.
+		local bottomReserve = math.clamp(viewport.Y * 0.3, 220, 340)
+		local tx = math.clamp(screenPos.X + offset.X, 88, math.max(88, viewport.X - 88))
+		local ty = math.clamp(screenPos.Y + offset.Y - 6, 96, math.max(96, viewport.Y - bottomReserve))
 		if entry.Tracking then
 			entry.ScreenX += (tx - entry.ScreenX) * alpha
 			entry.ScreenY += (ty - entry.ScreenY) * alpha

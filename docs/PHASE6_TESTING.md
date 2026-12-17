@@ -93,7 +93,8 @@ the items below are the interactive Studio and live-server pass.
       Back.Out scale pop-in and up to ~24–30 nearby crops/wildflowers sway
       gently. Switching to Lite stops pop-ins/sway and restores any in-progress
       scale.
-- [ ] Prompt icons glide smoothly while moving the camera/turning, remain world-anchored at the default prompt position, and only appear within activation range.
+- [ ] Prompt icons glide smoothly while moving the camera/turning, remain world-anchored at the default prompt position, only appear within activation range, and clamp above the bottom satchel/hotbar instead of overlapping the HUD on foreground plots.
+- [ ] Mountain approach from the farm: the west farm fence has a gate opening for the path at z 16, the MOUNTAIN PASS / MOUNTAIN CLIFF signposts sit beside the path, and no base boulder sits on the entrance path, wrapped trail ring, or waterfall pool.
 - [ ] Modal open/close motion (scale + slight vertical settle, backdrop fade)
       does not double-scale or fight responsive resize; rapid open/close/app
       switches do not strand a panel or leave input blocked; buttons have

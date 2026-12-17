@@ -1131,8 +1131,10 @@ local function buildFarmFence(parent: Instance, groundY: number, rng: Random)
 	rail(Vector3.new(5, 0, -half), Vector3.new(half, 0, -half))
 	rail(Vector3.new(-half, 0, half), Vector3.new(-5, 0, half))
 	rail(Vector3.new(5, 0, half), Vector3.new(half, 0, half))
-	-- East and west sides, with the shelter lane gate on the east.
-	rail(Vector3.new(-half, 0, -half), Vector3.new(-half, 0, half))
+	-- East and west sides. West gets a gate where the mountain trail crosses at
+	-- z ~ 16, east keeps its shelter lane gate around z = 0.
+	rail(Vector3.new(-half, 0, -half), Vector3.new(-half, 0, 11))
+	rail(Vector3.new(-half, 0, 22), Vector3.new(-half, 0, half))
 	rail(Vector3.new(half, 0, -half), Vector3.new(half, 0, -5))
 	rail(Vector3.new(half, 0, 5), Vector3.new(half, 0, half))
 

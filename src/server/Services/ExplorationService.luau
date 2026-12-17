@@ -1485,12 +1485,12 @@ end
 
 local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
 	local points = {
-		Vector3.new(-90, 0, 22),
-		Vector3.new(-94, 0, -2),
-		Vector3.new(-76, 0, 18),
+		Vector3.new(-94, 0, 42),
+		Vector3.new(-110, 0, -20),
+		Vector3.new(-78, 0, 6),
 		Vector3.new(-72, 0, -3),
-		Vector3.new(-104, 0, 70),
-		Vector3.new(-100, 0, -34),
+		Vector3.new(-122, 0, 108),
+		Vector3.new(-122, 0, -52),
 		Vector3.new(-246, 0, -22),
 		Vector3.new(-248, 0, 24),
 		Vector3.new(-190, 0, 74),
@@ -1521,7 +1521,30 @@ local function buildBaseScatter(parent: Instance, baseY: number, rng: Random)
 		Vector3.new(-70, 0, -50),
 		Vector3.new(-60, 0, -70),
 	}
+	local function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number
+		local abx, abz = bx - ax, bz - az
+		local lengthSq = abx * abx + abz * abz
+		local t = if lengthSq > 0.0001 then math.clamp(((px - ax) * abx + (pz - az) * abz) / lengthSq, 0, 1) else 0
+		local cx, cz = ax + abx * t, az + abz * t
+		return math.sqrt((px - cx) ^ 2 + (pz - cz) ^ 2)
+	end
+
 	for index, point in points do
+		local x, z = point.X, point.Z
+		-- Keep boulders off the wrapped hiking trail ring and its entry path,
+		-- and away from the waterfall pool basin.
+		local fromCenter = math.sqrt((x + 171) ^ 2 + (z - 18) ^ 2)
+		local onTrailRing = fromCenter > 76 and fromCenter < 98
+		local nearEntry = math.min(
+			segmentDistance(x, z, -34, 15, -52, 16),
+			segmentDistance(x, z, -52, 16, -72, 16),
+			segmentDistance(x, z, -72, 16, -85, 18),
+			segmentDistance(x, z, -257, 18, -264, 52)
+		) < 9
+		local nearPool = math.sqrt((x + 114) ^ 2 + (z - 29.5) ^ 2) < 20
+		if onTrailRing or nearEntry or nearPool then
+			continue
+		end
 		local size = rng:NextNumber(2.5, 6.5)
 		addSphere(
 			parent,
@@ -2011,7 +2034,8 @@ local function buildReferenceCliff(folder: Folder)
 		Vector2.new(-264, 52),
 	}, baseY, 5)
 
-	buildSignpost(folder, -82, 26, "MOUNTAIN PASS", 150)
+	-- Sign sits beside the trail entry, not on the path or travel arrival.
+	buildSignpost(folder, -47, 9.2, "MOUNTAIN PASS", 150)
 	buildSignpost(folder, -263, 26, "WEST CRAG", 165)
 
 	buildBaseScatter(folder, baseY, rng)
@@ -3000,7 +3024,7 @@ function ExplorationService.init()
 		seaWater.Parent = folder
 	end
 
-	buildSignpost(folder, -34, 15, "MOUNTAIN CLIFF", -90)
+	buildSignpost(folder, -35, 9.0, "MOUNTAIN CLIFF", -90)
 	buildSignpost(folder, 0, -34, "COAST & PIER", 180)
 
 	local lampFolder = Instance.new("Folder")
