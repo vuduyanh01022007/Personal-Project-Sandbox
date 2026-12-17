@@ -442,10 +442,6 @@ local function clearEntries()
 	activeSignature = ""
 end
 
-local function entryAt(entries: { PromptEntry }, index: number): PromptEntry?
-	return entries[index]
-end
-
 local function ensureLockNotice(): (Frame, TextLabel, TextLabel)
 	local existing = lockNoticeFrame
 	if existing then
@@ -534,10 +530,9 @@ end
 
 local function showLockNotice(neededTier: number)
 	lockNoticeToken += 1
-	local token = lockNoticeToken
 	local frame, title, sub = ensureLockNotice()
-	title.Text = `Too big for your axe  ·  Axe Tier {neededTier}`
-	sub.Text = "Reforge a stronger axe at the Workshop Bench to chop this tree."
+	title.Text = `Upgrade your axe — this tree needs Axe Tier {neededTier}`
+	sub.Text = "Open MENU ▸ Workshop and reforge a stronger axe at the bench."
 	frame.Visible = true
 	frame.BackgroundTransparency = 1
 	title.TextTransparency = 1
@@ -547,7 +542,7 @@ local function showLockNotice(neededTier: number)
 			child.Transparency = 1
 		end
 	end
-	TweenService:Create(frame, TweenInfo.new(0.18), { BackgroundTransparency = 0.12 }):Play()
+	TweenService:Create(frame, TweenInfo.new(0.18), { BackgroundTransparency = 0.06 }):Play()
 	TweenService:Create(title, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
 	TweenService:Create(sub, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
 	for _, child in frame:GetChildren() do
@@ -555,24 +550,30 @@ local function showLockNotice(neededTier: number)
 			TweenService:Create(child, TweenInfo.new(0.18), { Transparency = 0 }):Play()
 		end
 	end
-	task.delay(2.3, function()
-		if token ~= lockNoticeToken or not frame.Parent then
-			return
+end
+
+local function hideLockNotice()
+	if not lockNoticeFrame or not lockNoticeFrame.Visible then
+		return
+	end
+	lockNoticeToken += 1
+	local token = lockNoticeToken
+	local frame = lockNoticeFrame :: Frame
+	local title = lockNoticeTitle :: TextLabel
+	local sub = lockNoticeSub :: TextLabel
+	local out = TweenInfo.new(0.22)
+	TweenService:Create(frame, out, { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(title, out, { TextTransparency = 1 }):Play()
+	TweenService:Create(sub, out, { TextTransparency = 1 }):Play()
+	for _, child in frame:GetChildren() do
+		if child:IsA("UIStroke") then
+			TweenService:Create(child, out, { Transparency = 1 }):Play()
 		end
-		local out = TweenInfo.new(0.35)
-		TweenService:Create(frame, out, { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(title, out, { TextTransparency = 1 }):Play()
-		TweenService:Create(sub, out, { TextTransparency = 1 }):Play()
-		for _, child in frame:GetChildren() do
-			if child:IsA("UIStroke") then
-				TweenService:Create(child, out, { Transparency = 1 }):Play()
-			end
+	end
+	task.delay(0.24, function()
+		if token == lockNoticeToken and frame then
+			frame.Visible = false
 		end
-		task.delay(0.4, function()
-			if token == lockNoticeToken then
-				frame.Visible = false
-			end
-		end)
 	end)
 end
 
@@ -586,6 +587,7 @@ local function refreshPromptUi()
 		if panel then
 			panel.Visible = false
 		end
+		hideLockNotice()
 		return
 	end
 
@@ -686,17 +688,26 @@ local function refreshPromptUi()
 		end
 	end
 
-	local nearest = entryAt(activeEntries, 1)
-	if nearest then
-		local needed = lockedTier(nearest.Prompt)
+	-- Persistent "Upgrade your axe" guidance while standing near any tree above
+	-- the player's current axe tier, plus a one-shot notice on first encounter.
+	local lockedPrompt: ProximityPrompt? = nil
+	local lockedNeeded = 0
+	for _, entry in activeEntries do
+		local needed = lockedTier(entry.Prompt)
 		if needed > 0 then
-			local now = os.clock()
-			local last = lockNoticeShownFor[nearest.Prompt]
-			if not last or now - last > 7 then
-				lockNoticeShownFor[nearest.Prompt] = now
-				showLockNotice(needed)
-			end
+			lockedPrompt = entry.Prompt
+			lockedNeeded = needed
+			break
 		end
+	end
+	if lockedPrompt then
+		if lockNoticeShownFor[lockedPrompt] == nil or not lockNoticeFrame or not lockNoticeFrame.Visible then
+			lockNoticeShownFor[lockedPrompt] = os.clock()
+			showLockNotice(lockedNeeded)
+		end
+	else
+		table.clear(lockNoticeShownFor)
+		hideLockNotice()
 	end
 end
 
@@ -710,7 +721,7 @@ function PromptUiController.start()
 	screenGui.Name = "SaltpinePromptUi"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
-	screenGui.DisplayOrder = 40
+	screenGui.DisplayOrder = 75
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
