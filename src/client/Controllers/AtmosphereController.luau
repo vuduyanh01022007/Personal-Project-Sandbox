@@ -45,6 +45,10 @@ local lastWeatherName = ""
 local soundEnabled = true
 local weatherEffectsEnabled = true
 local graphicsQuality: "High" | "Lite" = "High"
+local windFolder: Folder? = nil
+local windLeaves: { Part } = {}
+local windLeafData: { { x: number, y: number, z: number, phase: number, speed: number, lift: number } } = {}
+local WIND_LEAF_COUNT = 20
 
 local RAIN_DROP_COUNT = 150
 local RAIN_SPREAD = 95
@@ -274,6 +278,107 @@ local function updateMist(dt: number, weather: AtmosphereConfig.WeatherPreset, c
 	end
 end
 
+local function zoneFalloff(x: number, z: number, cx: number, cz: number, radius: number): number
+	local dx = x - cx
+	local dz = z - cz
+	local distance = math.sqrt(dx * dx + dz * dz)
+	return math.clamp(1 - distance / radius, 0, 1)
+end
+
+-- Cloudy weather pools thicker cloud/fog in specific regions: the mountain,
+-- Heartwood Forest, and the coast, while the farm/market stay brighter.
+local function localCloudAmount(position: Vector3): number
+	local mountain = zoneFalloff(position.X, position.Z, -140, 0, 190)
+	local forest = zoneFalloff(position.X, position.Z, 0, 500, 210)
+	local coast = zoneFalloff(position.X, position.Z, 0, -170, 170)
+	return math.clamp(math.max(mountain, forest, coast), 0, 1)
+end
+
+local function ensureWindLeaves()
+	if windFolder and windFolder.Parent then
+		return
+	end
+	local existing = Workspace:FindFirstChild("SaltpineWindLeaves")
+	if existing and existing:IsA("Folder") then
+		windFolder = existing
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "SaltpineWindLeaves"
+	folder.Parent = Workspace
+	windFolder = folder
+	windLeaves = {}
+	windLeafData = {}
+	local colors = {
+		Color3.fromRGB(136, 162, 92),
+		Color3.fromRGB(176, 156, 84),
+		Color3.fromRGB(196, 132, 82),
+		Color3.fromRGB(112, 140, 86),
+	}
+	for index = 1, WIND_LEAF_COUNT do
+		local leaf = Instance.new("Part")
+		leaf.Name = `WindLeaf{index}`
+		leaf.Size = Vector3.new(0.55, 0.08, 0.34)
+		leaf.Color = colors[(index - 1) % #colors + 1]
+		leaf.Material = Enum.Material.Grass
+		leaf.Transparency = 1
+		leaf.Anchored = true
+		leaf.CanCollide = false
+		leaf.CanTouch = false
+		leaf.CanQuery = false
+		leaf.CastShadow = false
+		leaf.Parent = folder
+		windLeaves[index] = leaf
+		windLeafData[index] = {
+			x = (rainRandom:NextNumber() - 0.5) * 70,
+			y = rainRandom:NextNumber(1, 18),
+			z = (rainRandom:NextNumber() - 0.5) * 70,
+			phase = rainRandom:NextNumber() * math.pi * 2,
+			speed = rainRandom:NextNumber(5, 10),
+			lift = rainRandom:NextNumber(0, 1),
+		}
+	end
+end
+
+local function updateWind(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
+	ensureWindLeaves()
+	local cameraPosition = camera.CFrame.Position
+	local active = weatherEffectsEnabled and weather.Name == "Windy"
+		and localCloudAmount(cameraPosition) > 0.05
+	if not active then
+		for _, leaf in windLeaves do
+			leaf.Transparency = 1
+		end
+		return
+	end
+	local qualityScale = if graphicsQuality == "Lite" then 0.5 else 1
+	local activeCount = math.max(4, math.floor(#windLeaves * qualityScale))
+	for index, leaf in windLeaves do
+		local data = windLeafData[index]
+		if index > activeCount then
+			leaf.Transparency = 1
+		else
+			data.x += data.speed * dt
+			data.y += math.sin(data.phase + os.clock() * 2.2) * dt * 1.4
+			if data.x > 36 then
+				data.x = -36
+				data.z = (rainRandom:NextNumber() - 0.5) * 70
+				data.y = rainRandom:NextNumber(1, 16)
+			end
+			leaf.Transparency = 0.15
+			leaf.CFrame = CFrame.new(
+				cameraPosition.X + data.x,
+				cameraPosition.Y - 3 + data.y + math.sin(data.phase + os.clock() * 3) * 1.5 * data.lift,
+				cameraPosition.Z + data.z
+			) * CFrame.Angles(
+				math.rad(25 + math.sin(data.phase + os.clock() * 4) * 20),
+				math.rad(os.clock() * 80 + data.phase * 40),
+				math.rad(20 + math.cos(data.phase + os.clock() * 3) * 18)
+			)
+		end
+	end
+end
+
 local function updateRain(dt: number, weather: AtmosphereConfig.WeatherPreset, camera: Camera)
 	if not weatherEffectsEnabled then
 		for _, drop in rainDrops do
@@ -374,9 +479,14 @@ end
 local function applyLighting(dt: number)
 	local weather = currentWeather()
 	local camera = Workspace.CurrentCamera
+	local localCloud = 0
 	if camera then
 		updateRain(dt, weather, camera)
 		updateMist(dt, weather, camera)
+		updateWind(dt, weather, camera)
+		if weather.Name == "Cloudy" then
+			localCloud = localCloudAmount(camera.CFrame.Position)
+		end
 	end
 
 	lightingElapsed += dt
@@ -402,6 +512,17 @@ local function applyLighting(dt: number)
 	local targetFogColor = preset.FogColor:Lerp(weather.FogColor, weather.FogBlend)
 	local targetFogStart = preset.FogStart * weather.FogStartMultiplier
 	local targetFogEnd = preset.FogEnd * weather.FogEndMultiplier
+	if localCloud > 0 then
+		-- Localized cloud banks: mountain, forest, and coast dim and thicken
+		-- while the farm/market keep their lighter base under the same sky.
+		local bankFogColor = Color3.fromRGB(176, 184, 188)
+		targetFogColor = targetFogColor:Lerp(bankFogColor, localCloud * 0.7)
+		targetFogStart *= 1 - localCloud * 0.55
+		targetFogEnd *= 1 - localCloud * 0.5
+		targetAmbient = targetAmbient:Lerp(scaleColor(preset.Ambient, 0.72), localCloud * 0.55)
+		targetOutdoor = targetOutdoor:Lerp(scaleColor(preset.OutdoorAmbient, 0.74), localCloud * 0.55)
+		targetBrightness *= 1 - localCloud * 0.22
+	end
 
 	Lighting.ClockTime = clock
 	Lighting.Ambient = Lighting.Ambient:Lerp(targetAmbient, alpha)
@@ -453,8 +574,8 @@ local function applyLighting(dt: number)
 
 	local cloudLayer = clouds
 	if cloudLayer then
-		cloudLayer.Cover = lerp(cloudLayer.Cover, weather.CloudCover, alpha)
-		cloudLayer.Density = lerp(cloudLayer.Density, weather.CloudDensity, alpha)
+		cloudLayer.Cover = lerp(cloudLayer.Cover, math.clamp(weather.CloudCover + localCloud * 0.2, 0, 1), alpha)
+		cloudLayer.Density = lerp(cloudLayer.Density, math.clamp(weather.CloudDensity + localCloud * 0.3, 0, 1), alpha)
 		cloudLayer.Color = cloudLayer.Color:Lerp(weather.CloudColor, alpha)
 	end
 end

@@ -248,7 +248,7 @@ local snapshot: Types.ClientSnapshot = {
 	Plots = {},
 	Shelter = defaultShelterState(),
 	Journal = {},
-	Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
+	Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1, Axe = 1 },
 	UnlockedZones = {},
 	Settings = { Privacy = "Everyone" },
 	Guestbook = {},
@@ -821,6 +821,24 @@ IconKit.Icons.mat_stone = {
 		{ X = 0.32, Y = 0.74, W = 0.3, H = 0.22, Round = 0.5, Shade = -0.18 },
 	},
 }
+IconKit.Icons.mat_ironwood = {
+	Parts = {
+		{ X = 0.5, Y = 0.5, W = 0.68, H = 0.6, Round = 0.5, Rotation = 45 },
+		{ X = 0.5, Y = 0.5, W = 0.54, H = 0.46, Round = 0.5, Rotation = 45, Shade = 0.24 },
+		{ X = 0.44, Y = 0.56, W = 0.3, H = 0.28, Round = 0.5, Rotation = 45, Shade = -0.22 },
+		{ X = 0.62, Y = 0.38, W = 0.12, H = 0.12, Round = 0.5, Shade = 0.4 },
+		{ X = 0.34, Y = 0.66, W = 0.1, H = 0.1, Round = 0.5, Shade = 0.1 },
+	},
+}
+IconKit.Icons.tool_lantern = {
+	Parts = {
+		{ X = 0.5, Y = 0.16, W = 0.3, H = 0.12, Round = 0.5, Stroke = 2 },
+		{ X = 0.5, Y = 0.28, W = 0.46, H = 0.12, Round = 0.25, Shade = -0.22 },
+		{ X = 0.5, Y = 0.57, W = 0.4, H = 0.44, Round = 0.16, Shade = 0.12 },
+		{ X = 0.5, Y = 0.56, W = 0.22, H = 0.28, Round = 0.5, Shade = 0.45 },
+		{ X = 0.5, Y = 0.85, W = 0.5, H = 0.12, Round = 0.25, Shade = -0.22 },
+	},
+}
 -- Forage & rare finds
 IconKit.Icons.forage_pine_cone = {
 	Parts = {
@@ -1059,6 +1077,8 @@ function IconKit.resolveItemKey(item: any): string
 			return "tool_basket"
 		elseif kind == "Axe" then
 			return "tool_axe"
+		elseif kind == "Lantern" then
+			return "tool_lantern"
 		end
 	end
 	if IconKit.Icons[id] then
@@ -3091,6 +3111,8 @@ local function refreshWorkshop()
 				statText = `{tierDef.WaterSpeedMultiplier}x speed · radius {tierDef.WaterRadius}`
 			elseif line == "FishingRod" then
 				statText = `{tierDef.LuckMultiplier}x luck · +{math.round((tierDef.SweetSpotBonus or 0) * 100)}% sweet spot`
+			elseif line == "Axe" then
+				statText = `{tierDef.ChopPower or 1}x chop power · trees up to {tierDef.MaxTreeScale or 1.75}x size`
 			else
 				statText = `{tierDef.LuckMultiplier}x luck · {math.round((tierDef.DoubleDropChance or 0) * 100)}% double drop`
 			end

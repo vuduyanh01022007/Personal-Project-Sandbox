@@ -85,38 +85,41 @@ local function setJoint(name: string, transform: CFrame)
 end
 
 local function applyR15Pose(elapsed: number, pedal: number, pedalAmount: number)
-	local rideBob = math.sin(poseElapsed * 3.1) * 0.012
-	local lean = math.rad(17) + rideBob
+	local rideBob = math.sin(poseElapsed * 2.6) * 0.008
+	local lean = math.rad(10) + rideBob
 
-	-- Upper body leans forward over the bars; the head counter-tilts to keep
-	-- looking down the trail.
+	-- Seated riding pose: hips settle upright on the saddle, arms reach for the
+	-- bars, and the head looks down the trail.
 	setJoint("Waist", CFrame.Angles(lean, 0, 0))
-	setJoint("Neck", CFrame.Angles(math.rad(-12) - rideBob, 0, 0))
-	setJoint("LeftShoulder", CFrame.Angles(math.rad(60), 0, math.rad(6)))
-	setJoint("RightShoulder", CFrame.Angles(math.rad(60), 0, math.rad(-6)))
-	setJoint("LeftElbow", CFrame.Angles(math.rad(18), 0, 0))
-	setJoint("RightElbow", CFrame.Angles(math.rad(18), 0, 0))
-	setJoint("LeftWrist", CFrame.Angles(math.rad(-8), 0, 0))
-	setJoint("RightWrist", CFrame.Angles(math.rad(-8), 0, 0))
+	setJoint("Neck", CFrame.Angles(math.rad(-7) - rideBob, 0, 0))
+	setJoint("LeftShoulder", CFrame.Angles(math.rad(52), 0, math.rad(7)))
+	setJoint("RightShoulder", CFrame.Angles(math.rad(52), 0, math.rad(-7)))
+	setJoint("LeftElbow", CFrame.Angles(math.rad(24), 0, 0))
+	setJoint("RightElbow", CFrame.Angles(math.rad(24), 0, 0))
+	setJoint("LeftWrist", CFrame.Angles(math.rad(-6), 0, 0))
+	setJoint("RightWrist", CFrame.Angles(math.rad(-6), 0, 0))
 
-	-- Seated pedalling legs: thighs forward around the saddle, knees bent down
-	-- toward the pedals. The alternating swing follows the crank rotation.
+	-- Sitting legs: thighs horizontal over the saddle, knees bent down, with a
+	-- small alternating pedal swing as the crank turns.
 	local swing = pedal * pedalAmount
-	setJoint("LeftHip", CFrame.Angles(math.rad(74) + swing * 0.2, 0, math.rad(-7)))
-	setJoint("RightHip", CFrame.Angles(math.rad(74) - swing * 0.2, 0, math.rad(7)))
-	setJoint("LeftKnee", CFrame.Angles(math.rad(-80) - swing * 0.34, 0, 0))
-	setJoint("RightKnee", CFrame.Angles(math.rad(-80) + swing * 0.34, 0, 0))
-	setJoint("LeftAnkle", CFrame.Angles(math.rad(14), 0, 0))
-	setJoint("RightAnkle", CFrame.Angles(math.rad(14), 0, 0))
+	setJoint("LeftHip", CFrame.Angles(math.rad(82) + swing * 0.12, 0, math.rad(-8)))
+	setJoint("RightHip", CFrame.Angles(math.rad(82) - swing * 0.12, 0, math.rad(8)))
+	setJoint("LeftKnee", CFrame.Angles(math.rad(-88) - swing * 0.2, 0, 0))
+	setJoint("RightKnee", CFrame.Angles(math.rad(-88) + swing * 0.2, 0, 0))
+	setJoint("LeftAnkle", CFrame.Angles(math.rad(12), 0, 0))
+	setJoint("RightAnkle", CFrame.Angles(math.rad(12), 0, 0))
 end
 
-local function applyR6Pose()
-	setJoint("RootJoint", CFrame.Angles(math.rad(8), 0, 0))
-	setJoint("Neck", CFrame.Angles(math.rad(-8), 0, 0))
-	setJoint("Left Shoulder", CFrame.Angles(math.rad(68), 0, math.rad(8)))
-	setJoint("Right Shoulder", CFrame.Angles(math.rad(68), 0, math.rad(-8)))
-	setJoint("Left Hip", CFrame.Angles(math.rad(78), 0, math.rad(-6)))
-	setJoint("Right Hip", CFrame.Angles(math.rad(78), 0, math.rad(6)))
+local function applyR6Pose(elapsed: number)
+	local bob = math.sin(elapsed * 2.6) * 0.008
+	-- R6 has no knees/elbows, so seat the torso upright with both legs raised
+	-- forward into a clear sitting pose over the saddle.
+	setJoint("RootJoint", CFrame.Angles(math.rad(3) + bob, 0, 0))
+	setJoint("Neck", CFrame.Angles(math.rad(-5), 0, 0))
+	setJoint("Left Shoulder", CFrame.Angles(math.rad(52), 0, math.rad(8)))
+	setJoint("Right Shoulder", CFrame.Angles(math.rad(52), 0, math.rad(-8)))
+	setJoint("Left Hip", CFrame.Angles(math.rad(82), 0, math.rad(-6)))
+	setJoint("Right Hip", CFrame.Angles(math.rad(82), 0, math.rad(6)))
 end
 
 local function applyBikePose(deltaTime: number)
@@ -158,7 +161,7 @@ local function applyBikePose(deltaTime: number)
 	if isR15 then
 		applyR15Pose(poseElapsed, pedal, pedalAmount)
 	else
-		applyR6Pose()
+		applyR6Pose(poseElapsed)
 	end
 
 	local bike = Workspace:FindFirstChild("CoveBike")

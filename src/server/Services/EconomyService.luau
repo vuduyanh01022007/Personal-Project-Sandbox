@@ -282,6 +282,8 @@ local function attachPrompt(part: BasePart, spec: StandSpec)
 
 	if not prompt then
 		local created = Instance.new("ProximityPrompt")
+
+		created.Style = Enum.ProximityPromptStyle.Custom
 		created.Name = "SaltpinePrompt"
 		created.Parent = part
 		prompt = created

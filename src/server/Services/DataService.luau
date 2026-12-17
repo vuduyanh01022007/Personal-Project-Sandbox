@@ -62,6 +62,7 @@ local function defaultData(): Types.PlayerData
 			tool_fishing_rod = 1,
 			tool_forage_basket_reed = 1,
 			tool_axe = 1,
+			tool_lantern = 1,
 		},
 		Plots = {},
 		Shelter = {
@@ -69,7 +70,7 @@ local function defaultData(): Types.PlayerData
 			PlacedItems = {},
 		},
 		Journal = {},
-		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1 },
+		Tools = { WateringCan = 1, FishingRod = 1, ForageBasket = 1, Axe = 1 },
 		UnlockedZones = {},
 		Settings = {
 			Privacy = "Everyone",
@@ -315,11 +316,10 @@ local function sanitizeData(raw: any): Types.PlayerData
 		end
 	end
 
-	-- Every profile owns a Woodcutter's Axe for chopping forest trees. The axe
-	-- is not an upgradeable tool tier, so it is granted here rather than by the
-	-- tier mirror above and is never removed by it.
-	if (data.Inventory.tool_axe or 0) < 1 then
-		data.Inventory.tool_axe = 1
+	-- Every profile also owns a Storm Lantern. Like the axe tier, it is never
+	-- consumed and is restored on load if an older save lacks it.
+	if (data.Inventory.tool_lantern or 0) < 1 then
+		data.Inventory.tool_lantern = 1
 	end
 
 	if typeof(raw.UnlockedZones) == "table" then

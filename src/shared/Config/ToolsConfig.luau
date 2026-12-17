@@ -5,26 +5,28 @@
 
 local Types = require(script.Parent.Parent.Types)
 
-export type ToolLine = "WateringCan" | "FishingRod" | "ForageBasket"
+export type ToolLine = "WateringCan" | "FishingRod" | "ForageBasket" | "Axe"
 
 local ToolsConfig = {}
 
-ToolsConfig.LineOrder = { "WateringCan", "FishingRod", "ForageBasket" } :: { ToolLine }
+ToolsConfig.LineOrder = { "WateringCan", "FishingRod", "ForageBasket", "Axe" } :: { ToolLine }
 
 function ToolsConfig.lines(): { string }
-	return { "WateringCan", "FishingRod", "ForageBasket" }
+	return { "WateringCan", "FishingRod", "ForageBasket", "Axe" }
 end
 
 ToolsConfig.LineNames = {
 	WateringCan = "Watering Can",
 	FishingRod = "Fishing Rod",
 	ForageBasket = "Forage Basket",
+	Axe = "Woodcutter's Axe",
 } :: { [ToolLine]: string }
 
 ToolsConfig.LineBlurbs = {
 	WateringCan = "Water faster. The brass can also reach neighbouring plots.",
 	FishingRod = "Better rare-fish luck and a wider timing sweet spot.",
 	ForageBasket = "Better forage rarity and a chance for bonus finds.",
+	Axe = "Stronger strikes need fewer chops and open up the biggest forest trees.",
 } :: { [ToolLine]: string }
 
 ToolsConfig.Tiers = {
@@ -116,6 +118,41 @@ ToolsConfig.Tiers = {
 			DoubleDropChance = 0.40,
 		},
 	},
+	Axe = {
+		{
+			Tier = 1,
+			Name = "Woodcutter's Axe",
+			ItemId = "tool_axe",
+			Cost = 0,
+			Materials = {},
+			ChopPower = 1,
+			MaxTreeScale = 1.75,
+			ChopBonus = 0,
+			Blurb = "A sturdy forest axe. Chops small and mid-sized trees; bigger trunks need a stronger axe.",
+		},
+		{
+			Tier = 2,
+			Name = "Reforged Ironwood Axe",
+			ItemId = "tool_axe_ironwood",
+			Cost = 350,
+			Materials = { mat_hardwood = 6, mat_resin = 4, mat_stone = 3 },
+			ChopPower = 1.75,
+			MaxTreeScale = 2.25,
+			ChopBonus = 1,
+			Blurb = "A reforged haft and broader bit. Chops faster and fells tall, mature forest trees.",
+		},
+		{
+			Tier = 3,
+			Name = "Runewood Feller",
+			ItemId = "tool_axe_runewood",
+			Cost = 900,
+			Materials = { mat_ironwood = 4, mat_hardwood = 10, mat_resin = 6 },
+			ChopPower = 2.5,
+			MaxTreeScale = 3.2,
+			ChopBonus = 2,
+			Blurb = "An ancient ironwood axe. Every forest tree is yours to fell, with richer timber yields.",
+		},
+	},
 } :: { [ToolLine]: { Types.ToolTierDef } }
 
 function ToolsConfig.getTier(line: ToolLine, tier: number): Types.ToolTierDef?
@@ -138,7 +175,7 @@ function ToolsConfig.nextTier(line: ToolLine, current: number): Types.ToolTierDe
 end
 
 function ToolsConfig.tierForItem(itemId: string): (ToolLine?, number?)
-	local order: { ToolLine } = { "WateringCan", "FishingRod", "ForageBasket" }
+	local order: { ToolLine } = { "WateringCan", "FishingRod", "ForageBasket", "Axe" }
 	for _, line in order do
 		local tiers = (ToolsConfig.Tiers :: any)[line] :: { Types.ToolTierDef }
 		for _, def in tiers do

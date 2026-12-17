@@ -93,33 +93,36 @@ for _, rawLine in ToolsConfig.lines() do
 		local accent = if line == "WateringCan"
 			then Color3.fromRGB(104, 156, 168)
 			elseif line == "FishingRod" then Color3.fromRGB(168, 146, 100)
+			elseif line == "Axe" then
+				if def.Tier == 1 then Color3.fromRGB(150, 116, 82)
+				elseif def.Tier == 2 then Color3.fromRGB(108, 126, 138)
+				else Color3.fromRGB(126, 96, 170)
 			else Color3.fromRGB(131, 160, 116)
-		local icon = if line == "WateringCan" then "W" elseif line == "FishingRod" then "R" else "B"
+		local icon = if line == "WateringCan" then "W" elseif line == "FishingRod" then "R" elseif line == "Axe" then "A" else "B"
 		items[def.ItemId] = {
 			Id = def.ItemId,
 			DisplayName = def.Name,
 			Category = "Tool",
-			Description = ToolsConfig.LineBlurbs[line],
+			Description = def.Blurb or ToolsConfig.LineBlurbs[line],
 			Icon = icon,
 			AccentColor = accent,
-			Order = def.Tier + (if line == "WateringCan" then 0 elseif line == "FishingRod" then 10 else 20),
+			Order = def.Tier + (if line == "WateringCan" then 0 elseif line == "FishingRod" then 10 elseif line == "ForageBasket" then 20 else 3),
 			ToolKind = line :: Types.ToolKind,
 		} :: Types.ItemDef
 	end
 end
 
--- The Woodcutter's Axe is a standalone crafting tool, not an upgradeable
--- ToolsConfig tier line: every player starts with one and uses it to chop
--- forest trees for crafting materials.
-items["tool_axe"] = {
-	Id = "tool_axe",
-	DisplayName = "Woodcutter's Axe",
+-- Storm lantern: every player owns one and toggles it when the forest turns
+-- dark. It hangs on the character while lit and reveals the way through fog.
+items["tool_lantern"] = {
+	Id = "tool_lantern",
+	DisplayName = "Storm Lantern",
 	Category = "Tool",
-	Description = "A sturdy forest axe. Chop trees for timber and crafting materials.",
-	Icon = "A",
-	AccentColor = Color3.fromRGB(150, 116, 82),
-	Order = 4,
-	ToolKind = "Axe",
+	Description = "A warm brass lantern. Toggle it with F or the lantern button when exploring a dark, foggy, or rainy forest.",
+	Icon = "L",
+	AccentColor = Color3.fromRGB(224, 170, 84),
+	Order = 5,
+	ToolKind = "Lantern",
 }
 
 for _, item in MaterialConfig.All do

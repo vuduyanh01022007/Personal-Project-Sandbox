@@ -350,6 +350,9 @@ local function buildDeedSign(zone: Types.LandZoneDef, parent: Instance)
 	)
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "ClaimLand"
 	prompt.ActionText = "Inspect Land"
 	prompt.ObjectText = zone.DisplayName

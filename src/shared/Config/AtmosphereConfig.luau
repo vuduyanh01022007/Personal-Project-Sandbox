@@ -153,9 +153,9 @@ local weather: { WeatherPreset } = {
 	{
 		Name = "Clear",
 		DisplayName = "Clear",
-		Weight = 48,
-		MinSeconds = 120,
-		MaxSeconds = 240,
+		Weight = 50,
+		MinSeconds = 140,
+		MaxSeconds = 260,
 		Intensity = 0,
 		FogColor = Color3.fromRGB(205, 220, 228),
 		FogBlend = 0,
@@ -175,9 +175,57 @@ local weather: { WeatherPreset } = {
 		CloudColor = Color3.fromRGB(255, 255, 255),
 	},
 	{
+		Name = "Cloudy",
+		DisplayName = "Drifting Clouds",
+		Weight = 20,
+		MinSeconds = 100,
+		MaxSeconds = 190,
+		Intensity = 0.32,
+		FogColor = Color3.fromRGB(188, 198, 204),
+		FogBlend = 0.34,
+		FogStartMultiplier = 0.62,
+		FogEndMultiplier = 0.72,
+		BrightnessMultiplier = 0.86,
+		AmbientMultiplier = 0.9,
+		AtmosphereDensity = 0.14,
+		Haze = 2.1,
+		Glare = 0.05,
+		RainParticlesPerSecond = 0,
+		RainSoundVolume = 0,
+		WindSoundVolume = 0.07,
+		ThunderChance = 0,
+		CloudCover = 0.68,
+		CloudDensity = 0.42,
+		CloudColor = Color3.fromRGB(222, 228, 232),
+	},
+	{
+		Name = "Windy",
+		DisplayName = "Breezy Coast",
+		Weight = 14,
+		MinSeconds = 100,
+		MaxSeconds = 190,
+		Intensity = 0.38,
+		FogColor = Color3.fromRGB(196, 212, 218),
+		FogBlend = 0.2,
+		FogStartMultiplier = 0.82,
+		FogEndMultiplier = 0.84,
+		BrightnessMultiplier = 0.96,
+		AmbientMultiplier = 0.95,
+		AtmosphereDensity = 0.08,
+		Haze = 1.2,
+		Glare = 0.08,
+		RainParticlesPerSecond = 0,
+		RainSoundVolume = 0,
+		WindSoundVolume = 0.34,
+		ThunderChance = 0,
+		CloudCover = 0.42,
+		CloudDensity = 0.24,
+		CloudColor = Color3.fromRGB(238, 240, 242),
+	},
+	{
 		Name = "Mist",
 		DisplayName = "Sea Mist",
-		Weight = 19,
+		Weight = 8,
 		MinSeconds = 90,
 		MaxSeconds = 170,
 		Intensity = 0.55,
@@ -201,7 +249,7 @@ local weather: { WeatherPreset } = {
 	{
 		Name = "Rain",
 		DisplayName = "Soft Rain",
-		Weight = 24,
+		Weight = 6,
 		MinSeconds = 100,
 		MaxSeconds = 200,
 		Intensity = 0.72,
@@ -225,7 +273,7 @@ local weather: { WeatherPreset } = {
 	{
 		Name = "Storm",
 		DisplayName = "Coastal Storm",
-		Weight = 9,
+		Weight = 2,
 		MinSeconds = 80,
 		MaxSeconds = 150,
 		Intensity = 1,
@@ -260,7 +308,8 @@ AtmosphereConfig.SyncInterval = 6
 
 -- Exactly five blended Lighting presets.
 AtmosphereConfig.Presets = presets
--- Exactly four weather presets.
+-- Six weather presets. Rain and storm are intentionally rare; cloudy and windy
+-- are common dry states with localized effects on the mountain, forest, and coast.
 AtmosphereConfig.Weather = weather
 
 AtmosphereConfig.Audio = {
@@ -273,10 +322,17 @@ AtmosphereConfig.Audio = {
 
 AtmosphereConfig.WeatherNames = {
 	Clear = "Clear",
+	Cloudy = "Drifting Clouds",
+	Windy = "Breezy Coast",
 	Mist = "Sea Mist",
 	Rain = "Soft Rain",
 	Storm = "Coastal Storm",
 } :: { [Types.WeatherKind]: string }
+
+-- Fog, rain, and storms darken the deep forest enough to require a lantern.
+function AtmosphereConfig.isForestHazard(weatherKind: string, isNight: boolean): boolean
+	return isNight or weatherKind == "Mist" or AtmosphereConfig.isRainKind(weatherKind)
+end
 
 local function lerpNumber(a: number, b: number, alpha: number): number
 	return a + (b - a) * alpha

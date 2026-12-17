@@ -4,7 +4,7 @@
 
 export type ItemCategory = "Seed" | "Crop" | "Tool" | "Furniture" | "Forage" | "Fish" | "RareFind" | "Material"
 
-export type ToolKind = "WateringCan" | "FishingRod" | "ForageBasket" | "Axe"
+export type ToolKind = "WateringCan" | "FishingRod" | "ForageBasket" | "Axe" | "Lantern"
 
 export type RarityTier = "Common" | "Uncommon" | "Rare" | "Mythic"
 
@@ -183,6 +183,10 @@ export type ToolTierDef = {
 	LuckMultiplier: number?,
 	SweetSpotBonus: number?,
 	DoubleDropChance: number?,
+	ChopPower: number?,
+	MaxTreeScale: number?,
+	ChopBonus: number?,
+	Blurb: string?,
 }
 
 export type LandZoneDef = {
@@ -220,7 +224,7 @@ export type MerchantState = {
 
 -- Phase 5 -----------------------------------------------------------------
 
-export type WeatherKind = "Clear" | "Mist" | "Rain" | "Storm"
+export type WeatherKind = "Clear" | "Cloudy" | "Windy" | "Mist" | "Rain" | "Storm"
 
 export type DayPhase = "Dawn" | "Morning" | "Noon" | "GoldenHour" | "Night"
 

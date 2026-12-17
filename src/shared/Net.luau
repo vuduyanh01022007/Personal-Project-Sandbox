@@ -39,6 +39,9 @@ local EVENTS: { [string]: string } = {
 	WorldFeedback = "WorldFeedback",
 	OnboardingSync = "OnboardingSync",
 	TravelTransition = "TravelTransition",
+	ForestState = "ForestState",
+	ForestRescue = "ForestRescue",
+	TreeLocked = "TreeLocked",
 
 	-- Client -> server
 	EquipItem = "EquipItem",
@@ -78,6 +81,7 @@ local EVENTS: { [string]: string } = {
 	MoveFurniture = "MoveFurniture",
 	OnboardingClaim = "OnboardingClaim",
 	OnboardingDismiss = "OnboardingDismiss",
+	ToggleLantern = "ToggleLantern",
 }
 
 local FUNCTIONS: { [string]: string } = {
@@ -116,6 +120,7 @@ local CHANNEL_BUDGETS: { [string]: { Rate: number, Burst: number } } = {
 	MoveFurniture = { Rate = 6, Burst = 12 },
 	OnboardingClaim = { Rate = 1, Burst = 3 },
 	OnboardingDismiss = { Rate = 0.5, Burst = 2 },
+	ToggleLantern = { Rate = 4, Burst = 8 },
 }
 local buckets: { [Player]: { [string]: Bucket } } = {}
 

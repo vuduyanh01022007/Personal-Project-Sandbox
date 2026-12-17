@@ -767,6 +767,14 @@ end
 
 local function buildAxe(item: Types.ItemDef): Tool
 	local tool = newTool(item)
+	local isIronwood = item.Id == "tool_axe_ironwood"
+	local isRunewood = item.Id == "tool_axe_runewood"
+	local haftColor = if isRunewood then Color3.fromRGB(78, 64, 104) elseif isIronwood then Color3.fromRGB(92, 74, 62) else Color3.fromRGB(139, 103, 70)
+	local steelDark = if isRunewood then Color3.fromRGB(92, 84, 132) elseif isIronwood then Color3.fromRGB(68, 82, 96) else Color3.fromRGB(104, 108, 112)
+	local steelMid = if isRunewood then Color3.fromRGB(126, 114, 170) elseif isIronwood then Color3.fromRGB(104, 122, 138) else Color3.fromRGB(128, 132, 136)
+	local steelLight = if isRunewood then Color3.fromRGB(226, 204, 255) elseif isIronwood then Color3.fromRGB(196, 214, 228) else Color3.fromRGB(160, 164, 168)
+	local edgeColor = if isRunewood then Color3.fromRGB(244, 226, 255) elseif isIronwood then Color3.fromRGB(226, 240, 250) else Color3.fromRGB(216, 220, 224)
+	local gripColor = if isRunewood then Color3.fromRGB(64, 48, 82) elseif isIronwood then Color3.fromRGB(58, 54, 58) else Color3.fromRGB(100, 72, 48)
 
 	-- Hand-held woodcutter's axe. The haft is held near its middle (tool
 	-- origin), with the forged head sitting just above the fist and a modest
@@ -776,7 +784,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"Handle",
 		Vector3.new(0.17, 1.5, 0.17),
 		CFrame.new(0, 0.17, 0),
-		Color3.fromRGB(139, 103, 70),
+		haftColor,
 		Enum.Material.Wood
 	)
 
@@ -787,7 +795,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"GripWrap",
 		Vector3.new(0.23, 0.54, 0.23),
 		CFrame.new(0, 0.02, 0),
-		Color3.fromRGB(100, 72, 48),
+		gripColor,
 		Enum.Material.Fabric
 	)
 	for _, y in { -0.24, 0.28 } do
@@ -819,7 +827,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"AxeEye",
 		Vector3.new(0.25, 0.42, 0.36),
 		CFrame.new(0, 0.78, 0),
-		Color3.fromRGB(104, 108, 112),
+		steelDark,
 		Enum.Material.Metal
 	)
 	-- Poll (back cheek) and a compact bearded blade (front, -Z).
@@ -829,7 +837,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"AxePoll",
 		Vector3.new(0.22, 0.32, 0.22),
 		CFrame.new(0, 0.78, 0.27),
-		Color3.fromRGB(92, 96, 100),
+		steelDark,
 		Enum.Material.Metal
 	)
 	addWelded(
@@ -838,7 +846,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"AxeCheek",
 		Vector3.new(0.13, 0.52, 0.34),
 		CFrame.new(0, 0.78, -0.33),
-		Color3.fromRGB(128, 132, 136),
+		steelMid,
 		Enum.Material.Metal
 	)
 	addWelded(
@@ -847,7 +855,7 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"AxeBit",
 		Vector3.new(0.1, 0.66, 0.26),
 		CFrame.new(0, 0.78, -0.61),
-		Color3.fromRGB(160, 164, 168),
+		steelLight,
 		Enum.Material.Metal
 	)
 	-- Bright cutting edge at the leading edge of the bit.
@@ -857,12 +865,41 @@ local function buildAxe(item: Types.ItemDef): Tool
 		"AxeEdge",
 		Vector3.new(0.07, 0.7, 0.09),
 		CFrame.new(0, 0.78, -0.78),
-		Color3.fromRGB(216, 220, 224),
+		edgeColor,
 		Enum.Material.Metal
 	)
+	if isRunewood then
+		addWelded(
+			tool,
+			handle,
+			"AxeRunestone",
+			Vector3.new(0.13, 0.17, 0.1),
+			CFrame.new(0, 0.78, -0.48),
+			Color3.fromRGB(196, 142, 255),
+			Enum.Material.Neon
+		)
+	end
 
 	-- Held slightly pitched forward so the bit points away from the avatar.
 	tool.Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-26), 0, math.rad(-10))
+	return tool
+end
+
+local function buildLantern(item: Types.ItemDef): Tool
+	local tool = newTool(item)
+	local handle = makePart(tool, "Handle", Vector3.new(0.16, 0.52, 0.16), CFrame.new(0, 0.18, 0), Color3.fromRGB(110, 82, 50), Enum.Material.Wood)
+	addWelded(tool, handle, "LanternFrame", Vector3.new(0.38, 0.52, 0.38), CFrame.new(0, -0.32, 0), Color3.fromRGB(72, 64, 56), Enum.Material.Metal)
+	addWelded(tool, handle, "LanternGlass", Vector3.new(0.3, 0.4, 0.3), CFrame.new(0, -0.32, 0), Color3.fromRGB(255, 202, 112), Enum.Material.Neon)
+	addWelded(tool, handle, "LanternCap", Vector3.new(0.44, 0.1, 0.44), CFrame.new(0, -0.02, 0), Color3.fromRGB(82, 72, 60), Enum.Material.Metal)
+	addWelded(tool, handle, "LanternBase", Vector3.new(0.42, 0.1, 0.42), CFrame.new(0, -0.62, 0), Color3.fromRGB(82, 72, 60), Enum.Material.Metal)
+	local glow = Instance.new("PointLight")
+	glow.Name = "LanternGlow"
+	glow.Color = Color3.fromRGB(255, 178, 96)
+	glow.Brightness = 2.4
+	glow.Range = 26
+	glow.Shadows = false
+	glow.Parent = handle
+	tool.Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-24), 0, math.rad(-12))
 	return tool
 end
 
@@ -881,6 +918,8 @@ local function buildTool(item: Types.ItemDef): Tool?
 		return buildForageBasket(item)
 	elseif item.Category == "Tool" and item.ToolKind == "Axe" then
 		return buildAxe(item)
+	elseif item.Category == "Tool" and item.ToolKind == "Lantern" then
+		return buildLantern(item)
 	end
 	return nil
 end

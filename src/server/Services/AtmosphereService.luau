@@ -150,6 +150,10 @@ local function announceWeather(kind: Types.WeatherKind)
 		tone = "info"
 	elseif kind == "Mist" then
 		message = "Sea mist curls through the pines. A quiet afternoon."
+	elseif kind == "Cloudy" then
+		message = "Slow clouds drift over the mountain and forest."
+	elseif kind == "Windy" then
+		message = "A brisk breeze sweeps across the coast and pines."
 	elseif kind == "Clear" then
 		message = "The sky clears. Sunlight returns to the cove."
 	end
@@ -256,7 +260,7 @@ function AtmosphereService.init()
 
 	task.spawn(clockLoop)
 	task.spawn(weatherLoop)
-	print("[SaltpineCove][Atmosphere] clock, five lighting presets, and four weather states ready")
+	print("[SaltpineCove][Atmosphere] clock, five lighting presets, and six weather states ready")
 end
 
 return AtmosphereService

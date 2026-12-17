@@ -355,6 +355,9 @@ local function addGuestbookStand(runtime: ZoneRuntime)
 	makeDecorPart(model, "BookRibbon", Vector3.new(0.16, 0.08, 0.8), book.CFrame * CFrame.new(0.55, 0.16, 0), Color3.fromRGB(195, 158, 72), Enum.Material.Fabric)
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "GuestbookPrompt"
 	prompt.ActionText = "Open"
 	prompt.ObjectText = `{runtime.Player.DisplayName}'s Guestbook`
@@ -454,6 +457,9 @@ local function addFurniturePrompt(runtime: ZoneRuntime, uid: string, model: Mode
 	end
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "FurniturePrompt"
 	prompt.ActionText = if isLit then "Snuff" else "Light"
 	prompt.ObjectText = def.DisplayName
@@ -1108,6 +1114,8 @@ local function ensureCarpentryStand()
 	end
 	if not prompt then
 		local created = Instance.new("ProximityPrompt")
+
+		created.Style = Enum.ProximityPromptStyle.Custom
 		created.Name = "CarpentryPrompt"
 		created.ActionText = "Browse"
 		created.ObjectText = "Carpentry & Shelter"

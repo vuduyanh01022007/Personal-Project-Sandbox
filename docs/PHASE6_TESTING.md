@@ -141,6 +141,19 @@ the items below are the interactive Studio and live-server pass.
 - [ ] **Phone Camera action:** closes the Phone, toggles first/third person
       once, and leaves no lingering modal input block.
 
+## F2. Forest axe, prompts, lantern, weather, mountain, collisions
+
+- [ ] Workshop Bench shows the new **Axe** line: Woodcutter's Axe → Reforged Ironwood Axe → Runewood Feller, with costs/materials and stat text. Upgrade, re-equip, and confirm the axe model changes and hits drop.
+- [ ] Every non-bush forest tree (all species/scales) is choppable. Tier 1 can chop small/mid trees; large trees show a lock badge, brief "Too big for your axe" popup, and no progress/reward; tier 2 unlocks mid-large, tier 3 unlocks all.
+- [ ] Runewood Feller chops the largest trees and yields `mat_ironwood`; Admin materials include Ironwood Core (and grant it).
+- [ ] All interactive prompts (market, workshop, plots, bike, land, ferryman, shelter, furniture, forest chop/cache/shrine, forage) render as custom circular icon buttons with no Roblox default `E` pill; E/tap/gamepad X triggers the nearest one; bike prompt hides while riding.
+- [ ] Bike: rider sits on saddle in R6 and R15, bike parts are non-colliding, wheels/crank spin, E parks cleanly.
+- [ ] Collisions: tree trunks block movement; all leaves/canopy, bushes, and flowers can be walked through.
+- [ ] Weather: Cloudy and Windy occur commonly, rain/storm are noticeably rarer, and Cloudy/Windy have visible local effects over mountain/forest/coast.
+- [ ] Mountain: old temple-like tiers/stairs/waterfall are gone; new strata peaks resemble smaller border mountains; trails/signposts still usable and no floating/overlapping props.
+- [ ] Forest lantern: clear day is normal; night/mist/rain inside forest shows countdown (60s if weather turns while inside); entering hazard conditions unlit shows warning; going deep unlit at zero countdown triggers dark-gray "Lost in Heartwood Forest" rescue and teleport to trailhead; `L`/LIGHT button turns lantern on and prevents rescue with visible local glow.
+- [ ] Rapid weather transitions, respawn while lantern was on, and leaving forest mid-countdown clear HUD, rescue overlay, and attributes properly.
+
 ## G. Held-harvest cosmetic fix
 
 - [ ] Selecting a harvested crop equips an invisible Tool and shows the plant

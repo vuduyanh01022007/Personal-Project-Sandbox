@@ -690,6 +690,9 @@ local function ensurePlotPrompt(plot: BasePart)
 	end
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "TendPlot"
 	prompt.ActionText = "Tend"
 	prompt.ObjectText = "Farm Plot"

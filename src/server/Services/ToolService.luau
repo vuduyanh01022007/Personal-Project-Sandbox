@@ -32,6 +32,9 @@ type Stats = {
 	LuckMultiplier: number,
 	SweetSpotBonus: number,
 	DoubleDropChance: number,
+	ChopPower: number,
+	MaxTreeScale: number,
+	ChopBonus: number,
 }
 
 local function tierFor(player: Player, line: string): number
@@ -54,6 +57,9 @@ local function statsFor(player: Player, line: string): Stats
 		LuckMultiplier = def and def.LuckMultiplier or 1,
 		SweetSpotBonus = def and def.SweetSpotBonus or 0,
 		DoubleDropChance = def and def.DoubleDropChance or 0,
+		ChopPower = def and def.ChopPower or 1,
+		MaxTreeScale = def and def.MaxTreeScale or 1.75,
+		ChopBonus = def and def.ChopBonus or 0,
 	}
 end
 
@@ -67,6 +73,10 @@ end
 
 function ToolService.GetForageStats(player: Player): Stats
 	return statsFor(player, "ForageBasket")
+end
+
+function ToolService.GetChopStats(player: Player): Stats
+	return statsFor(player, "Axe")
 end
 
 function ToolService.getTier(player: Player, line: string): number
@@ -253,6 +263,9 @@ local function ensureWorkshopBench()
 	makePart(folder, "BenchLantern", Vector3.new(0.8, 1.4, 0.8), CFrame.new(WORKSHOP_POSITION.X + 3.6, groundY + 4.3, WORKSHOP_POSITION.Z), Color3.fromRGB(240, 204, 132), Enum.Material.Neon)
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "UpgradeTools"
 	prompt.ActionText = "Upgrade Tools"
 	prompt.ObjectText = "Workshop Bench"

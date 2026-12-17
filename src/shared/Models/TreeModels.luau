@@ -458,7 +458,7 @@ local function buildBush(parent: Instance, base: Vector3, rng: Random)
 			),
 			LEAF_PALETTES[rng:NextInteger(1, #LEAF_PALETTES)][rng:NextInteger(1, 3)],
 			Enum.Material.LeafyGrass,
-			true
+			false
 		)
 	end
 	if rng:NextNumber() < 0.45 then

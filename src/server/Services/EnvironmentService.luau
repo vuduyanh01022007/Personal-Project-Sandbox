@@ -591,7 +591,7 @@ local function _buildBush(parent: Instance, position: Vector3, rng: Random)
 			CFrame.new(position + Vector3.new(rng:NextNumber(-0.9, 0.9), size * 0.32, rng:NextNumber(-0.9, 0.9))),
 			LEAF_GREEN:Lerp(LEAF_LIGHT, rng:NextNumber(0, 0.6)),
 			Enum.Material.Grass,
-			true
+			false
 		)
 	end
 	model.Parent = parent

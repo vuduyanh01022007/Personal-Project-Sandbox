@@ -25,8 +25,10 @@ local RIDE_JUMP_POWER = 58
 local BIKE_SCALE = 1.35
 local BIKE_PIVOT_HEIGHT = 1.05 * BIKE_SCALE
 local BIKE_SEAT_Z = 1.0 * BIKE_SCALE
-local MOUNT_GROUND_DROP = 3.1
-local MOUNT_OFFSET_Y = BIKE_PIVOT_HEIGHT - MOUNT_GROUND_DROP
+local BIKE_SEAT_Y = 2.7 * BIKE_SCALE
+-- Seat the rider's hips on the saddle: the bike pivot sits below the root by
+-- the scaled seat height (plus a small cushion overlap).
+local MOUNT_OFFSET_Y = -BIKE_SEAT_Y + 0.12
 local PARK_KEY_GRACE = 0.35
 
 type RideState = {
@@ -71,7 +73,9 @@ local function makePart(
 	part.Size = size * BIKE_SCALE
 	part.CFrame = CFrame.new(cframe.Position * BIKE_SCALE) * (cframe - cframe.Position)
 	part.Anchored = true
-	part.CanCollide = canCollide == true
+	-- The Cove Bike is always non-colliding (parked and ridden) so its frame
+	-- never snags the rider or blocks walking up to it.
+	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = false
 	part.Massless = false
@@ -369,6 +373,7 @@ local function buildBike(): (Model, BasePart, BasePart, ProximityPrompt)
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Parent = seat
 
 	return model, root, seat, prompt
@@ -446,7 +451,7 @@ local function parkRide(toHome: boolean)
 	model:PivotTo(targetPivot)
 	for _, part in bikeParts do
 		part.Anchored = true
-		part.CanCollide = part:GetAttribute("ParkedCollide") == true
+		part.CanCollide = false
 		part.Massless = part == rootPart
 	end
 	if bikePrompt then

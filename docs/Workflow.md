@@ -42,6 +42,7 @@ flowchart TD
 | 2026-12-16 | Bike showed "E Ride Bike" while ridden, static pose, small frame | Server never disabled prompt on mount; no ride controller; model authored at 1x | Hid prompt while ridden, added `BikeRideController` R6/R15 pedaling pose + wheel/crank spin, added `ParkBike` remote, scaled bike 1.35x | Prompt hidden, bike animated and larger |
 | 2026-12-16 | Chopping felled trees in one press | `handleChop` immediately consumed the tree and granted rewards | Server tracks `RequiredHits` (species/size scaled) and `Hits`; floating `ChopProgress` BillboardGui; 6 s inactivity resets progress | Multi-swing chopping with visible/decaying bar |
 | 2026-12-16 | Satchel icons overlapped filter text; items still used letters | Filter pills used text button + overlapping glyph; item bubbles rendered `item.Icon` letters | Dedicated icon + label children per filter pill; procedural `IconKit` item pictograms dispatched by item id/category with shared fallback | Readable filters, visual item icons across satchel/shop/selling/crafting/journal |
+| 2026-12-17 | Forest needs progression, safe exploration, and cleaner feel | Every tree was one-press/choppable-only-for-some, stock E prompts, leaves/bushes had collision, bike parts colliding, old mountain read as temple, weather never went dark enough for a lantern rule, rain too common | Added 3-tier Axe upgrades + lock badge/denial notice; Custom prompt icon controller; lantern + 60s warning + deep-forest lost/rescue; Cloudy/Windy local weather with lower rain weights; natural strata mountain rebuild; trunks collide/foliage non-collides; bike non-colliding + seated pose | Implemented with full compile/build/analyze + checklist section F2 (Studio pass pending) |
 | 2026-12-16 | Need world visual detail beyond map poster | Figma reference only had the world poster | Generated decal & decoration kit via `scripts/build-figma-decals.mjs` (crest, awning, bunting, wayfinding boards, stamps, motifs) ready to import as Figma frames or Roblox decals | Editable vector source in `Figma/` plus rendered kit preview |
 | 2026-12-17 | Menu open/close felt like a plain popup instead of a phone | Phone reused the generic scale/settle tween and close just shrank away | Added `PhoneFx`: centered hamburger icon beat -> fade -> panel slides down from top; close collapses to icon -> black curtain fade -> curtain slides off bottom. Added `PhoneTransitionLayer` in modal, token-guarded `task.delay` beats, and backdrop pass-through during close for instant apps | Distinct phone hand-off motion with safe rapid-toggle cancellation |
 
@@ -69,6 +70,11 @@ flowchart TD
 - [x] Cove Bike hidden ride prompt, scale-up, riding pose, wheel/crank spin
 - [x] Satchel filter layout and procedural item icons
 - [x] Phone open/close hand-off animation (icon -> top slide, icon -> black -> bottom slide)
+- [x] Axe upgrade tiers, every tree choppable with lock notice for over-tier trees
+- [x] Custom icon prompt UI replacing all default Roblox prompts
+- [x] Bike seated pose and non-colliding bike; trunk-only tree collision, foliage/bush/flower non-colliding
+- [x] Cloudy/Windy weather, reduced rain chance, natural border-style mountain rebuild
+- [x] Forest lantern + 60s weather warning + lost-in-forest dark screen rescue
 - [x] Figma decal & decoration kit generated
 - [ ] Manual Studio visual/functional pass (map Tracker tab + `PHASE6_TESTING.md` K/L)
 - [ ] Upload three WAVs to Creator Hub and wire SoundIds

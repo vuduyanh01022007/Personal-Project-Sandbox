@@ -984,6 +984,9 @@ function ShelterBuilder.buildCarpentryStand(position: Vector3): Model
 	addCarpentryDecor(model, base)
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "CarpentryPrompt"
 	prompt.ActionText = "Browse"
 	prompt.ObjectText = "Carpentry & Shelter"

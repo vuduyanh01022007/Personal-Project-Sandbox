@@ -1,0 +1,688 @@
+--!strict
+-- Replaces Roblox's stock ProximityPrompt UI with Saltpine's custom circular
+-- icon buttons. Every server prompt uses Enum.ProximityPromptStyle.Custom; this
+-- controller discovers nearby prompts, paints an icon + key badge per prompt,
+-- triggers Prompt:InputHoldBegin() on tap/E/X, and shows a brief lock badge +
+-- notice when a forest tree needs a stronger axe tier.
+
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local UIController = require(script.Parent.UIController)
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local CREAM = Color3.fromRGB(247, 241, 228)
+local CHARCOAL = Color3.fromRGB(58, 56, 50)
+local SAGE_DARK = Color3.fromRGB(82, 107, 76)
+local SAND = Color3.fromRGB(232, 220, 199)
+local CORAL = Color3.fromRGB(205, 92, 78)
+
+type PromptEntry = {
+	Prompt: ProximityPrompt,
+	Button: TextButton,
+	Icon: Frame,
+	Label: TextLabel,
+	LockBadge: Frame,
+	LockText: TextLabel,
+}
+
+local registered: { [ProximityPrompt]: boolean } = {}
+local activeEntries: { PromptEntry } = {}
+local activeSignature = ""
+local lockNoticeToken = 0
+local lockNoticeFrame: Frame? = nil
+local lockNoticeTitle: TextLabel? = nil
+local lockNoticeSub: TextLabel? = nil
+local lockNoticeShownFor: { [ProximityPrompt]: number } = {}
+local panel: Frame? = nil
+local started = false
+
+local PromptUiController = {}
+
+local function registerPrompt(instance: Instance)
+	if instance:IsA("ProximityPrompt") then
+		registered[instance] = true
+	end
+end
+
+local function characterRoot(): BasePart?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+local function promptPosition(prompt: ProximityPrompt): Vector3?
+	local parent = prompt.Parent
+	if not parent then
+		return nil
+	end
+	if parent:IsA("BasePart") then
+		return parent.Position
+	elseif parent:IsA("Attachment") then
+		return parent.WorldPosition
+	end
+	local base = parent:FindFirstAncestorWhichIsA("BasePart")
+	return if base then base.Position else nil
+end
+
+local function treeModelForPrompt(prompt: ProximityPrompt): Model?
+	local node: Instance? = prompt.Parent
+	while node do
+		if node:IsA("Model") then
+			if node:GetAttribute("Choppable") == true then
+				return node
+			end
+		end
+		node = node.Parent
+	end
+	return nil
+end
+
+local function currentAxeTier(): number
+	local ok, tiers = pcall(function()
+		return UIController.getToolsTiers()
+	end)
+	if ok and typeof(tiers) == "table" then
+		local tier = (tiers :: { [string]: number }).Axe
+		if typeof(tier) == "number" then
+			return math.max(1, tier)
+		end
+	end
+	return 1
+end
+
+local function lockedTier(prompt: ProximityPrompt): number
+	if prompt.Name ~= "ChopTree" then
+		return 0
+	end
+	local model = treeModelForPrompt(prompt)
+	if not model then
+		return 0
+	end
+	local required = model:GetAttribute("RequiredAxeTier")
+	if typeof(required) == "number" and required > currentAxeTier() then
+		return required
+	end
+	return 0
+end
+
+local function actionLabel(prompt: ProximityPrompt, neededTier: number): string
+	if neededTier > 0 then
+		return `Needs Axe T{neededTier}`
+	end
+	if prompt.ActionText ~= "" then
+		return prompt.ActionText
+	end
+	return prompt.ObjectText
+end
+
+local function paintIcon(icon: Frame, prompt: ProximityPrompt)
+	local kind = "spark"
+	local name = prompt.Name
+	if name == "ChopTree" then
+		kind = "axe"
+	elseif name == "RideBike" then
+		kind = "bike"
+	elseif name == "UpgradeTools" then
+		kind = "upgrade"
+	elseif name == "TendPlot" then
+		kind = "sprout"
+	elseif name == "ForagePrompt" then
+		kind = "leaf"
+	elseif name == "GatherSupplies" then
+		kind = "basket"
+	elseif name == "TradeWithFerryman" or name == "OpenShop" or name == "OpenSellingStand" then
+		kind = "coin"
+	elseif name == "ClaimLand" then
+		kind = "sign"
+	elseif name == "GuestbookPrompt" then
+		kind = "book"
+	elseif name == "FurniturePrompt" then
+		kind = "lamp"
+	elseif name == "CarpentryPrompt" then
+		kind = "hammer"
+	end
+
+	local function bar(px: number, py: number, w: number, h: number, rot: number?, shade: number?): Frame
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromScale(w, h)
+		f.Position = UDim2.fromScale(px, py)
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BackgroundColor3 = if shade then CREAM:Lerp(CHARCOAL, shade) else CREAM
+		f.BorderSizePixel = 0
+		f.Rotation = rot or 0
+		f.Parent = icon
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = f
+		return f
+	end
+
+	local function ring(px: number, py: number, diameter: number, thickness: number)
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromScale(diameter, diameter)
+		f.Position = UDim2.fromScale(px, py)
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Parent = icon
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = f
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = CREAM
+		stroke.Thickness = thickness
+		stroke.Parent = f
+	end
+
+	if kind == "axe" then
+		bar(0.36, 0.56, 0.12, 0.76, 24, 0.18)
+		bar(0.64, 0.27, 0.34, 0.3, -18, 0)
+		bar(0.8, 0.24, 0.12, 0.38, -18, 0.28)
+	elseif kind == "bike" then
+		ring(0.27, 0.68, 0.34, 3)
+		ring(0.73, 0.68, 0.34, 3)
+		bar(0.5, 0.58, 0.5, 0.1, -18, 0.1)
+		bar(0.5, 0.68, 0.48, 0.09, 16, 0.1)
+		bar(0.57, 0.4, 0.38, 0.09, 0, 0)
+		bar(0.4, 0.36, 0.24, 0.1, 0, 0.2)
+	elseif kind == "upgrade" then
+		bar(0.5, 0.56, 0.12, 0.62, 0, 0.1)
+		bar(0.5, 0.25, 0.12, 0.3, 0, 0)
+		bar(0.36, 0.4, 0.32, 0.12, 55, 0)
+		bar(0.64, 0.4, 0.32, 0.12, -55, 0)
+		bar(0.5, 0.86, 0.56, 0.12, 0, 0.25)
+	elseif kind == "sprout" then
+		bar(0.5, 0.6, 0.1, 0.58, 0, 0.1)
+		bar(0.34, 0.4, 0.32, 0.2, -35, 0)
+		bar(0.66, 0.34, 0.32, 0.2, 35, 0.12)
+		bar(0.5, 0.88, 0.5, 0.1, 0, 0.25)
+	elseif kind == "leaf" then
+		local leaf = Instance.new("Frame")
+		leaf.Size = UDim2.fromScale(0.56, 0.78)
+		leaf.Position = UDim2.fromScale(0.5, 0.5)
+		leaf.AnchorPoint = Vector2.new(0.5, 0.5)
+		leaf.Rotation = 38
+		leaf.BackgroundColor3 = CREAM
+		leaf.BorderSizePixel = 0
+		leaf.Parent = icon
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = leaf
+		bar(0.5, 0.52, 0.08, 0.72, 38, 0.3)
+	elseif kind == "basket" then
+		bar(0.5, 0.64, 0.64, 0.46, 0, 0.05)
+		ring(0.5, 0.42, 0.5, 3)
+		bar(0.5, 0.68, 0.56, 0.07, 0, 0.3)
+	elseif kind == "coin" then
+		ring(0.5, 0.5, 0.72, 3)
+		bar(0.5, 0.5, 0.2, 0.2, 45, 0.1)
+	elseif kind == "sign" then
+		bar(0.5, 0.68, 0.12, 0.56, 0, 0.15)
+		bar(0.5, 0.34, 0.7, 0.32, 0, 0)
+		bar(0.5, 0.34, 0.42, 0.08, 0, 0.3)
+	elseif kind == "book" then
+		bar(0.5, 0.5, 0.6, 0.68, 0, 0)
+		bar(0.34, 0.5, 0.1, 0.68, 0, 0.3)
+		bar(0.56, 0.4, 0.32, 0.08, 0, 0.3)
+	elseif kind == "lamp" then
+		bar(0.5, 0.52, 0.36, 0.46, 45, 0)
+		bar(0.5, 0.82, 0.5, 0.14, 0, 0.25)
+		bar(0.5, 0.3, 0.22, 0.22, 45, 0.15)
+	elseif kind == "hammer" then
+		bar(0.46, 0.56, 0.12, 0.68, 28, 0.18)
+		bar(0.64, 0.3, 0.42, 0.24, -22, 0)
+	else
+		bar(0.5, 0.5, 0.14, 0.7, 0, 0)
+		bar(0.5, 0.5, 0.7, 0.14, 0, 0)
+	end
+end
+
+local function makeEntry(prompt: ProximityPrompt): PromptEntry
+	local root = Instance.new("Frame")
+	root.Name = "PromptItem"
+	root.Size = UDim2.fromOffset(104, 88)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.Parent = panel
+
+	local button = Instance.new("TextButton")
+	button.Name = "PromptButton"
+	button.Size = UDim2.fromOffset(56, 56)
+	button.Position = UDim2.new(0.5, 0, 0, 0)
+	button.AnchorPoint = Vector2.new(0.5, 0)
+	button.BackgroundColor3 = CREAM
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = false
+	button.Text = ""
+	button.Parent = root
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "Ring"
+	stroke.Color = SAGE_DARK
+	stroke.Thickness = 2.5
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = button
+
+	local icon = Instance.new("Frame")
+	icon.Name = "Icon"
+	icon.Size = UDim2.fromOffset(30, 30)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.BackgroundTransparency = 1
+	icon.BorderSizePixel = 0
+	icon.Parent = button
+	paintIcon(icon, prompt)
+
+	local key = Instance.new("TextLabel")
+	key.Name = "KeyBadge"
+	key.Size = UDim2.fromOffset(22, 22)
+	key.Position = UDim2.new(1, 2, 1, 2)
+	key.AnchorPoint = Vector2.new(1, 1)
+	key.BackgroundColor3 = SAGE_DARK
+	key.BorderSizePixel = 0
+	key.Text = if prompt.KeyboardKeyCode == Enum.KeyCode.E then "E" else string.upper(prompt.KeyboardKeyCode.Name)
+	key.TextColor3 = CREAM
+	key.Font = Enum.Font.GothamBold
+	key.TextSize = 12
+	key.Parent = button
+	local keyCorner = Instance.new("UICorner")
+	keyCorner.CornerRadius = UDim.new(0, 8)
+	keyCorner.Parent = key
+
+	local label = Instance.new("TextLabel")
+	label.Name = "ActionLabel"
+	label.Size = UDim2.new(1, 4, 0, 18)
+	label.Position = UDim2.new(0.5, 0, 0, 62)
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 12
+	label.TextColor3 = CREAM
+	label.TextStrokeColor3 = CHARCOAL
+	label.TextStrokeTransparency = 0.25
+	label.TextTruncate = Enum.TextTruncate.AtEnd
+	label.Text = actionLabel(prompt, 0)
+	label.Parent = root
+
+	local lockBadge = Instance.new("Frame")
+	lockBadge.Name = "LockBadge"
+	lockBadge.Size = UDim2.fromOffset(20, 20)
+	lockBadge.Position = UDim2.new(0, 3, 0, -3)
+	lockBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+	lockBadge.BackgroundColor3 = CORAL
+	lockBadge.BorderSizePixel = 0
+	lockBadge.Visible = false
+	lockBadge.Parent = button
+	local lockCorner = Instance.new("UICorner")
+	lockCorner.CornerRadius = UDim.new(0.5, 0)
+	lockCorner.Parent = lockBadge
+	local lockGlyph = Instance.new("TextLabel")
+	lockGlyph.Size = UDim2.fromScale(1, 1)
+	lockGlyph.BackgroundTransparency = 1
+	lockGlyph.Font = Enum.Font.GothamBold
+	lockGlyph.Text = "!"
+	lockGlyph.TextColor3 = CREAM
+	lockGlyph.TextSize = 13
+	lockGlyph.Parent = lockBadge
+
+	local entry: PromptEntry = {
+		Prompt = prompt,
+		Button = button,
+		Icon = icon,
+		Label = label,
+		LockBadge = lockBadge,
+		LockText = key,
+	}
+
+	button.Activated:Connect(function()
+		if not prompt.Parent or not prompt.Enabled then
+			return
+		end
+		pcall(function()
+			prompt:InputHoldBegin()
+		end)
+		local hold = math.max(0, prompt.HoldDuration)
+		task.delay(if hold > 0 then hold else 0.08, function()
+			if prompt.Parent then
+				pcall(function()
+					prompt:InputHoldEnd()
+				end)
+			end
+		end)
+	end)
+	return entry
+end
+
+local function clearEntries()
+	for _, entry in activeEntries do
+		local root = entry.Button.Parent
+		if root then
+			root:Destroy()
+		end
+	end
+	table.clear(activeEntries)
+	activeSignature = ""
+end
+
+local function entryAt(entries: { PromptEntry }, index: number): PromptEntry?
+	return entries[index]
+end
+
+local function ensureLockNotice(): (Frame, TextLabel, TextLabel)
+	local existing = lockNoticeFrame
+	if existing then
+		return existing, lockNoticeTitle :: TextLabel, lockNoticeSub :: TextLabel
+	end
+	local parent = panel and panel.Parent or playerGui
+	local frame = Instance.new("Frame")
+	frame.Name = "LockedTreeNotice"
+	frame.Size = UDim2.fromOffset(360, 74)
+	frame.Position = UDim2.new(0.5, 0, 0, 96)
+	frame.AnchorPoint = Vector2.new(0.5, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(46, 42, 36)
+	frame.BackgroundTransparency = 0.12
+	frame.BorderSizePixel = 0
+	frame.Visible = false
+	frame.ZIndex = 30
+	frame.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = frame
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = CORAL
+	stroke.Thickness = 2
+	stroke.Parent = frame
+
+	local badge = Instance.new("Frame")
+	badge.Size = UDim2.fromOffset(44, 44)
+	badge.Position = UDim2.new(0, 14, 0.5, 0)
+	badge.AnchorPoint = Vector2.new(0, 0.5)
+	badge.BackgroundColor3 = CORAL
+	badge.BorderSizePixel = 0
+	badge.Parent = frame
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(0.5, 0)
+	badgeCorner.Parent = badge
+	-- Padlock: shackle ring + solid body.
+	local shackle = Instance.new("Frame")
+	shackle.Size = UDim2.fromOffset(18, 20)
+	shackle.Position = UDim2.fromOffset(22, 8)
+	shackle.BackgroundTransparency = 1
+	shackle.Parent = badge
+	local shackleCorner = Instance.new("UICorner")
+	shackleCorner.CornerRadius = UDim.new(0.5, 0)
+	shackleCorner.Parent = shackle
+	local shackleStroke = Instance.new("UIStroke")
+	shackleStroke.Color = CREAM
+	shackleStroke.Thickness = 3
+	shackleStroke.Parent = shackle
+	local body = Instance.new("Frame")
+	body.Size = UDim2.fromOffset(26, 20)
+	body.Position = UDim2.fromOffset(9, 19)
+	body.BackgroundColor3 = CREAM
+	body.BorderSizePixel = 0
+	body.Parent = badge
+	local bodyCorner = Instance.new("UICorner")
+	bodyCorner.CornerRadius = UDim.new(0, 5)
+	bodyCorner.Parent = body
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -78, 0, 26)
+	title.Position = UDim2.fromOffset(70, 10)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 16
+	title.TextColor3 = CREAM
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Text = "Too big for your axe"
+	title.Parent = frame
+	local sub = Instance.new("TextLabel")
+	sub.Size = UDim2.new(1, -78, 0, 26)
+	sub.Position = UDim2.fromOffset(70, 36)
+	sub.BackgroundTransparency = 1
+	sub.Font = Enum.Font.Gotham
+	sub.TextSize = 12
+	sub.TextColor3 = SAND
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	sub.TextTruncate = Enum.TextTruncate.AtEnd
+	sub.Text = "Reforge a stronger axe at the Workshop Bench."
+	sub.Parent = frame
+
+	lockNoticeFrame = frame
+	lockNoticeTitle = title
+	lockNoticeSub = sub
+	return frame, title, sub
+end
+
+local function showLockNotice(neededTier: number)
+	lockNoticeToken += 1
+	local token = lockNoticeToken
+	local frame, title, sub = ensureLockNotice()
+	title.Text = `Too big for your axe  ·  Axe Tier {neededTier}`
+	sub.Text = "Reforge a stronger axe at the Workshop Bench to chop this tree."
+	frame.Visible = true
+	frame.BackgroundTransparency = 1
+	title.TextTransparency = 1
+	sub.TextTransparency = 1
+	for _, child in frame:GetChildren() do
+		if child:IsA("UIStroke") then
+			child.Transparency = 1
+		end
+	end
+	TweenService:Create(frame, TweenInfo.new(0.18), { BackgroundTransparency = 0.12 }):Play()
+	TweenService:Create(title, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
+	TweenService:Create(sub, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
+	for _, child in frame:GetChildren() do
+		if child:IsA("UIStroke") then
+			TweenService:Create(child, TweenInfo.new(0.18), { Transparency = 0 }):Play()
+		end
+	end
+	task.delay(2.3, function()
+		if token ~= lockNoticeToken or not frame.Parent then
+			return
+		end
+		local out = TweenInfo.new(0.35)
+		TweenService:Create(frame, out, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(title, out, { TextTransparency = 1 }):Play()
+		TweenService:Create(sub, out, { TextTransparency = 1 }):Play()
+		for _, child in frame:GetChildren() do
+			if child:IsA("UIStroke") then
+				TweenService:Create(child, out, { Transparency = 1 }):Play()
+			end
+		end
+		task.delay(0.4, function()
+			if token == lockNoticeToken then
+				frame.Visible = false
+			end
+		end)
+	end)
+end
+
+local function refreshPromptUi()
+	local root = characterRoot()
+	if not root or not panel then
+		if #activeEntries > 0 then
+			clearEntries()
+		end
+		return
+	end
+
+	local nearby: { { Prompt: ProximityPrompt, Distance: number } } = {}
+	for prompt in registered do
+		if not prompt.Parent or not prompt.Enabled then
+			continue
+		end
+		local position = promptPosition(prompt)
+		if not position then
+			continue
+		end
+		local distance = (root.Position - position).Magnitude
+		if distance <= prompt.MaxActivationDistance + 0.75 then
+			table.insert(nearby, { Prompt = prompt, Distance = distance })
+		end
+	end
+	table.sort(nearby, function(a, b)
+		return a.Distance < b.Distance
+	end)
+	local limit = math.min(#nearby, 3)
+	local signatureParts: { string } = {}
+	for index = 1, limit do
+		table.insert(signatureParts, tostring(nearby[index].Prompt))
+	end
+	local signature = table.concat(signatureParts, "|")
+	if signature ~= activeSignature then
+		clearEntries()
+		activeSignature = signature
+		for index = 1, limit do
+			local prompt = nearby[index].Prompt
+			local entry = makeEntry(prompt)
+			panel.Size = UDim2.fromOffset(104 * limit + 16, 88)
+			table.insert(activeEntries, entry)
+		end
+		panel.Visible = limit > 0
+	end
+
+	for _, entry in activeEntries do
+		local needed = lockedTier(entry.Prompt)
+		entry.LockBadge.Visible = needed > 0
+		entry.Label.Text = actionLabel(entry.Prompt, needed)
+		if needed > 0 then
+			entry.Button.BackgroundColor3 = Color3.fromRGB(236, 220, 205)
+			entry.Button.BackgroundTransparency = 0.18
+			local ringStroke = entry.Button:FindFirstChild("Ring")
+			if ringStroke and ringStroke:IsA("UIStroke") then
+				ringStroke.Color = CORAL
+			end
+		else
+			entry.Button.BackgroundColor3 = CREAM
+			entry.Button.BackgroundTransparency = 0
+			local ringStroke = entry.Button:FindFirstChild("Ring")
+			if ringStroke and ringStroke:IsA("UIStroke") then
+				ringStroke.Color = SAGE_DARK
+			end
+		end
+	end
+
+	local nearest = entryAt(activeEntries, 1)
+	if nearest then
+		local needed = lockedTier(nearest.Prompt)
+		if needed > 0 then
+			local now = os.clock()
+			local last = lockNoticeShownFor[nearest.Prompt]
+			if not last or now - last > 7 then
+				lockNoticeShownFor[nearest.Prompt] = now
+				showLockNotice(needed)
+			end
+		end
+	end
+end
+
+function PromptUiController.start()
+	if started then
+		return
+	end
+	started = true
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SaltpinePromptUi"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.DisplayOrder = 40
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = playerGui
+
+	local container = Instance.new("Frame")
+	container.Name = "PromptDock"
+	container.Size = UDim2.fromOffset(336, 88)
+	container.Position = UDim2.new(0.5, 0, 1, -132)
+	container.AnchorPoint = Vector2.new(0.5, 1)
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.Visible = false
+	container.Parent = screenGui
+	panel = container
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 4)
+	layout.Parent = container
+
+	for _, descendant in Workspace:GetDescendants() do
+		registerPrompt(descendant)
+	end
+	Workspace.DescendantAdded:Connect(registerPrompt)
+	Workspace.DescendantRemoving:Connect(function(instance: Instance)
+		if instance:IsA("ProximityPrompt") then
+			registered[instance] = nil
+			lockNoticeShownFor[instance] = nil
+		end
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		if prompt then
+			lockNoticeShownFor[prompt] = nil
+		end
+	end)
+
+	-- E / gamepad X triggers the nearest prompt represented by our custom UI.
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if player:GetAttribute("RidingBike") == true then
+			return
+		end
+		local isTrigger = input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX
+		if not isTrigger then
+			return
+		end
+		local nearest = activeEntries[1]
+		if not nearest then
+			return
+		end
+		local prompt = nearest.Prompt
+		if not prompt.Parent or not prompt.Enabled then
+			return
+		end
+		pcall(function()
+			prompt:InputHoldBegin()
+		end)
+		local hold = math.max(0, prompt.HoldDuration)
+		task.delay(if hold > 0 then hold else 0.08, function()
+			if prompt.Parent then
+				pcall(function()
+					prompt:InputHoldEnd()
+				end)
+			end
+		end)
+	end)
+
+	task.spawn(function()
+		while started do
+			refreshPromptUi()
+			task.wait(0.1)
+		end
+	end)
+	refreshPromptUi()
+end
+
+function PromptUiController.promptForButton(): ProximityPrompt?
+	local nearest = activeEntries[1]
+	return if nearest then nearest.Prompt else nil
+end
+
+return PromptUiController

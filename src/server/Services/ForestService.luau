@@ -28,6 +28,7 @@ local AdminService = require(script.Parent.AdminService)
 local EquipService = require(script.Parent.EquipService)
 local EconomyService = require(script.Parent.EconomyService)
 local OnboardingService = require(script.Parent.OnboardingService)
+local ToolService = require(script.Parent.ToolService)
 
 local FOREST_FOLDER_NAME = "SaltpineForest"
 local ARRIVAL_X = 0
@@ -36,7 +37,6 @@ local GROVE_X = 70
 local GROVE_Z = 545
 local GRID_STEP = 26
 local TARGET_TREE_COUNT = 410
-local TARGET_CHOPPABLE_COUNT = 105
 local MAX_TREE_ELEVATION = 115
 local MIN_TREE_SPACING = 13
 local MIN_CACHE_SPACING = 18
@@ -119,7 +119,24 @@ local CHOPPABLE_KINDS: { [string]: boolean } = {
 	birch = true,
 	cherry = true,
 	maple = true,
+	dead = true,
 }
+
+-- Axe tiers: every tree in the forest is choppable once the player has the
+-- matching axe tier. Bigger scale and heavier species raise the requirement.
+local AXE_TIER_NAMES = { "Woodcutter's Axe", "Ironwood Axe", "Runewood Axe" }
+
+local function requiredAxeTier(kind: string, scale: number): number
+	local speciesWeight = if kind == "tall" or kind == "pine" then 1.12 elseif kind == "wide" or kind == "broadleaf" then 1.06 else 1
+	local effectiveScale = scale * speciesWeight
+	if effectiveScale > 2.12 then
+		return 3
+	end
+	if effectiveScale > 1.72 then
+		return 2
+	end
+	return 1
+end
 
 local initialised = false
 local forestFolder: Folder? = nil
@@ -301,6 +318,9 @@ local function newPrompt(name: string, actionText: string, objectText: string, d
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	-- The client PromptUiController replaces every default prompt with a custom
+	-- on-screen icon button; Style.Custom hides Roblox's stock UI.
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	return prompt
 end
 
@@ -349,15 +369,22 @@ end
 
 -- Chopping -----------------------------------------------------------------
 
-local function rollTreeRewards(kind: string, scale: number, rng: Random): { Reward }
+local function rollTreeRewards(kind: string, scale: number, rng: Random, tier: number, chopBonus: number): { Reward }
 	local rewards: { Reward } = {}
-	local wood = rng:NextInteger(2, 4)
+	local wood = rng:NextInteger(2, 4) + math.max(0, chopBonus)
 	if scale >= 2.2 then
 		wood += 2
 	elseif scale >= 1.7 then
 		wood += 1
 	end
 	table.insert(rewards, { Id = "mat_wood", Amount = wood })
+
+	-- Dense old-growth trees yield Ironwood Cores, the material that reforges
+	-- the axe into its next tier.
+	if tier >= 2 or scale >= 1.9 then
+		local coreAmount = if tier >= 3 then rng:NextInteger(2, 3) else rng:NextInteger(1, 2)
+		table.insert(rewards, { Id = "mat_ironwood", Amount = coreAmount })
+	end
 
 	local hardwoodChance = if kind == "birch" or kind == "maple" then 0.35 else 0.22
 	if rng:NextNumber() < hardwoodChance then
@@ -402,18 +429,20 @@ local function resetTreeProgress(runtime: TreeRuntime)
 	setTreeProgress(runtime)
 end
 
-local function requiredHitsForTree(kind: string, scale: number): number
+local function requiredHitsForTree(kind: string, scale: number, chopPower: number): number
 	-- Bigger species and larger scaled trees take more swings; light orchard
 	-- trees are quicker while tall pines and old broadleaves need a long run.
+	-- A stronger axe tier divides the work (Ironwood x1.5, Runewood x2).
 	local base = if kind == "tall" or kind == "pine"
 		then 6
 		elseif kind == "broadleaf" or kind == "wide"
 			then 5
-			elseif kind == "birch"
+			elseif kind == "dead"
 				then 4
 				else 4
 	local sizeBonus = math.ceil(math.max(0.25, scale) * 2)
-	return math.clamp(base + sizeBonus, 5, 12)
+	local raw = math.clamp(base + sizeBonus, 5, 14)
+	return math.max(1, math.ceil(raw / math.max(1, chopPower)))
 end
 
 local function handleChop(runtime: TreeRuntime, player: Player)
@@ -432,17 +461,33 @@ local function handleChop(runtime: TreeRuntime, player: Player)
 
 	local selectedId = EquipService.getSelectedItemId(player)
 	local selectedItem = if selectedId then ItemsConfig.get(selectedId) else nil
-	if not selectedItem or selectedItem.ToolKind ~= "Axe" or not InventoryService.has(player, "tool_axe", 1) then
-		toast(player, "Equip your Woodcutter's Axe to chop trees.", "info")
+	if not selectedItem or selectedItem.ToolKind ~= "Axe" then
+		toast(player, "Equip your Axe to chop trees.", "info")
 		return
 	end
+
 	if not beginInteract(player) then
+		return
+	end
+	local chopStats = ToolService.GetChopStats(player)
+	local neededTier = requiredAxeTier(runtime.Kind, runtime.Scale)
+	local playerTier = ToolService.getTier(player, "Axe")
+	if playerTier < neededTier then
+		local neededName = AXE_TIER_NAMES[neededTier] or "stronger Axe"
+		local message = `This {KIND_NAMES[runtime.Kind] or "Forest"} tree is too big for your axe. Reforge the {neededName} at the Workshop Bench.`
+		toast(player, message, "error")
+		Net.fireClient(player, Net.Events.TreeLocked, {
+			RequiredTier = neededTier,
+			NeededName = neededName,
+			Message = message,
+		})
 		return
 	end
 
 	-- Each successful swing builds progress. When no further swing arrives
 	-- within CHOP_RESET_SECONDS the decay timer below restores the bar to full
 	-- so a single stray chop never finishes a tree later.
+	runtime.RequiredHits = requiredHitsForTree(runtime.Kind, runtime.Scale, chopStats.ChopPower)
 	runtime.Hits += 1
 	runtime.DecayGeneration += 1
 	setTreeProgress(runtime)
@@ -476,7 +521,7 @@ local function handleChop(runtime: TreeRuntime, player: Player)
 	runtime.Model.Parent = nil
 
 	local rng = Random.new(math.floor(os.clock() * 1000000) % 2147483647 + player.UserId)
-	local rewards = rollTreeRewards(runtime.Kind, runtime.Scale, rng)
+	local rewards = rollTreeRewards(runtime.Kind, runtime.Scale, rng, playerTier, chopStats.ChopBonus)
 	local label = grantRewards(player, rewards)
 	local speciesName = KIND_NAMES[runtime.Kind] or "Forest"
 	toast(player, `Chopped the {speciesName} tree: {label}.`, "success")
@@ -528,8 +573,11 @@ local function spawnTree(
 
 	choppableTreeCount += 1
 	local treeId = `tree_{choppableTreeCount}`
+	local requiredTier = requiredAxeTier(kind, scale)
 	model:SetAttribute("Choppable", true)
 	model:SetAttribute("TreeId", treeId)
+	model:SetAttribute("RequiredAxeTier", requiredTier)
+	model:SetAttribute("TreeScale", scale)
 
 	local anchor: BasePart? = nil
 	local trunk = model:FindFirstChild("Trunk", true)
@@ -550,6 +598,7 @@ local function spawnTree(
 
 	local speciesName = KIND_NAMES[kind] or "Forest"
 	local prompt = newPrompt("ChopTree", "Chop Tree", `{speciesName} Tree`, 11)
+	prompt:SetAttribute("RequiredAxeTier", requiredTier)
 	prompt.Parent = anchor
 
 	-- Floating chop-progress bar: hidden until the first swing, shown to the
@@ -620,7 +669,7 @@ local function spawnTree(
 		Z = z,
 		Available = true,
 		Generation = 0,
-		RequiredHits = requiredHitsForTree(kind, scale),
+		RequiredHits = requiredHitsForTree(kind, scale, 1),
 		Hits = 0,
 		DecayGeneration = 0,
 		ProgressGui = progressGui,
@@ -1288,9 +1337,8 @@ function ForestService.init()
 		if nearCache then
 			continue
 		end
+		-- Every actual tree is choppable; only bushes and ferns stay scenery.
 		local choppable = CHOPPABLE_KINDS[candidate.Kind] == true
-			and choppableTreeCount < TARGET_CHOPPABLE_COUNT
-			and rng:NextNumber() < 0.3
 		spawnTree(folder, candidate.X, candidate.Z, candidate.Y, candidate.Kind, candidate.Scale, choppable)
 	end
 

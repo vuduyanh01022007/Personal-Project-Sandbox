@@ -57,6 +57,15 @@ local items: { Types.ItemDef } = {
 		AccentColor = Color3.fromRGB(136, 136, 126),
 		Order = 5,
 	},
+	{
+		Id = "mat_ironwood",
+		DisplayName = "Ironwood Core",
+		Category = "Material",
+		Description = "Dense heartwood cut from the largest forest trees. The key material for reforging your axe.",
+		Icon = "I",
+		AccentColor = Color3.fromRGB(92, 74, 64),
+		Order = 6,
+	},
 }
 
 local byId: { [string]: Types.ItemDef } = {}

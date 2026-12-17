@@ -166,6 +166,9 @@ local function spawnBoat()
 	end
 
 	local prompt = Instance.new("ProximityPrompt")
+
+
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Name = "TradeWithFerryman"
 	prompt.ActionText = "Trade with Ferryman"
 	prompt.ObjectText = "Traveling Ferryman"
