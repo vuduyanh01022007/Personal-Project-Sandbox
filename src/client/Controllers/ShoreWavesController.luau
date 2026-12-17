@@ -70,6 +70,8 @@ local ripples: { RippleState } = {}
 local foam: BasePart? = nil
 local foamBase: CFrame? = nil
 local foamBaseTransparency = 0.55
+local foamInset: BasePart? = nil
+local foamInsetBase: CFrame? = nil
 
 local bobbing: { BobState } = {}
 local buoyModels: { BuoyState } = {}
@@ -154,6 +156,9 @@ local function hideDecorative()
 	if foam then
 		foam.Transparency = 1
 	end
+	if foamInset then
+		foamInset.Transparency = 1
+	end
 	for _, wave in breakers do
 		wave.Part.Transparency = 1
 		local baseX = wave.Part:GetAttribute("BaseSizeX")
@@ -216,6 +221,11 @@ local function collectFromCoastalShore()
 		if typeof(stored) == "number" then
 			foamBaseTransparency = stored
 		end
+	end
+	local inset = coast:FindFirstChild("ShoreFoamInset")
+	if inset and inset:IsA("BasePart") then
+		foamInset = inset
+		foamInsetBase = inset.CFrame
 	end
 
 	for _, child in coast:GetChildren() do
@@ -439,6 +449,8 @@ local function collect()
 	resetLists()
 	foam = nil
 	foamBase = nil
+	foamInset = nil
+	foamInsetBase = nil
 	collectFromCoastalShore()
 	collectTagged()
 	if not wavesEnabled then
@@ -472,9 +484,12 @@ end
 
 local function updateWater(clock: number, info: WeatherInfo)
 	local amp = 0.035 + info.storm * 0.08 + info.wind * 0.03
+	-- Slow tide ebbs and flows the whole sea surface a hand's width up the
+	-- wet sand so the shoreline visibly breathes even in calm weather.
+	local tide = math.sin(clock * 0.22) * 0.11 + math.sin(clock * 0.09 + 1.3) * 0.05
 	for _, water in waterParts do
 		local pos = water.Base.Position
-		local offset = math.sin(clock * (0.55 + info.storm * 0.6) + pos.X * 0.03 + pos.Z * 0.045) * amp
+		local offset = tide + math.sin(clock * (0.55 + info.storm * 0.6) + pos.X * 0.03 + pos.Z * 0.045) * amp
 		water.Part.CFrame = water.Base + Vector3.new(0, offset, 0)
 		local baseTransparency = water.Part:GetAttribute("BaseTransparency")
 		local bt = if typeof(baseTransparency) == "number" then baseTransparency else 0.3
@@ -483,18 +498,26 @@ local function updateWater(clock: number, info: WeatherInfo)
 
 	if foam and foamBase then
 		local cycle = (math.sin(clock * (0.72 + info.storm * 0.3)) + 1) * 0.5
-		local advance = cycle * (2.6 + info.storm * 1.2)
-		foam.CFrame = foamBase + Vector3.new(0, 0.02 * cycle, advance)
+		-- Foam starts just offshore and washes up to the wet-sand edge without
+		-- sliding underneath the beach slab.
+		local advance = cycle * (2.2 + info.storm * 0.5) + math.max(0, tide) * 2.0
+		foam.CFrame = foamBase + Vector3.new(0, 0.02 * cycle + tide, advance)
 		foam.Transparency = foamBaseTransparency - cycle * 0.16
+	end
+	if foamInset and foamInsetBase then
+		local wash = (math.sin(clock * (0.52 + info.storm * 0.22) + 1.1) + 1) * 0.5
+		foamInset.CFrame = foamInsetBase + Vector3.new(0, tide * 0.6, wash * 0.8)
+		foamInset.Transparency = 0.68 + wash * 0.16
 	end
 end
 
 local function updateBreakers(clock: number, info: WeatherInfo)
 	local amp = 1 + info.storm * 1.1 + info.wind * 0.35
+	local tide = math.sin(clock * 0.22) * 0.11 + math.sin(clock * 0.09 + 1.3) * 0.05
 	for _, wave in breakers do
 		local progress = (clock * (0.22 + info.storm * 0.1) * wave.Speed + wave.Phase) % 1
 		local travel = progress * wave.Travel * amp
-		local rise = math.sin(progress * math.pi) * (0.35 + info.storm * 0.7)
+		local rise = math.sin(progress * math.pi) * (0.35 + info.storm * 0.7) + math.max(0, tide) * 0.5
 		local scale = 1 + info.storm * 0.6
 		wave.Part.CFrame = wave.Base * CFrame.new(0, rise, travel)
 		local size = wave.Part:GetAttribute("BaseSizeX")
@@ -705,7 +728,7 @@ local function updateWhale(clock: number)
 	end
 	local cycle = (clock % 17) / 17
 	local spout = if cycle < 0.22 then math.sin((cycle / 0.22) * math.pi) else 0
-	w.Primary.CFrame = CFrame.new(w.Base + Vector3.new(0, math.sin(clock * 0.6) * 0.12, 0))
+	-- Keep the whale body and tail together; only the spout plumes animate.
 	for index, plume in w.Plumes do
 		if plume.Parent then
 			local puff = math.sin(clock * 1.4 + index) * 0.12

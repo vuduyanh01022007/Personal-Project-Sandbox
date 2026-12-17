@@ -371,7 +371,9 @@ local function buildGui(): UiRefs
 	local tutorialCard = Instance.new("Frame")
 	tutorialCard.Name = "BoardingTutorial"
 	tutorialCard.AnchorPoint = Vector2.new(0, 0)
-	tutorialCard.Position = UDim2.new(0, 18, 0, 150)
+	-- Sit below the weather chip and Ferryman pill (both in the top-left HUD
+	-- column) so boarding instructions never cover those panels.
+	tutorialCard.Position = UDim2.new(0, 22, 0, 190)
 	tutorialCard.Size = UDim2.fromOffset(280, 168)
 	tutorialCard.BackgroundColor3 = PANEL
 	tutorialCard.BackgroundTransparency = 0.04
@@ -1395,7 +1397,8 @@ function BoatController.start()
 		end
 	end)
 
-	-- Keep the HUD dock button visible but clear of the hotbar on small screens.
+	-- Keep the HUD dock button visible and clear of the bottom satchel, which
+	-- grows to nearly the full viewport width when many items are carried.
 	local function fitHud()
 		local ui = refs
 		if not ui then
@@ -1403,12 +1406,15 @@ function BoatController.start()
 		end
 		local camera = Workspace.CurrentCamera
 		local width = if camera then camera.ViewportSize.X else 1280
-		ui.boatButton.Position = UDim2.new(0, 16, 1, -18)
+		local narrow = width < 1040
+		ui.boatButton.Position = if narrow then UDim2.new(0, 16, 1, -188) else UDim2.new(0, 16, 1, -18)
 		ui.hintPill.Position = if width < 900 then UDim2.new(0.5, 0, 1, -250) else UDim2.new(0.5, 0, 1, -232)
 	end
 	fitHud()
 	local camera = Workspace.CurrentCamera
-	local _ = camera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitHud)
+	end
 
 	print("[SaltpineCove][Ocean] client boat UI, hints, and sea chart ready")
 end

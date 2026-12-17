@@ -684,10 +684,12 @@ local function nudgeWalkerBack(player: Player, root: BasePart, overshoot: number
 	if dist < 0.001 then
 		return
 	end
-	-- At 4 Hz the step can be up to ~4.8 studs so walking speed cannot outrun
-	-- the current; near the line it is a soft sub-stud nudge instead.
-	local maxStep = if overshoot > 1.2 then 4.8 else 1.0
-	local step = math.min(dist, math.max(overshoot + 0.25, 0.25), maxStep)
+	-- Past the soft wading band, snap straight back to the boundary so no
+	-- walk speed (including the 26 studs/s Cove Bike) can outrun the current.
+	-- Near the line, keep the gentle sub-stud nudge to avoid jitter.
+	local step = if overshoot > 1.2
+		then dist
+		else math.min(dist, math.max(overshoot + 0.25, 0.25), 1.0)
 	local pivot = character:GetPivot()
 	local delta = Vector3.new(dx / dist * step, 0, dz / dist * step)
 	character:PivotTo(pivot + delta)
@@ -712,16 +714,20 @@ end
 -- ignores characters and checks the tag plus deck height above the water, so
 -- wading beside or underneath the pier is never mistaken for standing on it.
 local function isOnWalkableDeck(root: BasePart): boolean
-	local ignore: { Instance } = {}
-	for _, other in Players:GetPlayers() do
-		local character = other.Character
-		if character then
-			table.insert(ignore, character)
+	-- Restrict the ray to OceanWalkable parts so untagged props resting on a
+	-- deck (HutFloor, signs, crates) can never shadow the tagged surface below.
+	local walkables: { Instance } = {}
+	for _, part in CollectionService:GetTagged("OceanWalkable") do
+		if part:IsA("BasePart") then
+			table.insert(walkables, part)
 		end
 	end
+	if #walkables == 0 then
+		return false
+	end
 	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = walkables
 	params.IgnoreWater = true
 	local hit = Workspace:Raycast(root.Position + Vector3.new(0, 1, 0), Vector3.new(0, -9, 0), params)
 	if

@@ -83,6 +83,7 @@ local EVENTS: { [string]: string } = {
 	OnboardingClaim = "OnboardingClaim",
 	OnboardingDismiss = "OnboardingDismiss",
 	ToggleLantern = "ToggleLantern",
+	BoatRequest = "BoatRequest",
 }
 
 local FUNCTIONS: { [string]: string } = {
@@ -122,7 +123,10 @@ local CHANNEL_BUDGETS: { [string]: { Rate: number, Burst: number } } = {
 	OnboardingClaim = { Rate = 1, Burst = 3 },
 	OnboardingDismiss = { Rate = 0.5, Burst = 2 },
 	ToggleLantern = { Rate = 4, Burst = 8 },
-	BoatRequest = { Rate = 0.5, Burst = 2 },
+	-- Boat panel Sync/Summon/Buy/Dock intents arrive in short bursts (opening
+	-- the panel sends a Sync, then the action button sends Summon/Buy/Dock).
+	-- Keep enough tokens for that flow; the server still validates every action.
+	BoatRequest = { Rate = 2, Burst = 10 },
 }
 local buckets: { [Player]: { [string]: Bucket } } = {}
 
@@ -158,6 +162,11 @@ local function allowRemote(player: Player, name: string): boolean
 end
 
 local function getRemote(name: string, className: string): Instance
+	-- Guard against nil/unknown channel names: WaitForChild(nil) would throw an
+	-- opaque argument error and abort service initialization (e.g. BoatRequest).
+	if typeof(name) ~= "string" or (EVENTS[name] == nil and (FUNCTIONS :: any)[name] == nil) then
+		error(`[Net] Unknown remote "{tostring(name)}"`, 2)
+	end
 	local cached = remoteCache[name]
 	if cached and cached:IsA(className) then
 		return cached

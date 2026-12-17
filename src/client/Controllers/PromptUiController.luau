@@ -41,7 +41,8 @@ local registered: { [ProximityPrompt]: boolean } = {}
 local activeEntries: { PromptEntry } = {}
 local activeSignature = ""
 local lockNoticeToken = 0
-local lockNoticeFrame: Frame? = nil
+local lockNoticeNeededTier = 0
+local lockNoticeFrame: CanvasGroup? = nil
 local lockNoticeTitle: TextLabel? = nil
 local lockNoticeSub: TextLabel? = nil
 local lockNoticeShownFor: { [ProximityPrompt]: number } = {}
@@ -168,7 +169,8 @@ local function paintIcon(icon: Frame, prompt: ProximityPrompt)
 		f.Size = UDim2.fromScale(w, h)
 		f.Position = UDim2.fromScale(px, py)
 		f.AnchorPoint = Vector2.new(0.5, 0.5)
-		f.BackgroundColor3 = if shade then CREAM:Lerp(CHARCOAL, shade) else CREAM
+		-- The medallion face is cream, so glyphs use dark sage/charcoal ink.
+		f.BackgroundColor3 = if shade then SAGE_DARK:Lerp(CHARCOAL, shade) else SAGE_DARK
 		f.BorderSizePixel = 0
 		f.Rotation = rot or 0
 		f.Parent = icon
@@ -190,7 +192,7 @@ local function paintIcon(icon: Frame, prompt: ProximityPrompt)
 		corner.CornerRadius = UDim.new(0.5, 0)
 		corner.Parent = f
 		local stroke = Instance.new("UIStroke")
-		stroke.Color = CREAM
+		stroke.Color = SAGE_DARK
 		stroke.Thickness = thickness
 		stroke.Parent = f
 	end
@@ -223,7 +225,7 @@ local function paintIcon(icon: Frame, prompt: ProximityPrompt)
 		leaf.Position = UDim2.fromScale(0.5, 0.5)
 		leaf.AnchorPoint = Vector2.new(0.5, 0.5)
 		leaf.Rotation = 38
-		leaf.BackgroundColor3 = CREAM
+		leaf.BackgroundColor3 = SAGE_DARK
 		leaf.BorderSizePixel = 0
 		leaf.Parent = icon
 		local corner = Instance.new("UICorner")
@@ -396,8 +398,8 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 
 	local lockBadge = Instance.new("Frame")
 	lockBadge.Name = "LockBadge"
-	lockBadge.Size = UDim2.fromOffset(24, 24)
-	lockBadge.Position = UDim2.new(0, 4, 0, 4)
+	lockBadge.Size = UDim2.fromOffset(22, 22)
+	lockBadge.Position = UDim2.new(1, -2, 0, 2)
 	lockBadge.AnchorPoint = Vector2.new(0.5, 0.5)
 	lockBadge.BackgroundColor3 = CORAL
 	lockBadge.BorderSizePixel = 0
@@ -412,7 +414,7 @@ local function makeEntry(prompt: ProximityPrompt): PromptEntry
 	lockGlyph.Font = Enum.Font.GothamBold
 	lockGlyph.Text = "!"
 	lockGlyph.TextColor3 = CREAM
-	lockGlyph.TextSize = 14
+	lockGlyph.TextSize = 12
 	lockGlyph.Parent = lockBadge
 
 	local entry: PromptEntry = {
@@ -455,20 +457,23 @@ local function clearEntries()
 	activeSignature = ""
 end
 
-local function ensureLockNotice(): (Frame, TextLabel, TextLabel)
+local function ensureLockNotice(): (CanvasGroup, TextLabel, TextLabel)
 	local existing = lockNoticeFrame
 	if existing then
 		return existing, lockNoticeTitle :: TextLabel, lockNoticeSub :: TextLabel
 	end
 	local parent = panel and panel.Parent or playerGui
-	local frame = Instance.new("Frame")
+	-- CanvasGroup fades the panel, icon badge, and labels together so hiding
+	-- the notice never leaves a stray padlock floating over the scene.
+	local frame = Instance.new("CanvasGroup")
 	frame.Name = "LockedTreeNotice"
-	frame.Size = UDim2.fromOffset(360, 74)
-	frame.Position = UDim2.new(0.5, 0, 0, 96)
+	frame.Size = UDim2.fromOffset(416, 68)
+	frame.Position = UDim2.new(0.5, 0, 0, 88)
 	frame.AnchorPoint = Vector2.new(0.5, 0)
 	frame.BackgroundColor3 = Color3.fromRGB(46, 42, 36)
-	frame.BackgroundTransparency = 0.12
+	frame.BackgroundTransparency = 0.06
 	frame.BorderSizePixel = 0
+	frame.GroupTransparency = 1
 	frame.Visible = false
 	frame.ZIndex = 30
 	frame.Parent = parent
@@ -514,21 +519,21 @@ local function ensureLockNotice(): (Frame, TextLabel, TextLabel)
 	bodyCorner.Parent = body
 
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -78, 0, 26)
-	title.Position = UDim2.fromOffset(70, 10)
+	title.Size = UDim2.new(1, -78, 0, 24)
+	title.Position = UDim2.fromOffset(68, 9)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.TextSize = 16
+	title.TextSize = 14
 	title.TextColor3 = CREAM
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Text = "Too big for your axe"
 	title.Parent = frame
 	local sub = Instance.new("TextLabel")
-	sub.Size = UDim2.new(1, -78, 0, 26)
-	sub.Position = UDim2.fromOffset(70, 36)
+	sub.Size = UDim2.new(1, -78, 0, 22)
+	sub.Position = UDim2.fromOffset(68, 34)
 	sub.BackgroundTransparency = 1
 	sub.Font = Enum.Font.Gotham
-	sub.TextSize = 12
+	sub.TextSize = 11
 	sub.TextColor3 = SAND
 	sub.TextXAlignment = Enum.TextXAlignment.Left
 	sub.TextTruncate = Enum.TextTruncate.AtEnd
@@ -544,25 +549,12 @@ end
 local function showLockNotice(neededTier: number)
 	lockNoticeToken += 1
 	local frame, title, sub = ensureLockNotice()
+	lockNoticeNeededTier = neededTier
 	title.Text = `Upgrade your axe — this tree needs Axe Tier {neededTier}`
-	sub.Text = "Open MENU ▸ Workshop and reforge a stronger axe at the bench."
+	sub.Text = "Open MENU > Workshop and reforge a stronger axe at the bench."
 	frame.Visible = true
-	frame.BackgroundTransparency = 1
-	title.TextTransparency = 1
-	sub.TextTransparency = 1
-	for _, child in frame:GetChildren() do
-		if child:IsA("UIStroke") then
-			child.Transparency = 1
-		end
-	end
-	TweenService:Create(frame, TweenInfo.new(0.18), { BackgroundTransparency = 0.06 }):Play()
-	TweenService:Create(title, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
-	TweenService:Create(sub, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
-	for _, child in frame:GetChildren() do
-		if child:IsA("UIStroke") then
-			TweenService:Create(child, TweenInfo.new(0.18), { Transparency = 0 }):Play()
-		end
-	end
+	frame.GroupTransparency = 1
+	TweenService:Create(frame, TweenInfo.new(0.18), { GroupTransparency = 0 }):Play()
 end
 
 local function hideLockNotice()
@@ -571,19 +563,9 @@ local function hideLockNotice()
 	end
 	lockNoticeToken += 1
 	local token = lockNoticeToken
-	local frame = lockNoticeFrame :: Frame
-	local title = lockNoticeTitle :: TextLabel
-	local sub = lockNoticeSub :: TextLabel
-	local out = TweenInfo.new(0.22)
-	TweenService:Create(frame, out, { BackgroundTransparency = 1 }):Play()
-	TweenService:Create(title, out, { TextTransparency = 1 }):Play()
-	TweenService:Create(sub, out, { TextTransparency = 1 }):Play()
-	for _, child in frame:GetChildren() do
-		if child:IsA("UIStroke") then
-			TweenService:Create(child, out, { Transparency = 1 }):Play()
-		end
-	end
-	task.delay(0.24, function()
+	local frame = lockNoticeFrame :: CanvasGroup
+	TweenService:Create(frame, TweenInfo.new(0.2), { GroupTransparency = 1 }):Play()
+	task.delay(0.22, function()
 		if token == lockNoticeToken and frame then
 			frame.Visible = false
 		end
@@ -593,7 +575,7 @@ end
 local function refreshPromptUi()
 	local root = characterRoot()
 	local camera = Workspace.CurrentCamera
-	if not root or not panel or not camera then
+	if not root or not panel or not camera or UIController.isModalOpen() then
 		if #activeEntries > 0 then
 			clearEntries()
 		end
@@ -710,7 +692,12 @@ local function refreshPromptUi()
 		end
 	end
 	if lockedPrompt then
-		if lockNoticeShownFor[lockedPrompt] == nil or not lockNoticeFrame or not lockNoticeFrame.Visible then
+		if
+			lockNoticeShownFor[lockedPrompt] == nil
+			or not lockNoticeFrame
+			or not lockNoticeFrame.Visible
+			or lockNoticeNeededTier ~= lockedNeeded
+		then
 			lockNoticeShownFor[lockedPrompt] = os.clock()
 			showLockNotice(lockedNeeded)
 		end
@@ -768,8 +755,12 @@ local function updatePromptPositions(dt: number)
 		-- the top-right HUD, the satchel/hotbar along the bottom, and the
 		-- screen edges, so prompts near the camera never sit on top of HUD.
 		local bottomReserve = math.clamp(viewport.Y * 0.3, 220, 340)
-		local tx = math.clamp(screenPos.X + offset.X, 88, math.max(88, viewport.X - 88))
-		local ty = math.clamp(screenPos.Y + offset.Y - 6, 96, math.max(96, viewport.Y - bottomReserve))
+		local minX = math.min(88, viewport.X * 0.5)
+		local maxX = math.max(minX, viewport.X - 88)
+		local minY = math.min(96, viewport.Y * 0.5)
+		local maxY = math.max(minY, viewport.Y - bottomReserve)
+		local tx = math.clamp(screenPos.X + offset.X, minX, maxX)
+		local ty = math.clamp(screenPos.Y + offset.Y - 6, minY, maxY)
 		if entry.Tracking then
 			entry.ScreenX += (tx - entry.ScreenX) * alpha
 			entry.ScreenY += (ty - entry.ScreenY) * alpha
