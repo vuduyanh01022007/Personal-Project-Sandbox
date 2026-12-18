@@ -435,6 +435,7 @@ local function buildWater(parent: Folder)
 			CollectionService:AddTag(part, "FishingZone")
 		end
 	end
+	waterFolder:SetAttribute("TileCount", cols * rows)
 
 	-- Horizon sheets sit just under the playable slabs so the sea continues
 	-- visually to the fog without creating extra fishable water.
@@ -701,10 +702,14 @@ local function buildShoreline(parent: Folder)
 	-- Foam + breaker anchors (direct children of CoastalShore so the wave
 	-- controller still finds them by name).
 	local foam = addPart(parent, "ShoreFoam", Vector3.new(460, 0.025, 2.2), CFrame.new(0, waterY + 0.21, OceanConfig.WaterlineZ - 2.4), FOAM, Enum.Material.SmoothPlastic, { Transparency = 0.55 })
+	foam:SetAttribute("WaveBaseX", foam.Position.X)
 	foam:SetAttribute("WaveBaseZ", foam.Position.Z)
 	foam:SetAttribute("WaveBaseY", foam.Position.Y)
 	foam:SetAttribute("WaveBaseTransparency", foam.Transparency)
-	addPart(parent, "ShoreFoamInset", Vector3.new(460, 0.03, 1.0), CFrame.new(0, waterY + 0.22, OceanConfig.WaterlineZ - 1.0), Color3.fromRGB(245, 251, 248), Enum.Material.SmoothPlastic, { Transparency = 0.76 })
+	local foamInset = addPart(parent, "ShoreFoamInset", Vector3.new(460, 0.03, 1.0), CFrame.new(0, waterY + 0.22, OceanConfig.WaterlineZ - 1.0), Color3.fromRGB(245, 251, 248), Enum.Material.SmoothPlastic, { Transparency = 0.76 })
+	foamInset:SetAttribute("WaveBaseX", foamInset.Position.X)
+	foamInset:SetAttribute("WaveBaseY", foamInset.Position.Y)
+	foamInset:SetAttribute("WaveBaseZ", foamInset.Position.Z)
 
 	local waveRng = Random.new(20261216)
 	local waveIndex = 0
@@ -723,6 +728,9 @@ local function buildShoreline(parent: Folder)
 			breaker:SetAttribute("WavePhase", (waveIndex % 7) / 7 + row * 0.11)
 			breaker:SetAttribute("WaveSpeed", waveRng:NextNumber(0.85, 1.2))
 			breaker:SetAttribute("WaveTravel", waveRng:NextNumber(5, 9))
+			breaker:SetAttribute("WaveBaseX", breaker.Position.X)
+			breaker:SetAttribute("WaveBaseY", breaker.Position.Y)
+			breaker:SetAttribute("WaveBaseZ", breaker.Position.Z)
 		end
 	end
 
@@ -730,12 +738,17 @@ local function buildShoreline(parent: Folder)
 	for pass = 1, 4 do
 		for x = -210, 210, 30 do
 			rippleIndex += 1
+			local rippleYaw = waveRng:NextNumber(-0.18, 0.18)
+			local rippleCFrame = CFrame.new(
+				x + waveRng:NextNumber(-5, 5),
+				waterY - 0.015,
+				OceanConfig.WaterlineZ - 28 - pass * 25 - waveRng:NextNumber(0, 8)
+			) * CFrame.Angles(0, rippleYaw, 0)
 			local ripple = addPart(
 				parent,
 				"SeaRipple",
 				Vector3.new(5.5, 0.015, 0.22),
-				CFrame.new(x + waveRng:NextNumber(-5, 5), waterY - 0.015, OceanConfig.WaterlineZ - 28 - pass * 25 - waveRng:NextNumber(0, 8))
-					* CFrame.Angles(0, waveRng:NextNumber(-0.18, 0.18), 0),
+				rippleCFrame,
 				Color3.fromRGB(198, 229, 234),
 				Enum.Material.SmoothPlastic,
 				{ Transparency = 0.9 }
@@ -743,6 +756,10 @@ local function buildShoreline(parent: Folder)
 			ripple:SetAttribute("RipplePhase", (rippleIndex % 11) / 11)
 			ripple:SetAttribute("RippleSpeed", waveRng:NextNumber(0.7, 1.15))
 			ripple:SetAttribute("RippleTravel", waveRng:NextNumber(8, 16))
+			ripple:SetAttribute("RippleBaseX", rippleCFrame.Position.X)
+			ripple:SetAttribute("RippleBaseY", rippleCFrame.Position.Y)
+			ripple:SetAttribute("RippleBaseZ", rippleCFrame.Position.Z)
+			ripple:SetAttribute("RippleYaw", rippleYaw)
 		end
 	end
 
